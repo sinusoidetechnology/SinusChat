@@ -433,6 +433,10 @@ object FileUploader {
         }
     } catch (e: Exception) { Log.e(TAG, "Group avatar fail", e); null }
 
+    fun uploadGroupBlobBlocking(context: Context, sealed: ByteArray): String? = try {
+        uploadSealed(context, "POST", "group-avatars", sealed)
+    } catch (e: Exception) { Log.e(TAG, "Group blob fail", e); null }
+
     fun uploadAvatarAsync(context: Context, uri: Uri, phoneHash: String, onComplete: (String?) -> Unit) {
         Thread {
             val url = uploadAvatar(context, uri, phoneHash)

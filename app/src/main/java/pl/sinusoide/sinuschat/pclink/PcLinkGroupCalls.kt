@@ -40,6 +40,7 @@ object PcLinkGroupCalls {
         @Volatile var lastJoinAt = 0L
         @Volatile var gone: ScheduledFuture<*>? = null
         val secrets = ConcurrentHashMap<String, ByteArray>()
+        val frames = ConcurrentHashMap<String, pl.sinusoide.sinuschat.call.CallFrameKeys.Wrapped>()
     }
 
     private val exec = Executors.newSingleThreadScheduledExecutor()
@@ -137,6 +138,7 @@ object PcLinkGroupCalls {
             return
         }
         if (!GroupRepository.isGroup(f.conv) || PcLinkHub.phoneLocked()) return fail(LinkFrame.CALL_FAILED)
+        if (PrivacySettings.isCallTorEnabled(ctx)) return fail(LinkFrame.CALL_FAILED)
         if (existing != null) return fail(LinkFrame.CALL_BUSY)
         val phoneSession = GroupCallSession.current?.takeIf { !it.ended }
         if (phoneSession != null) return fail(if (phoneSession.groupId == f.conv) LinkFrame.CALL_ON_PHONE else LinkFrame.CALL_BUSY)
@@ -201,6 +203,18 @@ object PcLinkGroupCalls {
         if (o.optString("g") != call.conv || o.optString("f") != from || o.optString("t") !in SIGNALS) return
         o.remove("g")
         o.remove("f")
+        val F = pl.sinusoide.sinuschat.call.CallFrameKeys
+        if (o.optString("t") == "offer" && !o.optBoolean("r")) {
+            val k = F.unwrap(ctx, o.optString(F.FIELD_KEY), o.optString(F.FIELD_KEM)) ?: run {
+                Log.w(TAG, "Oferta bez klucza postkwantowego, pomijam")
+                return
+            }
+            o.remove(F.FIELD_KEM)
+            o.put(F.FIELD_KEY, F.encode(k))
+        } else {
+            o.remove(F.FIELD_KEY)
+            o.remove(F.FIELD_KEM)
+        }
         call.conn.send(LinkFrame.GroupCallSignal(call.id, from, o.toString()))
     }
 
@@ -210,6 +224,19 @@ object PcLinkGroupCalls {
         if (!HASH.matches(peer) || peer == call.me) return
         val o = runCatching { JSONObject(f.body) }.getOrNull() ?: return
         if (o.optString("t") !in SIGNALS) return
+        val F = pl.sinusoide.sinuschat.call.CallFrameKeys
+        o.remove(F.FIELD_KEY)
+        o.remove(F.FIELD_KEM)
+        if (o.optString("t") == "offer" && !o.optBoolean("r")) {
+            val w = call.frames[peer] ?: F.wrap(ctx, peer)?.also { call.frames[peer] = it } ?: run {
+                Log.w(TAG, "Brak klucza ML-KEM ${peer.take(8)}, ponawiam za chwilę")
+                exec.schedule({ runCatching { fromPc(ctx, f) } }, 3, TimeUnit.SECONDS)
+                return
+            }
+            o.put(F.FIELD_KEY, F.encode(w.seed)).put(F.FIELD_KEM, F.encode(w.ciphertext))
+            call.conn.send(LinkFrame.GroupCallSignal(call.id, peer,
+                JSONObject().put("t", "fkey").put("k", F.encode(w.key)).toString()))
+        }
         o.put("g", call.conv).put("f", call.me)
         val key = secret(ctx, call, peer) ?: return
         val payload = E2EManager.encrypt(o.toString(), key) ?: return

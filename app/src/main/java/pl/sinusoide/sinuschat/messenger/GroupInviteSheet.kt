@@ -114,7 +114,8 @@ class GroupInviteSheet(
         root.addView(countText)
 
         root.addView(TextView(activity).apply {
-            text = activity.getString(R.string.group_invite_info)
+            text = activity.getString(if (HiddenGroups.cached(activity, groupId)?.kind == HiddenGroups.KIND_COMMUNITY)
+                R.string.group_invite_info else R.string.group_invite_info_group)
             textSize = 13f; setTextColor(cSecondary); gravity = Gravity.CENTER
             setLineSpacing(0f, 1.15f)
             setPadding((4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt(), (16 * dp).toInt())

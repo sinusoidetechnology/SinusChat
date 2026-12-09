@@ -197,6 +197,7 @@ object MessageRepository {
                     put("keyUpdatedAt", E2EManager.getKeyCreatedAt(context))
                     put("deviceId",     pl.sinusoide.sinuschat.util.DeviceId.get(context))
                     ApiClient.getAuthProof(context)?.let { put("authProof", it) }
+                    pl.sinusoide.sinuschat.util.LoginLock.attach(context, this)
                 }, context)
                 val token = reg?.optString("token") ?: ""
                 if (token.isNotEmpty()) {
@@ -215,71 +216,17 @@ object MessageRepository {
         if (resend) {
             pl.sinusoide.sinuschat.crypto.SignalProtocol.resetSession(context, recipientHash)
         }
-        val v2 = if (resend) null else signalInner(context, msg, false)?.let {
+        val v2 = signalInner(context, msg, resend)?.let {
             pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(context, recipientHash, it.toString().toByteArray(Charsets.UTF_8))
         }
-        if (v2 != null) {
-            if (postMessage(context, msg, recipientHash, v2, resend) && !resend) afterSent(context, msg, sharedSecret, recipientHash)
+        if (v2 == null) {
+            Log.w(TAG, "Brak sesji Signal z ${recipientHash.take(8)} — wiadomość czeka")
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(context,
+                "out ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(msg.id)} no-signal wait")
+            if (!resend) scheduleRetry(context, msg.senderHash)
             return
         }
-
-        val innerContent = JSONObject().apply {
-            put("senderHash", msg.senderHash)
-            put("upk", pl.sinusoide.sinuschat.crypto.ProfileCrypto.myKeyB64(context))
-            if (resend) put("origId", msg.id)
-            put("type", msg.type)
-            put("timestamp", msg.timestampMs)
-            if (msg.viewOnce) put("viewOnce", true)
-            msg.expiresAtMs?.let { put("expiresAtMs", it) }
-            if (msg.type == MessageEntity.TYPE_ATTACHMENT) {
-                val encKey = msg.fileKey?.let { E2EManager.encrypt(it, sharedSecret) }
-                if (msg.fileId.isNullOrEmpty() || encKey == null) {
-                    dao(context)?.updateStatus(msg.id, MessageEntity.STATUS_FAILED); return
-                }
-                put("fileId", msg.fileId)
-                put("encryptedFileKey", encKey)
-                put("attachmentName", msg.attachmentName ?: "Załącznik")
-                msg.albumId?.let { put("albumId", it) }
-                videoThumb(context, msg)?.let { pl.sinusoide.sinuschat.util.VideoThumbs.putInto(this, it) }
-                if (msg.text.isNotBlank()) {
-                    E2EManager.encrypt(msg.text, sharedSecret)?.let { put("encryptedCaption", it) }
-                    msg.replyToId?.let { put("replyToId", it) }
-                    msg.replyToText?.let { rt -> E2EManager.encrypt(rt, sharedSecret)?.let { put("encryptedReplyToText", it) } }
-                }
-            } else if (msg.type == MessageEntity.TYPE_VOICE) {
-                val url = msg.fileId
-                if (url.isNullOrEmpty()) {
-                    dao(context)?.updateStatus(msg.id, MessageEntity.STATUS_FAILED); return
-                }
-                put("fileId", url)
-                put("attachmentName", msg.attachmentName ?: "0s")
-                msg.fileKey?.let { k -> E2EManager.encrypt(k, sharedSecret)?.let { put("encryptedFileKey", it) } }
-            } else {
-                val encText = E2EManager.encrypt(msg.text, sharedSecret)
-                if (encText == null) { dao(context)?.updateStatus(msg.id, MessageEntity.STATUS_FAILED); return }
-                put("encryptedText", encText)
-                msg.replyToId?.let { put("replyToId", it) }
-                msg.replyToText?.let { rt ->
-                    E2EManager.encrypt(rt, sharedSecret)?.let { put("encryptedReplyToText", it) }
-                }
-                wireTranslation(msg)?.let { tr ->
-                    E2EManager.encrypt(tr.toString(), sharedSecret)?.let { put("encryptedTr", it) }
-                }
-            }
-        }
-
-        val encryptedContent = E2EManager.encrypt(innerContent.toString(), sharedSecret)
-        if (encryptedContent == null) {
-            dao(context)?.updateStatus(msg.id, MessageEntity.STATUS_FAILED); return
-        }
-
-        val payloadJson = JSONObject().apply {
-            put("timestamp", msg.timestampMs)
-            put("type", msg.type)
-            put("encryptedContent", encryptedContent)
-        }
-
-        if (postMessage(context, msg, recipientHash, payloadJson, resend) && !resend) afterSent(context, msg, sharedSecret, recipientHash)
+        if (postMessage(context, msg, recipientHash, v2, resend) && !resend) afterSent(context, msg, sharedSecret, recipientHash)
     }
 
     private fun afterSent(context: Context, msg: MessageEntity, sharedSecret: ByteArray, recipientHash: String) {
@@ -293,22 +240,7 @@ object MessageRepository {
             fileId = null, fileKey = null, attachmentName = null, albumId = null)
         val inner = signalInner(context, companion, false, capOf = msg.id) ?: return
         val payload = pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(
-            context, recipientHash, inner.toString().toByteArray(Charsets.UTF_8)) ?: run {
-            val content = JSONObject()
-                .put("senderHash", companion.senderHash)
-                .put("upk", pl.sinusoide.sinuschat.crypto.ProfileCrypto.myKeyB64(context))
-                .put("type", companion.type)
-                .put("timestamp", companion.timestampMs)
-                .put("capOf", msg.id)
-                .put("encryptedText", E2EManager.encrypt(companion.text, sharedSecret) ?: return)
-            companion.expiresAtMs?.let { content.put("expiresAtMs", it) }
-            companion.replyToId?.let { content.put("replyToId", it) }
-            companion.replyToText?.let { rt -> E2EManager.encrypt(rt, sharedSecret)?.let { content.put("encryptedReplyToText", it) } }
-            JSONObject()
-                .put("timestamp", companion.timestampMs)
-                .put("type", companion.type)
-                .put("encryptedContent", E2EManager.encrypt(content.toString(), sharedSecret) ?: return)
-        }
+            context, recipientHash, inner.toString().toByteArray(Charsets.UTF_8)) ?: return
         val body = JSONObject()
             .put("conversationId", companion.conversationId)
             .put("messageId", companion.id)
@@ -392,6 +324,15 @@ object MessageRepository {
             put("recipientHash", recipientHash)
         }
 
+        val reencrypt: (() -> String?)? =
+            if (!resend && pl.sinusoide.sinuschat.crypto.SignalProtocol.isV2(payloadJson)) {
+                {
+                    signalInner(context, msg, false)
+                        ?.let { pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(context, recipientHash, it.toString().toByteArray(Charsets.UTF_8)) }
+                        ?.let { Base64.encodeToString(it.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP) }
+                }
+            } else null
+
         var sent = false
         var response: JSONObject? = null
         val backoff = longArrayOf(0L, 1_500L, 4_000L)
@@ -399,11 +340,20 @@ object MessageRepository {
             if (backoff[attempt] > 0) {
                 try { Thread.sleep(backoff[attempt]) } catch (_: InterruptedException) { break }
             }
-            val result = pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body)
+            val result = pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body, reencrypt)
             if (result != null) { response = result; sent = true; break }
             if (BlockList.isDeleted(context, recipientHash)) break
             Log.w(TAG, "POST /api/message nieudany (próba ${attempt + 1}/${backoff.size}) — ${msg.id}")
         }
+        pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, buildString {
+            append("out ").append(pl.sinusoide.sinuschat.util.DeliveryTrace.id(msg.id)).append(' ').append(msg.type)
+            if (resend) append(" resend")
+            if (response == null) append(" fail")
+            else {
+                append(if (response.optBoolean("_sealed")) " sealed" else " plain")
+                append(if (response.optBoolean("deliveredLive")) " live" else " queued")
+            }
+        })
 
         if (resend) {
             if (!sent) Log.w(TAG, "Ponowna wysyłka nieudana — ${msg.id}")
@@ -440,6 +390,7 @@ object MessageRepository {
     }
 
     fun retryPendingOutgoing(context: Context, myHash: String) {
+        retryReceipts(context, myHash)
         AppExecutor.io {
             val d = dao(context) ?: return@io
             val convIds = d.getConversationsWithPending()
@@ -488,19 +439,19 @@ object MessageRepository {
             }
             val payload = JSONObject().put("senderHash", myHash).put("targetMessageId", targetMessageId)
             val v2 = pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(context, recipientHash, (emoji ?: "").toByteArray(Charsets.UTF_8))
-            if (v2 != null) mergeInto(payload, v2)
-            else payload.put("encryptedEmoji", E2EManager.encrypt(emoji ?: "", sharedSecret) ?: return@io)
+            if (v2 == null) { Log.w(TAG, "Reakcja bez sesji Signal — pominięta"); return@io }
+            mergeInto(payload, v2)
             sendEvent(context, conversationId, "reaction", payload, recipientHash)
         }
     }
 
-    fun sendProfileKeyBlocking(context: Context, myHash: String, peer: String, direct: Boolean = false) {
+    fun sendProfileKeyBlocking(context: Context, myHash: String, peer: String) {
         val plain = JSONObject().put("upk", pl.sinusoide.sinuschat.crypto.ProfileCrypto.myKeyB64(context))
             .toString().toByteArray(Charsets.UTF_8)
         val v2 = pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(context, peer, plain) ?: return
         val payload = JSONObject().put("senderHash", myHash)
         mergeInto(payload, v2)
-        sendEvent(context, conversationId(myHash, peer), pl.sinusoide.sinuschat.crypto.ProfileCrypto.KIND_KEY, payload, peer, direct)
+        sendEvent(context, conversationId(myHash, peer), pl.sinusoide.sinuschat.crypto.ProfileCrypto.KIND_KEY, payload, peer)
     }
 
     fun askProfileKeyBlocking(context: Context, myHash: String, peer: String) {
@@ -561,8 +512,8 @@ object MessageRepository {
                 trOrig = null, trLocal = null, trFrom = null, trTo = null)) }
             val payload = JSONObject().put("senderHash", myHash).put("targetMessageId", targetMessageId)
             val v2 = pl.sinusoide.sinuschat.crypto.SignalProtocol.encrypt(context, recipientHash, newText.toByteArray(Charsets.UTF_8))
-            if (v2 != null) mergeInto(payload, v2)
-            else payload.put("encryptedText", E2EManager.encrypt(newText, sharedSecret) ?: return@io)
+            if (v2 == null) { Log.w(TAG, "Edycja bez sesji Signal — pominięta"); return@io }
+            mergeInto(payload, v2)
             sendEvent(context, conversationId, "edit", payload, recipientHash)
         }
     }
@@ -577,9 +528,10 @@ object MessageRepository {
     }
 
     fun sendMovedBlocking(context: Context, conversationId: String, myHash: String, other: String,
-                          oldHash: String, sig: String): Boolean =
+                          oldHash: String, sig: String, pqSig: String?): Boolean =
         sendEvent(context, conversationId, pl.sinusoide.sinuschat.util.AccountMove.KIND,
-            JSONObject().put("senderHash", myHash).put("oldHash", oldHash).put("sig", sig), other) != null
+            JSONObject().put("senderHash", myHash).put("oldHash", oldHash).put("sig", sig)
+                .apply { if (pqSig != null) put("pqSig", pqSig) }, other) != null
 
     fun sendKeyHintsBlocking(context: Context, myHash: String) {
         for (other in pl.sinusoide.sinuschat.util.LocalChats.contacts(context, myHash).take(500)) {
@@ -599,8 +551,7 @@ object MessageRepository {
         conversationId: String,
         kind: String,
         payloadJson: JSONObject,
-        recipientHash: String,
-        direct: Boolean = false
+        recipientHash: String
     ): JSONObject? {
         val payloadB64 = Base64.encodeToString(
             payloadJson.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP
@@ -612,13 +563,18 @@ object MessageRepository {
             put("payloadB64", payloadB64)
             put("recipientHash", recipientHash)
         }
-        return if (direct) ApiClient.post("/api/message", body, context)
-        else pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body)
+        return pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body)
     }
 
     fun deleteConversation(context: Context, conversationId: String, myHash: String, onDone: (() -> Unit)?) {
         AppExecutor.io {
-            try {
+            if (HiddenGroups.isHidden(conversationId)) {
+                val active = conversationId in HiddenGroups.joined(context) &&
+                    HiddenGroups.endedReason(context, conversationId) == null &&
+                    pl.sinusoide.sinuschat.util.GroupEnded.reason(context, conversationId) == null
+                if (active) try { HiddenGroups.leave(context, conversationId) } catch (_: Exception) {}
+                HiddenGroups.forget(context, conversationId)
+            } else try {
                 ApiClient.post("/api/conversations/delete", JSONObject().apply {
                     put("conversationId", conversationId)
                 }, context)
@@ -651,11 +607,14 @@ object MessageRepository {
                 pl.sinusoide.sinuschat.util.GroupReceipts.isSmall(context, conversationId)
             if (conversationId.startsWith("g_") && pl.sinusoide.sinuschat.util.GroupReceipts.mayBeSmall(context, conversationId))
                 pl.sinusoide.sinuschat.util.GroupReceipts.queue(context, conversationId, myHash, uptoMs, 0L)
-            ApiClient.post("/api/ack", JSONObject().apply {
+            val ok = ApiClient.post("/api/ack", JSONObject().apply {
                 put("conversationId", conversationId)
                 put("deliveredUpTo", uptoMs)
                 if (small) put("noRelay", true)
-            }, context)
+            }, context) != null
+            if (!conversationId.startsWith("g_")) pl.sinusoide.sinuschat.util.DeliveryTrace.add(context,
+                "ack out del=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(uptoMs)} plain ${if (ok) "ok" else "fail"}")
+            if (!ok && !conversationId.startsWith("g_")) holdReceipt(context, conversationId, myHash, longArrayOf(uptoMs, 0L, 0L))
         }
     }
 
@@ -682,6 +641,7 @@ object MessageRepository {
             cur[0] = maxOf(cur[0], delivered)
             cur[1] = maxOf(cur[1], read)
             cur[2] = maxOf(cur[2], disappear)
+            storeReceipt(app, conversationId, cur)
             if (!receiptFlushScheduled) {
                 receiptFlushScheduled = true
                 retryHandler.postDelayed({ flushReceipts(app, myHash) }, 1_500L)
@@ -696,8 +656,13 @@ object MessageRepository {
             pendingReceipts.toMap().also { pendingReceipts.clear() }
         }
         AppExecutor.io {
+            var failed = false
             for ((convId, v) in batch) {
-                val other = otherHash(convId, myHash) ?: continue
+                val other = otherHash(convId, myHash)
+                if (other == null) {
+                    synchronized(receiptLock) { receiptPrefs(context).edit().remove(convId).apply() }
+                    continue
+                }
                 val payload = JSONObject().apply {
                     if (v[0] > 0) put("deliveredUpTo", v[0])
                     if (v[1] > 0) put("readUpTo", v[1])
@@ -709,13 +674,83 @@ object MessageRepository {
                     .put("kind", "ack")
                     .put("recipientHash", other)
                     .put("payloadB64", Base64.encodeToString(payload.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-                pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body)
+                val sent = pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body) != null
+                pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "ack out del=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(v[0])}" +
+                    " read=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(v[1])} ${if (sent) "ok" else "fail"}")
+                synchronized(receiptLock) { if (sent) clearStoredReceipt(context, convId, v) }
+                if (!sent) failed = true
                 if (unsealedConvs.remove(convId)) {
                     ApiClient.post("/api/ack", JSONObject()
                         .put("conversationId", convId)
                         .put("deliveredUpTo", maxOf(v[0], v[1]))
                         .put("noRelay", true), context)
                 }
+            }
+            if (failed) scheduleReceiptRetry(context, myHash)
+        }
+    }
+
+    private var receiptRetryScheduled = false
+
+    private fun receiptPrefs(context: Context) =
+        context.getSharedPreferences("sinuschat_receipts", Context.MODE_PRIVATE)
+
+    private const val RECEIPT_KEEP_MS = 48 * 3600_000L
+
+    private fun readStoredReceipt(raw: Any?): LongArray? =
+        (raw as? String)?.split(",")?.mapNotNull { it.toLongOrNull() }?.takeIf { it.size == 4 }?.toLongArray()
+
+    private fun storeReceipt(context: Context, convId: String, v: LongArray) {
+        val p = receiptPrefs(context)
+        val cur = readStoredReceipt(p.getString(convId, null))
+            ?: longArrayOf(0L, 0L, 0L, System.currentTimeMillis())
+        val merged = LongArray(4) { if (it == 3) cur[3] else maxOf(cur[it], v[it]) }
+        if (!merged.contentEquals(cur)) p.edit().putString(convId, merged.joinToString(",")).apply()
+    }
+
+    private fun clearStoredReceipt(context: Context, convId: String, sent: LongArray) {
+        val p = receiptPrefs(context)
+        val cur = readStoredReceipt(p.getString(convId, null)) ?: return
+        if ((0..2).all { cur[it] <= sent[it] }) p.edit().remove(convId).apply()
+    }
+
+    private fun holdReceipt(context: Context, convId: String, myHash: String, v: LongArray) {
+        val app = context.applicationContext
+        synchronized(receiptLock) { storeReceipt(app, convId, v) }
+        scheduleReceiptRetry(app, myHash)
+    }
+
+    private fun scheduleReceiptRetry(context: Context, myHash: String) {
+        val app = context.applicationContext
+        synchronized(receiptLock) {
+            if (receiptRetryScheduled) return
+            receiptRetryScheduled = true
+        }
+        retryHandler.postDelayed({
+            synchronized(receiptLock) { receiptRetryScheduled = false }
+            retryReceipts(app, myHash)
+        }, 30_000L)
+    }
+
+    fun retryReceipts(context: Context, myHash: String) {
+        if (myHash.isEmpty()) return
+        val app = context.applicationContext
+        val stored = receiptPrefs(app).all
+        if (stored.isEmpty()) return
+        val now = System.currentTimeMillis()
+        synchronized(receiptLock) {
+            for ((convId, raw) in stored) {
+                val v = readStoredReceipt(raw)
+                if (v == null || now - v[3] > RECEIPT_KEEP_MS) {
+                    receiptPrefs(app).edit().remove(convId).apply()
+                    continue
+                }
+                val cur = pendingReceipts.getOrPut(convId) { longArrayOf(0L, 0L, 0L) }
+                for (i in 0..2) cur[i] = maxOf(cur[i], v[i])
+            }
+            if (!receiptFlushScheduled) {
+                receiptFlushScheduled = true
+                retryHandler.postDelayed({ flushReceipts(app, myHash) }, 1_500L)
             }
         }
     }
@@ -747,6 +782,10 @@ object MessageRepository {
         val me = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(context)
         val original = d.getById(originalId) ?: return
         if (original.senderHash != me) return
+        val other = if (isGroup) "" else conversationId.split("_").firstOrNull { it != me }.orEmpty()
+        pl.sinusoide.sinuschat.util.MessageNotifier.showUndelivered(context, conversationId, other,
+            if (isGroup && delivered > 0) context.getString(pl.sinusoide.sinuschat.R.string.notif_undelivered_partial, delivered, total)
+            else context.getString(pl.sinusoide.sinuschat.R.string.notif_undelivered_text))
         if (isGroup && delivered > 0) {
             if (pl.sinusoide.sinuschat.util.NotificationPrefs.undeliveredNotice(context)) d.insert(MessageEntity(
                 id = EXPIRED_PREFIX + originalId, conversationId = conversationId, senderHash = "",
@@ -839,10 +878,13 @@ object MessageRepository {
                 return@io
             }
             if (silentRead) return@io
-            ApiClient.post("/api/ack", JSONObject().apply {
+            val ok = ApiClient.post("/api/ack", JSONObject().apply {
                 put("conversationId", conversationId)
                 put("readUpTo", uptoMs)
-            }, context)
+            }, context) != null
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(context,
+                "ack out read=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(uptoMs)} plain ${if (ok) "ok" else "fail"}")
+            if (!ok) holdReceipt(context, conversationId, myHash, longArrayOf(0L, uptoMs, 0L))
         }
     }
 

@@ -13,6 +13,10 @@ import androidx.activity.enableEdgeToEdge
 
 class TorStartupActivity : AppCompatActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(pl.sinusoide.sinuschat.util.LocaleManager.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

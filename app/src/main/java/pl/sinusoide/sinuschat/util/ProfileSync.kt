@@ -35,7 +35,7 @@ object ProfileSync {
                             changed = true
                         }
                     }
-                    val color = user.optString("avatar_color").orEmpty()
+                    val color = pl.sinusoide.sinuschat.crypto.ProfileCrypto.colorOf(app, SetupActivity.getUserPhoneHash(app), user).orEmpty()
                     if (color.startsWith("#") && !AvatarHelper.hasMyColor(app)) {
                         AvatarHelper.setMyColor(app, color)
                         changed = true

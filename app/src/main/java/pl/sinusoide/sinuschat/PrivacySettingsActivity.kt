@@ -44,6 +44,7 @@ class PrivacySettingsActivity : AppCompatActivity() {
     private lateinit var heroTitle: TextView
     private lateinit var heroIcon: ImageView
     private lateinit var options: pl.sinusoide.sinuschat.ui.PrivacyOptionsView
+    private lateinit var blockedSubtitle: TextView
 
     private fun attr(id: Int, fallback: Int): Int {
         val tv = android.util.TypedValue()
@@ -144,6 +145,32 @@ class PrivacySettingsActivity : AppCompatActivity() {
         lockCard.addView(lockRow)
         content.addView(lockCard)
 
+        content.addView(sectionTitle(getString(R.string.priv_section_blocked)))
+        val blockedCard = card()
+        val blockedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((14 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt())
+            background = ContextCompat.getDrawable(this@PrivacySettingsActivity, R.drawable.bg_menu_ripple)
+            isClickable = true
+            setOnClickListener { startActivity(Intent(this@PrivacySettingsActivity, BlockedActivity::class.java)) }
+        }
+        blockedRow.addView(iconTile(R.drawable.ic_block, cRed))
+        val blockedTexts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        blockedTexts.addView(TextView(this).apply {
+            text = getString(R.string.blocked_title); textSize = 16f; setTextColor(cPrimary)
+        })
+        blockedSubtitle = TextView(this).apply {
+            textSize = 13f; setTextColor(cSecondary); setPadding(0, (2 * dp).toInt(), 0, 0)
+        }
+        blockedTexts.addView(blockedSubtitle)
+        blockedRow.addView(blockedTexts, LinearLayout.LayoutParams(0, -2, 1f))
+        blockedRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right); setColorFilter(cSecondary)
+        }, LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt()))
+        blockedCard.addView(blockedRow)
+        content.addView(blockedCard)
+
         options = pl.sinusoide.sinuschat.ui.PrivacyOptionsView(this)
         options.showTorRoute = true
         content.addView(options, LinearLayout.LayoutParams(-1, -2))
@@ -197,6 +224,9 @@ class PrivacySettingsActivity : AppCompatActivity() {
             else -> getString(R.string.priv_lock_off)
         }
         options.refresh()
+        blockedSubtitle.text = getString(R.string.blocked_summary,
+            pl.sinusoide.sinuschat.util.BlockList.blocked(this).size,
+            pl.sinusoide.sinuschat.messenger.GroupInvites.blocked(this).size)
         stylePill(lockPill, getString(if (hasPin) R.string.priv_pill_lock_on else R.string.priv_pill_lock_off),
             if (hasPin) cGreen else cOrange)
         stylePill(torPill, getString(if (tor) R.string.priv_pill_tor_on else R.string.priv_pill_tor_off),

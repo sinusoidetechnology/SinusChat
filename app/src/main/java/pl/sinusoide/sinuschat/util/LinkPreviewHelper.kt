@@ -8,6 +8,13 @@ import java.util.regex.Pattern
 
 object LinkPreviewHelper {
 
+    const val NO_PREVIEW_MARK = "⁠"
+
+    fun markNoPreview(text: String): String = if (text.endsWith(NO_PREVIEW_MARK)) text else text + NO_PREVIEW_MARK
+
+    fun previewDisabled(text: String): Boolean = text.endsWith(NO_PREVIEW_MARK)
+
+
     private const val MAX_HTML = 256 * 1024
     private const val MAX_IMAGE = 1_500 * 1024
     private const val MAX_ICON = 64 * 1024
@@ -34,7 +41,8 @@ object LinkPreviewHelper {
     fun hasNoPreview(ctx: Context, url: String): Boolean = synchronized(this) { key(url) in noneSet(ctx) }
 
     private const val STORED_KEY = "stored"
-    private const val STORED_MAX = 400
+    private const val STORED_MAX = 5000
+    private const val DATA_MAX = 1000
     private var stored: LinkedHashSet<String>? = null
 
     private fun storedSet(ctx: Context): LinkedHashSet<String> = synchronized(this) {
@@ -59,7 +67,6 @@ object LinkPreviewHelper {
     } catch (_: Exception) { null }
 
     private fun fromDisk(ctx: Context, url: String): PreviewData? {
-        if (!isStored(ctx, url)) return null
         val e = try { dao(ctx)?.get(key(url)) } catch (_: Exception) { null }
         if (e == null || e.url != url) return null
         return PreviewData(url, e.title, e.description, e.image, e.icon)
@@ -70,7 +77,7 @@ object LinkPreviewHelper {
             val d = dao(ctx) ?: return
             d.put(pl.sinusoide.sinuschat.data.LinkPreviewEntity(key(data.url), data.url, data.title, data.description,
                 shrink(data.image), data.icon?.takeIf { it.size <= MAX_ICON }, System.currentTimeMillis()))
-            d.trim(STORED_MAX)
+            d.trim(DATA_MAX)
             setStored(ctx, data.url, true)
         } catch (e: Exception) {
             Log.w("LinkPreview", "Zapis podglądu: ${e.javaClass.simpleName}")
@@ -169,6 +176,20 @@ object LinkPreviewHelper {
 
     fun getCached(url: String): PreviewData? = cache.get(url)
 
+    private val skipDisk = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    fun forget(ctx: Context, url: String) {
+        skipDisk.add(url)
+        cache.remove(url)
+        synchronized(this) {
+            val set = noneSet(ctx)
+            if (set.remove(key(url))) ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE).edit()
+                .putString(NONE_KEY, set.joinToString(",")).apply()
+        }
+        val app = ctx.applicationContext
+        worker.execute { try { dao(app)?.delete(key(url)) } catch (_: Exception) {} }
+    }
+
     @Suppress("UNUSED_PARAMETER")
     fun canLoadWithoutAsking(ctx: Context, url: String): Boolean =
         isTrusted(url) || synchronized(allowed) { url in allowed } || isStored(ctx, url)
@@ -176,6 +197,7 @@ object LinkPreviewHelper {
     fun askAndLoad(activity: android.app.Activity, url: String, onStart: () -> Unit = {}, onLoaded: (PreviewData?) -> Unit) {
         SafeEngine.guard(activity, SafeEngine.Risk.LINK_PREVIEW, hostOf(url)) {
             synchronized(allowed) { allowed.add(url) }
+            setStored(activity, url, true)
             onStart()
             fetchPreview(activity, url, onLoaded)
         }
@@ -190,12 +212,9 @@ object LinkPreviewHelper {
         }
         val app = ctx.applicationContext
         worker.execute {
-            val saved = fromDisk(app, url)
-            val consent = isTrusted(url) || synchronized(allowed) { url in allowed }
-            val data = saved ?: if (!consent) {
-                if (isStored(app, url)) setStored(app, url, false)
-                null
-            } else try { load(app, url) } catch (_: NoPreview) {
+            val saved = if (skipDisk.remove(url)) null else fromDisk(app, url)
+            val consent = isTrusted(url) || synchronized(allowed) { url in allowed } || isStored(app, url)
+            val data = saved ?: if (!consent) null else try { load(app, url) } catch (_: NoPreview) {
                 markNoPreview(app, url)
                 null
             } catch (e: Throwable) {

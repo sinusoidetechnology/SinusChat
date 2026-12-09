@@ -32,7 +32,16 @@ class DayDividerDecoration(
     private val zone = ZoneId.systemDefault()
     private val locale = Locale.forLanguageTag(LocaleManager.getEffective(ctx))
     private val labels = HashMap<Long, String>()
-    private val color = ThemeUi.textSecondary(ctx)
+    private var color = ThemeUi.textSecondary(ctx)
+    private val baseColor = color
+    private var scrim = 0
+    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun setPalette(text: Int?, scrimColor: Int?) {
+        color = text ?: baseColor
+        scrim = scrimColor ?: 0
+        textPaint.color = color
+    }
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -92,6 +101,14 @@ class DayDividerDecoration(
         textPaint.alpha = a
         drawWave(c, left, cx - half - gap, cy, cx, fadeAtStart = true, alpha = a)
         drawWave(c, cx + half + gap, right, cy, cx, fadeAtStart = false, alpha = a)
+        if (scrim != 0) {
+            scrimPaint.color = scrim
+            scrimPaint.alpha = (Color.alpha(scrim) * alpha.coerceIn(0f, 1f)).toInt()
+            val h = 11 * d
+            c.drawRoundRect(cx - half - 12 * d, cy - h, cx + half + 12 * d, cy + h, h, h, scrimPaint)
+        }
+        textPaint.color = color
+        textPaint.alpha = a
         c.drawText(text, cx, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint)
     }
 

@@ -34,6 +34,7 @@ object PopupHelper {
     private const val SPACING_DP = 64
 
     fun trackOverlay(dialog: Dialog) {
+        PrivacySettings.secureDialog(dialog)
         val decor = dialog.window?.decorView ?: return
         overlays.removeAll { it.get() == null || it.get() === decor }
         overlays.add(WeakReference(decor))

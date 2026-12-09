@@ -14,8 +14,36 @@ object GroupGuard {
 
     private val cache = ConcurrentHashMap<String, Info>()
 
+    private val hiddenFetched = ConcurrentHashMap<String, Long>()
+
+    private fun allowsHidden(ctx: Context, groupId: String, sender: String, kind: String): Boolean {
+        if (HiddenGroups.master(ctx, groupId) == null) {
+            if (kind == "msg" || kind == "group_attach") HiddenGroups.reportLost(ctx, groupId, sender)
+            return false
+        }
+        val now = System.currentTimeMillis()
+        var st = HiddenGroups.cached(ctx, groupId)
+        if (st == null || st.roleOf(sender) == null) {
+            if (now - (hiddenFetched[groupId] ?: 0L) >= REFETCH_GAP_MS) {
+                hiddenFetched[groupId] = now
+                st = HiddenGroups.sync(ctx, groupId) ?: st
+            }
+        }
+        val role = st?.roleOf(sender) ?: return false
+        if (kind in HIDDEN_KEY_KINDS) return true
+        if (st.kind == HiddenGroups.KIND_COMMUNITY) return role == HiddenGroups.ROLE_OWNER || kind == GroupRepository.KIND_REACT
+        return role >= HiddenGroups.ROLE_ADMIN || st.perm("sendMessages") || kind == GroupRepository.KIND_REACT
+    }
+
+    val HIDDEN_KEY_KINDS = setOf("group_key", "group_key_request")
+
     fun allows(ctx: Context, groupId: String, sender: String, kind: String): Boolean {
-        if (sender.isEmpty() || kind !in GroupRepository.SEALED_GROUP_KINDS) return false
+        if (sender.isEmpty()) return false
+        if (HiddenGroups.isHidden(groupId)) {
+            if (kind !in GroupRepository.SEALED_GROUP_KINDS && kind !in HIDDEN_KEY_KINDS) return false
+            return allowsHidden(ctx, groupId, sender, kind)
+        }
+        if (kind !in GroupRepository.SEALED_GROUP_KINDS) return false
         val now = System.currentTimeMillis()
         var info = cache[groupId]?.takeIf { now - it.at < FRESH_MS } ?: fetch(ctx, groupId)
         if (info != null && sender !in info.admins && now - info.at >= REFETCH_GAP_MS) info = fetch(ctx, groupId) ?: info

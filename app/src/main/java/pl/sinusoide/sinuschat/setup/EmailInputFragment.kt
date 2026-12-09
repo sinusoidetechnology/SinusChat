@@ -73,6 +73,10 @@ class EmailInputFragment : Fragment() {
 
         btnNext.setOnClickListener { sendCode() }
         addAnonOption(view)
+        if (SetupActivity.loginMode(requireContext()) == SetupActivity.MODE_LOGIN || SetupActivity.restoreWanted(requireContext())) {
+            titleView.text = getString(R.string.setup_login_email_title)
+            subtitleView.text = getString(R.string.setup_login_email_hint)
+        }
 
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backToEmail)
 
@@ -162,6 +166,7 @@ class EmailInputFragment : Fragment() {
     private fun addAnonOption(view: View) {
         if (!arguments?.getString("email").isNullOrEmpty()) return
         if (SetupActivity.restoreWanted(requireContext())) return
+        if (SetupActivity.loginMode(requireContext()) == SetupActivity.MODE_LOGIN) return
         val root = view as? LinearLayout ?: return
         val d = resources.displayMetrics.density
         anonLink = TextView(requireContext()).apply {
@@ -379,7 +384,7 @@ class EmailInputFragment : Fragment() {
     private fun secure(on: Boolean) {
         val w = activity?.window ?: return
         if (on) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        else w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else if (!pl.sinusoide.sinuschat.util.PrivacySettings.keepsSecure(w.context)) w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun hideKeyboard() {
@@ -440,7 +445,7 @@ class EmailInputFragment : Fragment() {
         Thread {
             try {
                 val response = pl.sinusoide.sinuschat.network.ApiClient.rawPost(app, "$AUTH_URL?action=send",
-                    "action=send&email=${java.net.URLEncoder.encode(email, "UTF-8")}".toByteArray(),
+                    ("action=send&email=${java.net.URLEncoder.encode(email, "UTF-8")}" + "&lang=" + pl.sinusoide.sinuschat.util.LocaleManager.getEffective(app)).toByteArray(),
                     "application/x-www-form-urlencoded")
                     ?.second?.toString(Charsets.UTF_8) ?: throw java.io.IOException("brak połączenia")
                 val json = JSONObject(response)

@@ -433,7 +433,7 @@ object CodePreview {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar)
         pl.sinusoide.sinuschat.util.PopupHelper.trackOverlay(dialog)
         dialog.window?.let { w ->
-            w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (!pl.sinusoide.sinuschat.util.PrivacySettings.keepsSecure(activity)) w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             WindowCompat.setDecorFitsSystemWindows(w, false)
             if (Build.VERSION.SDK_INT >= 30) {
                 w.attributes = w.attributes.apply {

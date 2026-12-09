@@ -197,11 +197,19 @@ object SignalProtocol {
         } catch (e: Exception) { Log.w(TAG, "Zły zestaw kluczy od serwera: ${e.message}"); null }
     }
 
+    private const val PQ_SESSION = 4
+
     fun encrypt(ctx: Context, peer: String, plain: ByteArray): JSONObject? {
         val st = ready(ctx) ?: return null
         val me = me(ctx).ifEmpty { return null }
         if (peer.isEmpty() || peer == me) return null
         val remote = addr(peer)
+        synchronized(lock) {
+            if (st.containsSession(remote) && runCatching { st.loadSession(remote)?.sessionVersion ?: 0 }.getOrDefault(0) < PQ_SESSION) {
+                Log.w(TAG, "Sesja bez PQXDH, buduję nową")
+                st.deleteSession(remote)
+            }
+        }
         if (!synchronized(lock) { st.containsSession(remote) }) {
             val bundle = fetchBundle(ctx, peer) ?: return null
             try {
@@ -242,6 +250,12 @@ object SignalProtocol {
                     CiphertextMessage.PREKEY_TYPE -> { usedPreKey = true; cipher.decrypt(PreKeySignalMessage(bytes)) }
                     CiphertextMessage.WHISPER_TYPE -> cipher.decrypt(SignalMessage(bytes))
                     else -> return Opened.Failed
+                }
+                val version = runCatching { st.loadSession(addr(peer))?.sessionVersion ?: 0 }.getOrDefault(0)
+                if (version < PQ_SESSION) {
+                    Log.w(TAG, "Wiadomość z sesji bez PQXDH, odrzucam")
+                    st.deleteSession(addr(peer))
+                    return Opened.Failed
                 }
                 Opened.Ok(unpad(out))
             }
@@ -351,21 +365,15 @@ object SignalProtocol {
         GroupMeta.profileKey(ctx, groupId)?.let { inner.put("pk", b64(it)) }
         val plain = inner.toString().toByteArray(Charsets.UTF_8)
         val payload = JSONObject().put("groupId", groupId).put("senderHash", me)
-        val v2 = encrypt(ctx, member, plain)
-        if (v2 != null) {
-            payload.put("skdm", v2)
-        } else {
-            val k = E2EManager.fetchAndCacheKey(ctx, member) ?: return false
-            val secret = E2EManager.computeSharedSecret(ctx, k) ?: return false
-            payload.put("skdm1", E2EManager.encrypt(inner.toString(), secret) ?: return false)
-        }
+        val v2 = encrypt(ctx, member, plain) ?: return false
+        payload.put("skdm", v2)
         val body = JSONObject()
             .put("conversationId", groupId)
             .put("messageId", UUID.randomUUID().toString())
             .put("kind", "group_key")
             .put("payloadB64", b64(payload.toString().toByteArray(Charsets.UTF_8)))
             .put("recipientHash", member)
-        return ApiClient.post("/api/message", body, ctx) != null
+        return pl.sinusoide.sinuschat.messenger.HiddenGroups.postIfHidden(ctx, body) == true
     }
 
     fun processDistribution(ctx: Context, groupId: String, sender: String, payload: JSONObject): Boolean {
@@ -416,8 +424,15 @@ object SignalProtocol {
         }
     }
 
+    private fun padTarget(size: Int): Int {
+        var bucket = 256
+        while (bucket < size && bucket < 4096) bucket *= 2
+        if (size <= bucket) return bucket
+        return ((size + 4095) / 4096) * 4096
+    }
+
     private fun pad(b: ByteArray): ByteArray {
-        val len = ((b.size + 1 + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK
+        val len = maxOf(padTarget(b.size + 1), ((b.size + 1 + PAD_BLOCK - 1) / PAD_BLOCK) * PAD_BLOCK)
         val out = ByteArray(len)
         System.arraycopy(b, 0, out, 0, b.size)
         out[b.size] = 0x80.toByte()

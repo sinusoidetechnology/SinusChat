@@ -109,6 +109,8 @@ object ExternalBackup {
         } ?: -1L
     } catch (_: Exception) { -1L }
 
+    private const val HEADER_PEEK = 1024 * 1024
+
     class NotBackupException : IOException("To nie jest kopia SinusChat")
     class NoSpaceException : IOException("Za mało miejsca")
 
@@ -121,13 +123,31 @@ object ExternalBackup {
         tmp.delete()
         try {
             val input = app.contentResolver.openInputStream(uri) ?: throw IOException("Brak pliku")
-            input.use { inp -> tmp.outputStream().buffered(256 * 1024).use { out -> inp.copyTo(out, 256 * 1024) } }
-            val header = try {
-                tmp.inputStream().use { BackupManager.readHeader(it) }
-            } catch (e: BackupCrypto.LegacyFormatException) {
-                throw e
-            } catch (e: Throwable) {
-                throw NotBackupException()
+            val header = java.io.BufferedInputStream(input, 256 * 1024).use { inp ->
+                inp.mark(HEADER_PEEK)
+                val h = try {
+                    BackupManager.readHeader(inp)
+                } catch (e: BackupCrypto.LegacyFormatException) {
+                    throw e
+                } catch (e: Throwable) {
+                    throw NotBackupException()
+                }
+                inp.reset()
+                tmp.outputStream().buffered(256 * 1024).use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    var sinceCheck = 0L
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        sinceCheck += n
+                        if (sinceCheck >= 16L * 1024 * 1024) {
+                            sinceCheck = 0
+                            if (app.cacheDir.usableSpace < 64L * 1024 * 1024) throw NoSpaceException()
+                        }
+                    }
+                }
+                h
             }
             target.delete()
             if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }

@@ -89,7 +89,14 @@ object LocalChats {
             seen.add(id)
             out.put(o)
         }
+        for (row in pl.sinusoide.sinuschat.messenger.HiddenGroups.rows(ctx)) {
+            val id = row.optString("id")
+            if (!seen.add(id)) continue
+            fillGroup(ctx, dao, me, row)
+            out.put(row)
+        }
         GroupEnded.checkMissing(ctx, previousGroups, seen)
+        GroupEnded.recheckKicked(ctx)
         for (row in GroupEnded.rows(ctx)) {
             val id = row.optString("id")
             if (id.isEmpty() || !seen.add(id)) continue
@@ -116,7 +123,7 @@ object LocalChats {
             if (isGroup(id)) fillGroup(ctx, dao, me, o)
             rows.add(o)
         }
-        for (row in GroupEnded.rows(ctx)) {
+        for (row in GroupEnded.rows(ctx) + pl.sinusoide.sinuschat.messenger.HiddenGroups.rows(ctx)) {
             val id = row.optString("id")
             if (id.isEmpty() || !seen.add(id)) continue
             fillGroup(ctx, dao, me, row)

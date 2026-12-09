@@ -100,7 +100,7 @@ object PcLinkMedia {
 
     private fun dispatch(ctx: Context, conn: LinkConnection, f: LinkFrame.MediaRequest, flag: AtomicBoolean, since: Long) {
         if (flag.get()) { cancelled.remove(f.req); return }
-        if (f.kind != LinkFrame.MEDIA_AVATAR && AttachmentSender.isPreparing(f.msg) &&
+        if (f.kind != LinkFrame.MEDIA_AVATAR && f.kind != LinkFrame.MEDIA_THEME && AttachmentSender.isPreparing(f.msg) &&
             System.currentTimeMillis() - since < PREPARE_WAIT_MS) {
             later.schedule({ dispatch(ctx, conn, f, flag, since) }, PREPARE_POLL_MS, TimeUnit.MILLISECONDS)
             return
@@ -125,6 +125,11 @@ object PcLinkMedia {
     private fun serve(ctx: Context, conn: LinkConnection, f: LinkFrame.MediaRequest, flag: AtomicBoolean) {
         if (f.kind == LinkFrame.MEDIA_VIEW_ONCE) {
             serveViewOnce(ctx, conn, f, flag)
+            return
+        }
+        if (f.kind == LinkFrame.MEDIA_THEME) {
+            val file = PcLinkThemes.themeFile(ctx, f.conv) ?: run { conn.send(LinkFrame.MediaError(f.req, LinkFrame.ERROR_GONE)); return }
+            streamFile(conn, f.req, "theme.jpg", "image/jpeg", file, flag)
             return
         }
         if (f.kind == LinkFrame.MEDIA_AVATAR) {

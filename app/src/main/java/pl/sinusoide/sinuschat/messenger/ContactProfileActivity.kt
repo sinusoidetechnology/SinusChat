@@ -154,6 +154,11 @@ class ContactProfileActivity : AppCompatActivity() {
             })
         })
 
+        content.addView(bottomRow(getString(R.string.chat_theme_title), R.drawable.ic_palette, false, tc.accent) {
+            pl.sinusoide.sinuschat.ui.ChatThemeSheet.show(this, conversationId, otherUserHash, realName ?: otherUserName,
+                { cb -> themePhotoCallback = cb; pickThemePhoto.launch("image/*") }) {}
+        })
+
         val disRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
@@ -383,7 +388,7 @@ class ContactProfileActivity : AppCompatActivity() {
                 val isOnline    = doc.optBoolean("is_online", false)
                 val rawAvatar   = doc.optStringOrNull("avatar_url")
                 val avatarUrl   = pl.sinusoide.sinuschat.crypto.ProfileCrypto.displayAvatar(this, otherUserHash, rawAvatar)
-                val avatarColor = doc.optStringOrNull("avatar_color")
+                val avatarColor = pl.sinusoide.sinuschat.crypto.ProfileCrypto.colorOf(this, otherUserHash, doc)
 
                 if (!avatarColor.isNullOrEmpty()) {
                     AvatarHelper.setContactColor(this, otherUserHash, avatarColor)
@@ -495,6 +500,32 @@ class ContactProfileActivity : AppCompatActivity() {
             putExtra("currentTrigger", DisappearingMessages.getTrigger(this@ContactProfileActivity, conversationId))
         }
         disappearingLauncher.launch(intent)
+    }
+
+    private var focusBackAt = 0L
+    private var swallowGesture = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) focusBackAt = android.os.SystemClock.uptimeMillis()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN)
+            swallowGesture = android.os.SystemClock.uptimeMillis() - focusBackAt < 450L
+        if (swallowGesture) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                swallowGesture = false
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private var themePhotoCallback: ((android.net.Uri) -> Unit)? = null
+    private val pickThemePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        val cb = themePhotoCallback
+        themePhotoCallback = null
+        if (uri != null) cb?.invoke(uri)
     }
 
     private val disappearingLauncher = registerForActivityResult(

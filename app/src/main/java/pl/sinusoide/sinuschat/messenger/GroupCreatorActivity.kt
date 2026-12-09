@@ -497,9 +497,14 @@ class GroupCreatorActivity : AppCompatActivity() {
                 setPadding((10*dp).toInt(), (6*dp).toInt(), (10*dp).toInt(), (6*dp).toInt())
                 setOnClickListener { selected.remove(hash); refreshChips(); rebuildVisibleRows() }
             }
+            chip.gravity = android.view.Gravity.CENTER_VERTICAL
+            chip.contentDescription = getString(R.string.remove_from_selection, name)
             chip.addView(TextView(this).apply {
-                text = "$name  ✕"; textSize = 13f; setTextColor(tc.text)
+                text = name; textSize = 13f; setTextColor(tc.text)
             })
+            chip.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ic_close); setColorFilter(tc.text2)
+            }, LinearLayout.LayoutParams((14*dp).toInt(), (14*dp).toInt()).apply { marginStart = (6*dp).toInt() })
             selectedChips.addView(chip, LinearLayout.LayoutParams(-2, -2).apply {
                 marginEnd = (8*dp).toInt()
             })
@@ -753,6 +758,11 @@ class GroupCreatorActivity : AppCompatActivity() {
             alpha = 0.4f; isEnabled = false
             setOnClickListener {
                 val t = chosenType ?: return@setOnClickListener
+                val max = if (t == "comm") 1000 else 250
+                if (selected.size + 1 > max) {
+                    PopupHelper.show(this@GroupCreatorActivity, getString(R.string.group_limit_reached, max))
+                    return@setOnClickListener
+                }
                 applyTypePreset(t)
                 goToStep2()
             }
@@ -893,6 +903,12 @@ class GroupCreatorActivity : AppCompatActivity() {
             setPadding((16*dp).toInt(), (12*dp).toInt(), (16*dp).toInt(), (8*dp).toInt())
         })
 
+        val fixed = chosenType == "comm"
+        if (fixed) root.addView(TextView(this).apply {
+            text = getString(R.string.community_perms_fixed); textSize = 13f; setTextColor(tc.text2)
+            setPadding((16*dp).toInt(), 0, (16*dp).toInt(), (8*dp).toInt())
+        })
+        val permsStart = root.childCount
         root.addView(permRow(
             getString(R.string.edit_group_settings),
             getString(R.string.group_settings_full),
@@ -900,6 +916,11 @@ class GroupCreatorActivity : AppCompatActivity() {
         root.addView(permRow(getString(R.string.sending_new_messages), null, permSendMessages) { permSendMessages = it })
         root.addView(permRow(getString(R.string.adding_members), null, permAddMembers) { permAddMembers = it })
         root.addView(permRow(getString(R.string.calling_group), null, permCallGroup) { permCallGroup = it })
+        if (fixed) for (i in permsStart until root.childCount) {
+            val r = root.getChildAt(i) as? LinearLayout ?: continue
+            r.alpha = 0.5f
+            for (j in 0 until r.childCount) r.getChildAt(j).isEnabled = false
+        }
 
         val scroll = android.widget.ScrollView(this).apply {
             setBackgroundColor(tc.bg)
@@ -945,10 +966,14 @@ class GroupCreatorActivity : AppCompatActivity() {
         return row
     }
 
+    private var creating = false
+
     private fun createGroup(name: String) {
         if (name.isEmpty()) {
             PopupHelper.show(this, getString(R.string.enter_group_name)); return
         }
+        if (creating) return
+        creating = true
 
         if (selectedAvatarUri != null) PopupHelper.show(this, getString(R.string.sending_photo))
         GroupRepository.createGroup(
@@ -961,6 +986,7 @@ class GroupCreatorActivity : AppCompatActivity() {
             onPhotoFailed = { PopupHelper.showError(this, getString(R.string.photo_upload_server_error)) }
         ) { groupId ->
             if (groupId == null) {
+                creating = false
                 PopupHelper.showError(this, getString(R.string.error_create_group))
                 return@createGroup
             }
@@ -969,15 +995,18 @@ class GroupCreatorActivity : AppCompatActivity() {
                 GroupRepository.setDisappearing(this, groupId, pendingTtlMs,
                     DisappearingMessages.TRIGGER_READ) {}
             }
-            GroupRepository.setPermissions(this, groupId,
+            if (chosenType != "comm") GroupRepository.setPermissions(this, groupId,
                 GroupPerms(permEditSettings, permSendMessages, permAddMembers, permCallGroup)) {}
-            startActivity(Intent(this, ChatActivity::class.java).apply {
-                putExtra("conversationId", groupId)
-                putExtra("otherUserName", name)
-                putExtra("otherUserHash", "")
-                putExtra("isGroup", true)
-                putExtra("weStarted", true)
-            })
+            startActivities(arrayOf(
+                Intent(this, pl.sinusoide.sinuschat.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                Intent(this, ChatActivity::class.java).apply {
+                    putExtra("conversationId", groupId)
+                    putExtra("otherUserName", name)
+                    putExtra("otherUserHash", "")
+                    putExtra("isGroup", true)
+                    putExtra("weStarted", true)
+                }))
             finish()
         }
     }

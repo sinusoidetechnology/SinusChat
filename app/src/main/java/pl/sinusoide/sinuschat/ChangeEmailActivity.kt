@@ -402,6 +402,7 @@ class ChangeEmailActivity : AppCompatActivity() {
                     val token = resp.optString("token")
                     if (token.isNotEmpty()) pl.sinusoide.sinuschat.network.ApiClient.saveToken(this, token)
                     SetupActivity.updateEmailAndHash(this, newEmail, newHash)
+                    pl.sinusoide.sinuschat.network.WebSocketManager.forceReconnect()
                     val app = applicationContext
                     pl.sinusoide.sinuschat.util.AppExecutor.io {
                         pl.sinusoide.sinuschat.util.AccountMove.announceMove(app, oldHash, newHash, movedContacts)
@@ -535,7 +536,8 @@ class ChangeEmailActivity : AppCompatActivity() {
 
     private fun sendCode(email: String, onResult: (Boolean, String?) -> Unit) {
         Thread {
-            val json = postForm("send", "action=send&purpose=change_email" +
+            val json = postForm("send", "action=send&purpose=change_email&lang=" +
+                pl.sinusoide.sinuschat.util.LocaleManager.getEffective(this) +
                     "&email=${URLEncoder.encode(email, "UTF-8")}")
             val ok = json?.optBoolean("success", false) == true
             if (ok) json?.optString("ticket")?.takeIf { it.isNotEmpty() }?.let { ticket = it }

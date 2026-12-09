@@ -19,6 +19,7 @@ import pl.sinusoide.sinuschat.util.PopupHelper
 class GroupJoinSheet(
     private val activity: Activity,
     private val code: String,
+    private val invite: GroupInvites.Pending? = null,
     private val onClosed: () -> Unit = {}
 ) {
     private val dp = activity.resources.displayMetrics.density
@@ -130,12 +131,28 @@ class GroupJoinSheet(
         }
         root.addView(button, LinearLayout.LayoutParams(-1, -2))
         root.addView(TextView(activity).apply {
-            text = activity.getString(R.string.cancel)
+            text = activity.getString(if (invite != null) R.string.group_invite_reject else R.string.cancel)
             textSize = 15f; setTextColor(cSecondary); gravity = Gravity.CENTER
             setPadding(0, (14 * dp).toInt(), 0, (4 * dp).toInt())
             isClickable = true
-            setOnClickListener { sheet.dismiss() }
+            setOnClickListener {
+                if (invite != null) GroupInvites.remove(activity, invite.groupId)
+                sheet.dismiss()
+            }
         }, LinearLayout.LayoutParams(-1, -2))
+        if (invite != null) {
+            root.addView(TextView(activity).apply {
+                text = activity.getString(R.string.group_invite_block)
+                textSize = 15f; setTextColor(0xFFE5484D.toInt()); gravity = Gravity.CENTER
+                setPadding(0, (12 * dp).toInt(), 0, (4 * dp).toInt())
+                isClickable = true
+                setOnClickListener {
+                    GroupInvites.block(activity, invite.groupId, blockName ?: invite.name)
+                    PopupHelper.show(activity, activity.getString(R.string.group_invite_blocked))
+                    sheet.dismiss()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
 
         sheet.setContentView(root)
         sheet.setOnDismissListener { if (!opened) onClosed() }
@@ -154,7 +171,10 @@ class GroupJoinSheet(
         }
     }
 
+    private var blockName: String? = null
+
     private fun render(p: GroupInviteManager.Preview) {
+        blockName = p.name
         AvatarHelper.loadGroupAvatar(activity, avatar, p.name, p.avatarColor, p.avatarUrl, (86 * dp).toInt(), p.groupId)
         avatar.scaleX = 0.8f; avatar.scaleY = 0.8f
         avatar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
@@ -164,7 +184,11 @@ class GroupJoinSheet(
         metaView.text = activity.resources.getQuantityString(R.plurals.group_join_members, p.memberCount, p.memberCount)
         if (p.description.isNotEmpty()) { descView.text = p.description; descView.visibility = View.VISIBLE }
 
-        if (p.alreadyMember && p.groupId != null) {
+        if (invite != null && !p.alreadyMember) {
+            noteView.text = activity.getString(R.string.group_invite_from, GroupInvites.inviterName(activity, invite))
+            button.setOnClickListener { join() }
+        } else if (p.alreadyMember && p.groupId != null) {
+            if (invite != null) GroupInvites.remove(activity, invite.groupId)
             noteView.text = activity.getString(R.string.group_join_already)
             button.text = activity.getString(R.string.group_join_open)
             button.setOnClickListener { open(p.groupId, p.name) }
@@ -185,6 +209,7 @@ class GroupJoinSheet(
             if (!sheet.isShowing) return@join
             when (result) {
                 is GroupInviteManager.Result.Ok -> {
+                    if (invite != null) GroupInvites.remove(activity, invite.groupId)
                     PopupHelper.showSuccess(activity, activity.getString(R.string.group_join_done))
                     open(result.value.groupId, result.value.name)
                 }
@@ -215,6 +240,9 @@ class GroupJoinSheet(
         button.background = GradientDrawable().apply { cornerRadius = 26 * dp; setColor(cCard) }
         button.setTextColor(cPrimary)
         button.alpha = 1f
-        button.setOnClickListener { sheet.dismiss() }
+        button.setOnClickListener {
+            if (invite != null) GroupInvites.remove(activity, invite.groupId)
+            sheet.dismiss()
+        }
     }
 }

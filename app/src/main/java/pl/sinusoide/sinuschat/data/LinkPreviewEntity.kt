@@ -26,6 +26,9 @@ interface LinkPreviewDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun put(entity: LinkPreviewEntity)
 
+    @Query("DELETE FROM link_previews WHERE id = :id")
+    fun delete(id: String)
+
     @Query("SELECT id FROM link_previews ORDER BY savedAt DESC")
     fun ids(): List<String>
 

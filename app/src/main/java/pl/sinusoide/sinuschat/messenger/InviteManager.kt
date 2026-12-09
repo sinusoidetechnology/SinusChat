@@ -53,12 +53,24 @@ object InviteManager {
 
     fun isRetryable(errorCode: String): Boolean = errorCode in RETRYABLE
 
+    private fun ownerTag(ctx: Context): String? = ProfileCrypto.myKeyB64(ctx).takeIf { it.isNotEmpty() }?.let { k ->
+        java.security.MessageDigest.getInstance("SHA-256").digest(("SinusChat invite tag v1|" + k).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun linkPrefs(ctx: Context) = pl.sinusoide.sinuschat.crypto.SecurePrefs.get(ctx, "invite_links")
+
     fun create(context: Context, kind: String, reset: Boolean = false, onDone: (Invite?) -> Unit) {
         val app = context.applicationContext
         AppExecutor.io {
             val body = JSONObject().put("kind", kind).put("reset", reset)
+            ownerTag(app)?.let { body.put("tag", it) }
+            if (kind == "multi" && !reset) linkPrefs(app).getString("multi", null)?.let { body.put("code", it) }
             val (code, json) = post(app, "/api/invites", body)
             val inv = json?.optJSONObject("invite")
+            if (code in 200..299 && kind == "multi") inv?.optString("code")?.takeIf { isInviteToken(it) }?.let {
+                linkPrefs(app).edit().putString("multi", it).apply()
+            }
             val result = if (code in 200..299 && inv != null) Invite(
                 code = inv.optString("code"),
                 kind = inv.optString("kind"),
@@ -126,7 +138,7 @@ object InviteManager {
         val me = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(app)
         if (peer.length != 64 || me.isEmpty() || peer == me) return
         AppExecutor.io {
-            MessageRepository.sendProfileKeyBlocking(app, me, peer, direct = true)
+            MessageRepository.sendProfileKeyBlocking(app, me, peer)
             LinkLog.add(app, "intro", "klucz wysłany")
         }
     }

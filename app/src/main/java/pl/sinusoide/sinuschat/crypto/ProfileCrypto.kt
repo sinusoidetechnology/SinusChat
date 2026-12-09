@@ -90,6 +90,11 @@ object ProfileCrypto {
                 .putBoolean("push", true).commit()
         }
         ensureSynced(app)
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            for (gid in pl.sinusoide.sinuschat.messenger.HiddenGroups.joined(app)) {
+                try { pl.sinusoide.sinuschat.messenger.HiddenGroups.refreshSelf(app, gid) } catch (_: Exception) {}
+            }
+        }
     }
 
     const val KIND_KEY = "pkey"
@@ -111,6 +116,7 @@ object ProfileCrypto {
                             pl.sinusoide.sinuschat.util.GroupRoster.allMembers(app))
                         .distinct()
                         .filter { it.isNotEmpty() && it != me && !pl.sinusoide.sinuschat.util.BlockList.isCutOff(app, it) }
+                    if (peers.isEmpty()) break
                     val rnd = SecureRandom()
                     for (peer in peers) {
                         pl.sinusoide.sinuschat.messenger.MessageRepository.sendProfileKeyBlocking(app, me, peer)
@@ -125,6 +131,26 @@ object ProfileCrypto {
                 pushing.set(false)
             }
         }, "profile-key-push").start()
+    }
+
+    fun pushPending(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!prefs(app).getBoolean("push", false)) return
+        AppExecutor.io { pushNewKey(app) }
+    }
+
+    private val requested = HashMap<String, Long>()
+
+    fun requestKey(ctx: Context, hash: String) {
+        val app = ctx.applicationContext
+        val me = SetupActivity.getUserPhoneHash(app)
+        if (hash.isEmpty() || me.isEmpty() || hash == me) return
+        val now = System.currentTimeMillis()
+        synchronized(requested) {
+            if (now - (requested[hash] ?: 0L) < 3600_000L) return
+            requested[hash] = now
+        }
+        AppExecutor.io { pl.sinusoide.sinuschat.messenger.MessageRepository.askProfileKeyBlocking(app, me, hash) }
     }
 
     fun announceProfileChange(ctx: Context) {
@@ -154,11 +180,14 @@ object ProfileCrypto {
         val app = ctx.applicationContext
         val me = SetupActivity.getUserPhoneHash(app)
         if (me.isEmpty() || !ApiClient.isAuthenticated(app)) return
+        try { PqSig.publishIfNeeded(app) } catch (e: Exception) { android.util.Log.w("ProfileCrypto", "ML-DSA: ${e.message}") }
+        try { PqKem.publishIfNeeded(app) } catch (e: Exception) { android.util.Log.w("ProfileCrypto", "ML-KEM: ${e.message}") }
         val key = myKey(app)
         val keyB64 = b64(key)
         val p = prefs(app)
         val anonRk = anonRecoveryKey(app)
         val wrap = anonRk?.let { E2EManager.encrypt(keyB64, wrapKey(it)) }
+        syncColor(app)
         if (p.getString("synced", null) == keyB64) {
             if (wrap != null && p.getString("wrapped", null) != keyB64 &&
                 ApiClient.post("/api/user/update", org.json.JSONObject().put("profileKeyWrap", wrap), app) != null) {
@@ -178,9 +207,9 @@ object ProfileCrypto {
                 .put("avatarUrl", versioned)
                 .put("avatarUpdatedAt", System.currentTimeMillis()), app) ?: return
             ContactCache.saveAvatarUrl(app, me, versioned)
-            synchronized(this) {
-                p.edit().putBoolean("push", true).putLong("push_gen", p.getLong("push_gen", 0L) + 1).commit()
-            }
+        }
+        synchronized(this) {
+            p.edit().putBoolean("push", true).putLong("push_gen", p.getLong("push_gen", 0L) + 1).commit()
         }
         p.edit().putString("synced", keyB64).apply { if (wrap != null) putString("wrapped", keyB64) }.apply()
         pushNewKey(app)
@@ -317,6 +346,38 @@ object ProfileCrypto {
         } catch (_: Exception) {}
     }
 
+    fun sealColor(ctx: Context, color: String): String? =
+        E2EManager.encrypt("c:$color", myKey(ctx))?.let { NAME_PREFIX + it }
+
+    fun openColor(ctx: Context, hash: String, raw: String?): String? {
+        if (raw.isNullOrEmpty() || raw == "null" || !raw.startsWith(NAME_PREFIX)) return null
+        val ct = raw.removePrefix(NAME_PREFIX)
+        val plain = if (hash == SetupActivity.getUserPhoneHash(ctx))
+            E2EManager.decrypt(ct, myKey(ctx)) ?: myPrevKey(ctx)?.let { E2EManager.decrypt(ct, it) }
+        else contactKey(ctx, hash)?.let { E2EManager.decrypt(ct, it) }
+        return plain?.takeIf { it.startsWith("c:#") && it.length in 6..12 }?.removePrefix("c:")
+    }
+
+    fun colorOf(ctx: Context, hash: String, json: org.json.JSONObject?): String? {
+        json ?: return null
+        openColor(ctx, hash, json.optString("avatar_color_enc").ifEmpty { json.optString("avatarColorEnc") })?.let { return it }
+        return json.optString("avatar_color").ifEmpty { json.optString("avatarColor") }
+            .takeIf { it.startsWith("#") && it.length in 4..9 }
+    }
+
+    fun syncColor(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!ApiClient.isAuthenticated(app)) return
+        val color = pl.sinusoide.sinuschat.util.AvatarHelper.getMyColor(app)
+        val tag = b64(myKey(app)) + "|" + color
+        val p = prefs(app)
+        if (p.getString("color_synced", null) == tag) return
+        val enc = sealColor(app, color) ?: return
+        if (ApiClient.post("/api/user/update", org.json.JSONObject().put("avatarColorEnc", enc).put("avatarColor", color), app) != null) {
+            p.edit().putString("color_synced", tag).apply()
+        }
+    }
+
     fun sealName(ctx: Context, name: String): String =
         E2EManager.encrypt(name, myKey(ctx))?.let { NAME_PREFIX + it } ?: name
 
@@ -342,6 +403,10 @@ object ProfileCrypto {
         bmp.recycle()
         return encrypt(key, jpeg)
     }
+
+    fun sealBlob(key: ByteArray, plain: ByteArray): ByteArray = encrypt(key, plain)
+
+    fun openBlob(key: ByteArray, blob: ByteArray): ByteArray? = decrypt(key, blob)
 
     private fun encrypt(key: ByteArray, plain: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")

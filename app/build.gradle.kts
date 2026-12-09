@@ -25,10 +25,17 @@ android {
         applicationId = "pl.sinusoide.sinuschat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.4.1"
+        versionCode = 29
+        versionName = "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        val testServer = project.hasProperty("testserver")
+        buildConfigField("String", "API_HOST", if (testServer) "\"test.sinusoide.pl\"" else "\"api.sinusoide.pl\"")
+        if (testServer) {
+            applicationIdSuffix = ".srvtest"
+            versionNameSuffix = "-test"
+        }
+        manifestPlaceholders["appLabel"] = if (testServer) "SinusChat TEST" else "@string/app_name"
         buildConfigField("String", "FCM_API_KEY", "\"${fcmProp("fcm.apiKey")}\"")
         buildConfigField("String", "FCM_APP_ID", "\"${fcmProp("fcm.appId")}\"")
         buildConfigField("String", "FCM_PROJECT_ID", "\"${fcmProp("fcm.projectId")}\"")
@@ -103,6 +110,15 @@ kotlin {
     jvmToolchain(21)
 }
 
+configurations.configureEach {
+    resolutionStrategy {
+        force("com.google.crypto.tink:tink-android:1.24.0")
+        dependencySubstitution {
+            substitute(module("com.google.crypto.tink:tink")).using(module("com.google.crypto.tink:tink-android:1.24.0"))
+        }
+    }
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
@@ -129,13 +145,16 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.0")
 
     implementation("org.signal:libsignal-android:0.101.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+    implementation("org.conscrypt:conscrypt-android:2.6.0")
 
     implementation("pl.sinusoide.sinuschat:link:1.0")
 
     implementation("io.github.webrtc-sdk:android:144.7559.04")
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("com.google.crypto.tink:tink-android:1.8.0")
+    implementation("com.google.crypto.tink:tink-android:1.24.0")
+    implementation("org.unifiedpush.android:connector:3.3.6")
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 

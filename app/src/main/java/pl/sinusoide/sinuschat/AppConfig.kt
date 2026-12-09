@@ -2,12 +2,12 @@ package pl.sinusoide.sinuschat
 
 object AppConfig {
 
-    const val API_BASE     = "https://api.sinusoide.pl"
-    const val WS_URL       = "wss://api.sinusoide.pl/ws"
+    const val API_BASE     = "https://" + BuildConfig.API_HOST
+    const val WS_URL       = "wss://" + BuildConfig.API_HOST + "/ws"
 
-    const val AUTH_URL         = "https://api.sinusoide.pl/api/files/auth.php"
+    const val AUTH_URL         = "https://" + BuildConfig.API_HOST + "/api/files/auth.php"
 
-    const val NTFY_BASE = "https://api.sinusoide.pl/ntfy"
+    const val NTFY_BASE = "https://" + BuildConfig.API_HOST + "/ntfy"
 
     const val ADD_LINK_BASE = "https://sinusoide.pl/add/"
 

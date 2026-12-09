@@ -23,6 +23,7 @@ import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.network.WebSocketManager
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import pl.sinusoide.sinuschat.util.AppExecutor
+import pl.sinusoide.sinuschat.util.DeliveryTrace
 import pl.sinusoide.sinuschat.util.DisappearingCoordinator
 import pl.sinusoide.sinuschat.util.DisappearingMessages
 import pl.sinusoide.sinuschat.util.ContactCache
@@ -80,8 +81,7 @@ class MessageListenerService : Service() {
         }
 
         fun onDemand(ctx: Context): Boolean =
-            pl.sinusoide.sinuschat.util.NotificationPrefs.pushMode(ctx) ==
-                pl.sinusoide.sinuschat.util.NotificationPrefs.PushMode.FCM
+            pl.sinusoide.sinuschat.util.NotificationPrefs.onDemand(ctx)
 
         private fun launch(ctx: Context, intent: Intent) {
             if (onDemand(ctx)) {
@@ -185,6 +185,10 @@ class MessageListenerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(pl.sinusoide.sinuschat.util.LocaleManager.wrap(base))
+    }
 
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
@@ -298,6 +302,7 @@ class MessageListenerService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        trace("svc start ${pl.sinusoide.sinuschat.util.NotificationPrefs.pushMode(this).key}${if (pl.sinusoide.sinuschat.SinusApp.isForeground) " fg" else " bg"}")
         createChannels()
         val filter = android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_SCREEN_OFF)
@@ -437,7 +442,9 @@ class MessageListenerService : Service() {
     }
 
     private fun startListeningAndPolling() {
-        WebSocketManager.onMessage = { json -> handleIncoming(json) }
+        WebSocketManager.onMessage = { json ->
+            try { handleIncoming(json) } finally { ackLive(json) }
+        }
         WebSocketManager.onReconnected = {
             pollPendingMessages()
             MessageRepository.retryPendingOutgoing(this, myPhoneHash)
@@ -462,10 +469,13 @@ class MessageListenerService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        trace("svc stop")
         pl.sinusoide.sinuschat.call.WalkieTalkie.Background.stop()
         mainHandler.removeCallbacks(flushResend)
         flushResend.run()
         inbox.shutdown()
+        flushSealedAcks.run()
+        flushReceivedAcks.run()
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         netCallback?.let { cb ->
             try { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (_: Exception) {}
@@ -481,6 +491,7 @@ class MessageListenerService : Service() {
 
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {
         super.onTaskRemoved(rootIntent)
+        trace("app swiped away")
         if (UserStatusManager.takeActive() && !pl.sinusoide.sinuschat.util.PrivacySettings.isActivityStatusDisabled(this)) {
             val ctx = this
             Thread {
@@ -600,13 +611,25 @@ class MessageListenerService : Service() {
     private fun handleIncoming(frame: JSONObject) {
         briefWake(RX_WAKE_MS)
         lastWakeMs = android.os.SystemClock.elapsedRealtime()
+        if (frame.optString("kind") == "login_request") {
+            pl.sinusoide.sinuschat.util.LoginLock.notifyRequest(this)
+            return
+        }
+        val src = when {
+            frame.optBoolean("_inbox") -> "inbox"
+            frame.has(RETRY_FIELD) -> "retry"
+            frame.optBoolean("_poll") -> "poll"
+            else -> "ws"
+        }
         val json = if (frame.optString("kind") == "sealed" || frame.optString("type") == "sealed") {
             val eph = frame.optBoolean("eph", false)
             if (isRepeatedFrame(frame)) {
-                frame.optString("id").takeIf { it.isNotEmpty() }?.let { queueSealedAck(it) }
+                if (!eph) trace("in ${DeliveryTrace.id(frame.optString("id"))} $src repeat")
                 return
             }
-            val opened = pl.sinusoide.sinuschat.crypto.SealedSender.unseal(this, frame)
+            val opened = pl.sinusoide.sinuschat.util.KeyChangeNotice.at(frame.optLong("createdAt", 0L) - 1) {
+                pl.sinusoide.sinuschat.crypto.SealedSender.unseal(this, frame)
+            }
             if (opened == null && !eph && E2EManager.myPrivateKeyBytes(this) == null) {
                 val tries = frame.optInt(RETRY_FIELD, 0)
                 if (tries < MAX_RETRIES) {
@@ -617,17 +640,54 @@ class MessageListenerService : Service() {
                     return
                 }
             }
-            if (!eph) frame.optString("id").takeIf { it.isNotEmpty() }?.let { queueSealedAck(it) }
             opened ?: run {
                 Log.w(TAG, "Koperty nie da się otworzyć — pominięta")
                 if (!eph) pl.sinusoide.sinuschat.util.LinkLog.add(this, "drop", "koperta ${frame.optString("id").take(10)}")
+                if (!eph) trace("in ${DeliveryTrace.id(frame.optString("id"))} $src unseal-fail")
                 return
             }
         } else frame
+        if (frame.optString("type") == "message" || frame.optString("kind") == "sealed") json.put("_src", src)
         val sealedKind = json.optString("kind")
         val sealedGroup = json.optBoolean("sealed", false) && GroupRepository.isGroup(json.optString("conversationId"))
-        if (sealedGroup && sealedKind !in GroupRepository.SEALED_GROUP_KINDS) {
+        if (sealedGroup && sealedKind == HiddenGroups.KIND_SYNC && HiddenGroups.isHidden(json.optString("conversationId"))) {
+            val conv = json.optString("conversationId")
+            AppExecutor.io { HiddenGroups.onSyncNotice(this, conv) }
+            return
+        }
+        if (sealedGroup && sealedKind == pl.sinusoide.sinuschat.call.HiddenCallRoom.KIND &&
+            HiddenGroups.isHidden(json.optString("conversationId"))) {
+            val conv = json.optString("conversationId")
+            val from = json.optString("senderHash")
+            if (HiddenGroups.cached(this, conv)?.roleOf(from) != null && !pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, from)) {
+                val inner = runCatching {
+                    JSONObject(String(Base64.decode(json.optString("payloadB64"), Base64.NO_WRAP), Charsets.UTF_8))
+                }.getOrNull()
+                if (inner != null) pl.sinusoide.sinuschat.call.HiddenCallRoom.onRemote(this, conv, from, inner)
+            }
+            return
+        }
+        val hiddenTyping = sealedGroup && HiddenGroups.isHidden(json.optString("conversationId")) &&
+            (sealedKind == "typing" || sealedKind == "typing_stop")
+        if (hiddenTyping) {
+            val conv = json.optString("conversationId")
+            val from = json.optString("senderHash")
+            if (HiddenGroups.cached(this, conv)?.roleOf(from) != null && !pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, from)) {
+                WebSocketManager.dispatchTyping(conv, from, sealedKind == "typing")
+            }
+            return
+        }
+        if (sealedGroup && sealedKind !in GroupRepository.SEALED_GROUP_KINDS &&
+            !(HiddenGroups.isHidden(json.optString("conversationId")) && sealedKind in GroupGuard.HIDDEN_KEY_KINDS)) {
             if (sealedKind != "typing" && sealedKind != "typing_stop") pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "drop", "koperta grupowa $sealedKind")
+            return
+        }
+        if (json.optBoolean("sealed", false) && sealedKind == pl.sinusoide.sinuschat.call.CallSignal.KIND && !sealedGroup) {
+            val from = json.optString("senderHash")
+            if (!pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, from)) {
+                pl.sinusoide.sinuschat.call.CallSignal.onEnvelope(this, json.optString("conversationId"), from,
+                    json.optString("payloadB64"), json.optLong("createdAt", 0L))?.let { WebSocketManager.dispatchCall(it) }
+            }
             return
         }
         if (json.optBoolean("sealed", false) && (sealedKind == "typing" || sealedKind == "typing_stop")) {
@@ -643,10 +703,18 @@ class MessageListenerService : Service() {
             if (Regex("[a-f0-9]{64}").matches(hash)) syncPeerKey(this, hash, json.optString("e2ePublicKey"))
             return
         }
+        val traced = json.optString("kind").ifEmpty { "msg" }.let { it == "msg" || it == "group_attach" } &&
+            (json.optString("type") == "message" || json.optString("type").isEmpty())
         if (!dbWritable()) {
-            if (!handleWhileDbLocked(json)) return
+            if (!handleWhileDbLocked(json)) {
+                if (traced) trace("in ${DeliveryTrace.id(json.optString("id"))} $src db-locked")
+                return
+            }
         }
-        if (json === frame && isRepeatedFrame(frame)) return
+        if (json === frame && isRepeatedFrame(frame)) {
+            if (traced) trace("in ${DeliveryTrace.id(json.optString("id"))} $src repeat")
+            return
+        }
         when (json.optString("type")) {
             "group_created" -> {
                 val gid = json.optString("groupId")
@@ -738,6 +806,7 @@ class MessageListenerService : Service() {
                     }
                     return
                 }
+                if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, fromHash)) return
                 if (isNewChatBlocked(convId, fromHash)) {
                     android.util.Log.d("CallFlow", "call_offer od nowej osoby — blokada nowych rozmów")
                     return
@@ -755,6 +824,8 @@ class MessageListenerService : Service() {
                 ringHoldUntil = android.os.SystemClock.elapsedRealtime() + RING_HOLD_MS
                 if (!pl.sinusoide.sinuschat.SinusApp.isForeground) mainHandler.post { if (!inForeground) goForeground() }
                 pl.sinusoide.sinuschat.call.CallNotifier.clearCancelled(convId)
+                pl.sinusoide.sinuschat.call.CallFrameKeys.decode(json.optString(pl.sinusoide.sinuschat.call.CallFrameKeys.FIELD_KEY))
+                    ?.let { pl.sinusoide.sinuschat.call.CallFrameKeys.put(convId, it) }
                 val fromName = pl.sinusoide.sinuschat.util.ContactCache.getName(this, fromHash) ?: getString(R.string.caller_unknown)
                 AppExecutor.main {
                     pl.sinusoide.sinuschat.call.CallNotifier.showIncomingCall(
@@ -807,6 +878,10 @@ class MessageListenerService : Service() {
                 pl.sinusoide.sinuschat.util.GroupReceipts.isSmall(this, convId)
             if (convId.isNotEmpty() && !foreign && !smallGroup) {
                 Log.d(TAG, "Otrzymano ACK: conv=$convId del=$deliveredUp read=$readUp")
+                if (!GroupRepository.isGroup(convId) && (deliveredUp > 0 || readUp > 0)) {
+                    val via = if (json.optBoolean("sealed", false)) "sealed" else if (json.optString("type") == "ack") "live" else "plain"
+                    trace("ack in del=${DeliveryTrace.time(deliveredUp)} read=${DeliveryTrace.time(readUp)} $via ${json.optString("_src").ifEmpty { "ws" }}")
+                }
                 if (deliveredUp > 0) MessageRepository.applyDeliveryAck(this, convId, myPhoneHash, deliveredUp)
                 if (readUp > 0)      MessageRepository.applyReadAck(this, convId, myPhoneHash, readUp)
                 if (goneUp > readUp) MessageRepository.applyDisappearAck(this, convId, myPhoneHash, goneUp)
@@ -839,6 +914,7 @@ class MessageListenerService : Service() {
         val sender = verifiedSender(json, payload, kind, convId) ?: run {
             Log.w(TAG, "Odrzucono ramkę „$kind\" — nadawca się nie zgadza")
             pl.sinusoide.sinuschat.util.LinkLog.add(this, "drop", "$kind nadawca ${msgId.take(10)}")
+            if (kind == "msg" || kind == "group_attach") trace("in ${DeliveryTrace.id(msgId)} $src drop-sender")
             return
         }
         if (rawConvId != convId && sender != myPhoneHash) {
@@ -849,13 +925,21 @@ class MessageListenerService : Service() {
             AppExecutor.io { handleResendRequest(convId, sender, payload) }
             return
         }
+        if (kind == HiddenGroups.KIND_INVITE) {
+            if (!GroupRepository.isGroup(convId)) AppExecutor.io { handleGroupInvite(sender, payload) }
+            return
+        }
+        if (kind == HiddenGroups.KIND_LOST) {
+            if (!GroupRepository.isGroup(convId)) AppExecutor.io { handleGroupLost(sender, payload) }
+            return
+        }
 
         pollsInFlight.incrementAndGet()
         val task = Runnable {
             try {
                 if (sealedGroup && !GroupGuard.allows(this, convId, sender, kind))
                     pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "drop", "koperta grupowa spoza grupy")
-                else processPayload(convId, msgId, kind, sender, payload, createdAt)
+                else processPayload(convId, msgId, kind, sender, payload, createdAt, src)
             }
             catch (e: Throwable) {
                 Log.e(TAG, "processPayload: ${e.message}")
@@ -892,8 +976,13 @@ class MessageListenerService : Service() {
         kind: String,
         senderHash: String,
         payload: JSONObject,
-        createdAt: Long
+        createdAt: Long,
+        src: String = "ws"
     ) {
+        val content = kind == "msg" || kind == "group_attach"
+        fun outcome(what: String) {
+            if (content) trace("in ${DeliveryTrace.id(msgId)} $src ${if (GroupRepository.isGroup(convId)) "grp " else ""}$what")
+        }
         if (senderHash == myPhoneHash && kind != "expiry_notice") {
             if (msgId.isNotEmpty()) MessageRepository.markStatusBlocking(this, msgId, MessageEntity.STATUS_SENT)
             return
@@ -901,12 +990,14 @@ class MessageListenerService : Service() {
 
         if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, senderHash)) {
             Log.d(TAG, "Pominięto ${kind} od zablokowanego ${senderHash.take(8)}")
+            outcome("drop-blocked")
             return
         }
 
         if (isNewChatBlocked(convId, senderHash)) {
             Log.d(TAG, "Pominięto ${kind} od nowej osoby — blokada nowych rozmów")
-            if (kind == "msg" || kind == "group_attach") pl.sinusoide.sinuschat.util.LinkLog.add(this, "drop", "$kind nowa rozmowa zablokowana")
+            if (content) pl.sinusoide.sinuschat.util.LinkLog.add(this, "drop", "$kind nowa rozmowa zablokowana")
+            outcome("drop-new-chat")
             return
         }
 
@@ -917,7 +1008,10 @@ class MessageListenerService : Service() {
             "group_attach" -> {
                 if (!GroupRepository.isGroup(convId)) return
                 val ts = createdAt
-                val metaJson = openGroupContent(convId, msgId, senderHash, payload, "encAttach", ts) ?: return
+                val metaJson = openGroupContent(convId, msgId, senderHash, payload, "encAttach", ts) ?: run {
+                    outcome("no-key")
+                    return
+                }
                 try {
                     val meta = JSONObject(metaJson)
                     val voice = GroupRepository.voiceSeconds(meta)
@@ -935,6 +1029,7 @@ class MessageListenerService : Service() {
                     )
                     pl.sinusoide.sinuschat.util.VideoThumbs.saveFromPayload(this, convId, msgId, meta.optString("fileName"), meta)
                     MessageRepository.insertIncomingMessageBlocking(this, entity)
+                    outcome("ok")
                     dropCaptionCopy(entity)
                     MessageRepository.publishDelivered(this, convId, myPhoneHash, ts)
                     if (currentlyOpenConversationId == convId) {
@@ -943,6 +1038,7 @@ class MessageListenerService : Service() {
                     maybeNotify(convId, senderHash, entity)
                 } catch (e: Exception) {
                     Log.e(TAG, "Błąd parsowania metadanych załącznika grupowego", e)
+                    outcome("bad-meta")
                 }
                 return
             }
@@ -1041,6 +1137,7 @@ class MessageListenerService : Service() {
                     if (r is pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Ok) {
                         val emoji = r.bytes.toString(Charsets.UTF_8).ifEmpty { null }
                         MessageRepository.applyReactionPatchBlocking(this, convId, targetId, senderHash, emoji)
+                        notifyReaction(convId, senderHash, targetId, emoji)
                     }
                     return
                 }
@@ -1048,6 +1145,7 @@ class MessageListenerService : Service() {
                 E2EManager.getSharedSecretForUser(this, senderHash) { secret ->
                     val emoji = if (secret != null) E2EManager.decrypt(encEmoji, secret) else null
                     MessageRepository.applyReactionPatchBlocking(this, convId, targetId, senderHash, emoji)
+                    AppExecutor.io { notifyReaction(convId, senderHash, targetId, emoji) }
                 }
             }
             "pin" -> {
@@ -1074,6 +1172,10 @@ class MessageListenerService : Service() {
                 val original  = payload.optString("originalId")
                 MessageRepository.onMessageExpired(this, convId, original, isGroup, delivered, total)
             }
+            pl.sinusoide.sinuschat.util.ChatThemeSync.KIND -> {
+                if (!pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, senderHash))
+                    pl.sinusoide.sinuschat.util.ChatThemeSync.onSignal(this, convId, senderHash, payload)
+            }
             "disappearing_update" -> {
                 val newTtl     = payload.optLong("ttlMs", 0L)
                 val newTrigger = payload.optString("trigger", DisappearingMessages.TRIGGER_READ)
@@ -1090,7 +1192,7 @@ class MessageListenerService : Service() {
                             DisappearingMessages.fullLabel(this, newTtl, newTrigger)))
                     }
 
-                    newTtl <= 0L -> {
+                    newTtl <= 0L && action == DisappearingCoordinator.ACTION_ACCEPT -> {
                         DisappearingMessages.clearAwaitingConsent(this, convId)
                         DisappearingMessages.clearPending(this, convId)
                         if (DisappearingMessages.getTtl(this, convId) <= 0L) return
@@ -1120,9 +1222,13 @@ class MessageListenerService : Service() {
                             newTrigger == DisappearingMessages.getTrigger(this, convId)) return
 
                         DisappearingMessages.setPending(this, convId, newTtl, newTrigger, fromName)
-                        insertDisappearingSysMsg(convId, getString(
+                        pl.sinusoide.sinuschat.util.MessageNotifier.showDecision(this, convId, senderHash,
+                            getString(R.string.notif_decision_disappearing))
+                        insertDisappearingSysMsg(convId, if (newTtl <= 0L)
+                            getString(R.string.disappearing_off_proposed_sys_msg, fromName)
+                        else getString(
                             R.string.disappearing_proposed_sys_msg, fromName,
-                            DisappearingMessages.fullLabel(this, newTtl, newTrigger)))
+                            DisappearingMessages.fullLabel(this, newTtl, newTrigger)), notify = false)
 
                         if (currentlyOpenConversationId == convId) {
                             sendBroadcast(Intent("pl.sinusoide.sinuschat.DISAPPEARING_REQUEST")
@@ -1186,7 +1292,10 @@ class MessageListenerService : Service() {
             else -> {
                 if (GroupRepository.isGroup(convId)) {
                     val ts = createdAt
-                    val decrypted = openGroupContent(convId, msgId, senderHash, payload, "enc", ts) ?: return
+                    val decrypted = openGroupContent(convId, msgId, senderHash, payload, "enc", ts) ?: run {
+                        outcome("no-key")
+                        return
+                    }
                     val side = pl.sinusoide.sinuschat.crypto.GroupKeyManager.openReply(this, convId, senderHash, payload)
                     val capOf = side?.let { runCatching { JSONObject(it).optString("capOf") }.getOrNull() }?.takeIf { it.isNotEmpty() }
                     if (capOf != null && hasCaption(convId, capOf)) {
@@ -1208,6 +1317,7 @@ class MessageListenerService : Service() {
                         trOrig = tr?.orig, trFrom = tr?.from, trTo = tr?.to
                     )
                     MessageRepository.insertIncomingMessageBlocking(this, entity)
+                    outcome("ok")
                     MessageRepository.publishDelivered(this, convId, myPhoneHash, ts)
                     if (currentlyOpenConversationId == convId) {
                         MessageRepository.publishRead(this, convId, myPhoneHash, ts)
@@ -1216,23 +1326,36 @@ class MessageListenerService : Service() {
                     return
                 }
                 if (pl.sinusoide.sinuschat.crypto.SignalProtocol.isV2(payload)) {
-                    when (val r = pl.sinusoide.sinuschat.crypto.SignalProtocol.decrypt(this, senderHash, payload)) {
+                    val opened = pl.sinusoide.sinuschat.util.KeyChangeNotice.at(createdAt - 1) {
+                        pl.sinusoide.sinuschat.crypto.SignalProtocol.decrypt(this, senderHash, payload)
+                    }
+                    when (val r = opened) {
                         is pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Ok -> {
-                            val inner = runCatching { JSONObject(r.bytes.toString(Charsets.UTF_8)) }.getOrNull() ?: return
-                            val entity = decryptPayload(convId, msgId, senderHash, payload, null, createdAt, inner) ?: return
+                            val inner = runCatching { JSONObject(r.bytes.toString(Charsets.UTF_8)) }.getOrNull()
+                                ?: run { outcome("bad-inner"); return }
+                            val entity = decryptPayload(convId, msgId, senderHash, payload, null, createdAt, inner)
+                                ?: run { outcome("skipped"); return }
                             deliverIncoming(convId, senderHash, entity)
+                            outcome("ok")
                         }
-                        pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Duplicate -> {}
-                        pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Failed -> onUndecryptable(convId, msgId, senderHash, createdAt, "v2")
+                        pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Duplicate -> outcome("dup")
+                        pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Failed -> {
+                            outcome("undecryptable")
+                            onUndecryptable(convId, msgId, senderHash, createdAt, "v2")
+                        }
                         pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Unavailable ->
-                            if (!retryLater(convId, msgId, kind, senderHash, payload, createdAt))
+                            if (!retryLater(convId, msgId, kind, senderHash, payload, createdAt)) {
+                                outcome("undecryptable")
                                 onUndecryptable(convId, msgId, senderHash, createdAt, "v2 store")
+                            } else outcome("keys-wait")
                     }
                     return
                 }
                 if (E2EManager.myPrivateKeyBytes(this) == null) {
-                    if (!retryLater(convId, msgId, kind, senderHash, payload, createdAt))
+                    if (!retryLater(convId, msgId, kind, senderHash, payload, createdAt)) {
+                        outcome("undecryptable")
                         onUndecryptable(convId, msgId, senderHash, createdAt, "v1 keys")
+                    } else outcome("keys-wait")
                     return
                 }
                 E2EManager.getSharedSecretForUser(this, senderHash) { cached ->
@@ -1244,12 +1367,14 @@ class MessageListenerService : Service() {
                                 ?.let { secret = it }
                         }
                         if (!opens(payload, secret)) {
+                            outcome("v1 undecryptable")
                             onUndecryptable(convId, msgId, senderHash, createdAt, "v1")
                             return@io
                         }
                         val finalEntity = decryptPayload(convId, msgId, senderHash, payload, secret, createdAt)
-                            ?: return@io
+                            ?: run { outcome("v1 skipped"); return@io }
                         deliverIncoming(convId, senderHash, finalEntity)
+                        outcome("v1 ok")
                     }
                 }
             }
@@ -1474,7 +1599,8 @@ class MessageListenerService : Service() {
         val ids = synchronized(sealedAcks) { ArrayList(sealedAcks).also { sealedAcks.clear() } }
         if (ids.isNotEmpty()) AppExecutor.io {
             for (chunk in ids.chunked(500)) {
-                ApiClient.post("/api/sealed/ack", JSONObject().put("ids", org.json.JSONArray(chunk)), this)
+                if (ApiClient.post("/api/sealed/ack", JSONObject().put("ids", org.json.JSONArray(chunk)), this) == null)
+                    trace("rx-ack sealed ${chunk.size} fail")
             }
         }
     }
@@ -1485,7 +1611,83 @@ class MessageListenerService : Service() {
         mainHandler.postDelayed(flushSealedAcks, 1_000L)
     }
 
+    private val receivedAcks = ArrayList<String>()
+    private val flushReceivedAcks = Runnable {
+        val ids = synchronized(receivedAcks) { ArrayList(receivedAcks).also { receivedAcks.clear() } }
+        if (ids.isNotEmpty()) AppExecutor.io {
+            for (chunk in ids.chunked(500)) {
+                if (ApiClient.post("/api/messages/received", JSONObject().put("ids", org.json.JSONArray(chunk)), this) == null)
+                    trace("rx-ack live ${chunk.size} fail")
+            }
+        }
+    }
+
+    private fun queueReceivedAck(id: String) {
+        synchronized(receivedAcks) { receivedAcks.add(id) }
+        mainHandler.removeCallbacks(flushReceivedAcks)
+        mainHandler.postDelayed(flushReceivedAcks, 1_000L)
+    }
+
+    private fun afterInbox(block: () -> Unit) {
+        try { inbox.execute(block) } catch (_: java.util.concurrent.RejectedExecutionException) { block() }
+    }
+
+    private fun ackLive(frame: JSONObject) {
+        if (frame.optString("type") != "message" || frame.optBoolean("eph", false)) return
+        val id = frame.optString("id").ifEmpty { return }
+        val sealed = frame.optString("kind") == "sealed"
+        if (!sealed && GroupRepository.isGroup(frame.optString("conversationId"))) return
+        afterInbox { if (sealed) queueSealedAck(id) else queueReceivedAck(id) }
+    }
+
     private val resentAt = HashMap<String, Long>()
+
+    private fun notifyReaction(convId: String, fromHash: String, targetId: String, emoji: String?) {
+        if (emoji.isNullOrBlank() || fromHash == myPhoneHash) return
+        val target = runCatching {
+            if (GroupRepository.isGroup(convId))
+                GroupRepository.incomingTarget(this, convId, targetId, fromHash, myPhoneHash)
+                    ?.let { MessageRepository.getByIdBlocking(this, it) }
+            else MessageRepository.getByIdBlocking(this, targetId)
+        }.getOrNull() ?: return
+        if (target.senderHash != myPhoneHash) return
+        pl.sinusoide.sinuschat.util.MessageNotifier.showReaction(this, convId, fromHash, emoji)
+    }
+
+    private val groupInviteLock = Any()
+
+    private fun handleGroupInvite(fromHash: String, payload: JSONObject) {
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, fromHash)) return
+        val opened = pl.sinusoide.sinuschat.crypto.SignalProtocol.decrypt(this, fromHash, payload)
+        val bytes = (opened as? pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Ok)?.bytes ?: return
+        val inner = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return
+        val groupId = inner.optString("g").takeIf { HiddenGroups.isHidden(it) } ?: return
+        synchronized(groupInviteLock) { storeInvite(groupId, fromHash, inner) }
+    }
+
+    private fun handleGroupLost(fromHash: String, payload: JSONObject) {
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, fromHash)) return
+        val opened = pl.sinusoide.sinuschat.crypto.SignalProtocol.decrypt(this, fromHash, payload)
+        val bytes = (opened as? pl.sinusoide.sinuschat.crypto.SignalProtocol.Opened.Ok)?.bytes ?: return
+        val inner = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull() ?: return
+        val groupId = inner.optString("g").takeIf { HiddenGroups.isHidden(it) } ?: return
+        HiddenGroups.onLost(this, fromHash, groupId)
+    }
+
+    private fun storeInvite(groupId: String, fromHash: String, inner: JSONObject) {
+        if (GroupInvites.isBlocked(this, groupId)) return
+        if (groupId in HiddenGroups.joined(this) && HiddenGroups.endedReason(this, groupId) == null &&
+            pl.sinusoide.sinuschat.util.GroupEnded.reason(this, groupId) == null) return
+        val master = runCatching { Base64.decode(inner.optString("mk"), Base64.NO_WRAP) }.getOrNull()?.takeIf { it.size == 32 } ?: return
+        val secret = inner.optString("s").takeIf { it.length in 20..64 } ?: return
+        val name = inner.optString("n").filter { !it.isISOControl() }.trim().take(80)
+        val fresh = GroupInvites.add(this, groupId, master, secret, fromHash, name, inner.optString("kind"))
+        AppExecutor.main { sendBroadcast(android.content.Intent("pl.sinusoide.sinuschat.REFRESH_CONVERSATIONS").setPackage(packageName)) }
+        if (!fresh || !pl.sinusoide.sinuschat.util.NotificationPrefs.groupAddedEnabled(this)) return
+        val pending = GroupInvites.get(this, groupId) ?: return
+        pl.sinusoide.sinuschat.util.MessageNotifier.showGroupInvite(this, groupId, getString(R.string.notif_group_invite_format,
+            GroupInvites.inviterName(this, pending), name.ifEmpty { getString(R.string.group) }))
+    }
 
     private fun handleResendRequest(convId: String, fromHash: String, payload: JSONObject) {
         if (fromHash.isEmpty() || GroupRepository.isGroup(convId)) return
@@ -1516,7 +1718,13 @@ class MessageListenerService : Service() {
             pl.sinusoide.sinuschat.util.GroupSystemMessages.nameOf(this, byHash)))
     }
 
-    private fun insertDisappearingSysMsg(convId: String, text: String) {
+    private fun insertDisappearingSysMsg(convId: String, text: String, notify: Boolean = true) {
+        if (notify) pl.sinusoide.sinuschat.util.MessageNotifier.showChatInfo(this, convId,
+            if (GroupRepository.isGroup(convId)) "" else convId.split("_").firstOrNull { it != myPhoneHash }.orEmpty(), text)
+        insertDisappearingRow(convId, text)
+    }
+
+    private fun insertDisappearingRow(convId: String, text: String) {
         MessageRepository.insertIncomingMessageBlocking(this, MessageEntity(
             id = "sys_disappearing_${System.currentTimeMillis()}",
             conversationId = convId, senderHash = "",
@@ -1531,22 +1739,28 @@ class MessageListenerService : Service() {
         if (!ApiClient.isAuthenticated(this)) return
         if (!dbWritable()) {
             Log.d(TAG, "Polling pominięty: baza zamknięta (kolejka na serwerze zostaje nietknięta)")
+            pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "pending", "pominięte, baza zamknięta")
             return
         }
         pollsInFlight.incrementAndGet()
         AppExecutor.io {
             try {
                 for (raw in pl.sinusoide.sinuschat.util.LockedInbox.drain(this)) {
-                    try { handleIncoming(JSONObject(raw)) } catch (_: Exception) {}
+                    try { handleIncoming(JSONObject(raw).put("_inbox", true)) } catch (_: Exception) {}
                 }
                 val arr = ApiClient.getArray("/api/messages/pending?confirm=1", this) ?: run {
                     pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "pending", "pobranie kolejki nieudane")
+                    trace("poll fail")
                     return@io
                 }
-                confirmPending(arr)
-                for (i in 0 until arr.length()) {
-                    val item = arr.getJSONObject(i)
-                    handleIncoming(item)
+                if (arr.length() > 0) trace("poll ${arr.length()}")
+                try {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        try { handleIncoming(item.put("_poll", true)) } catch (e: Exception) { Log.e(TAG, "pending item", e) }
+                    }
+                } finally {
+                    afterInbox { AppExecutor.io { confirmPending(arr) } }
                 }
                 applyConversationAcks()
             } catch (e: Exception) {
@@ -1561,9 +1775,13 @@ class MessageListenerService : Service() {
         val ids = org.json.JSONArray()
         for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("id")?.takeIf { it.isNotEmpty() }?.let { ids.put(it) }
         if (ids.length() == 0) return
-        if (ApiClient.post("/api/messages/received", JSONObject().put("ids", ids), this) == null)
+        if (ApiClient.post("/api/messages/received", JSONObject().put("ids", ids), this) == null) {
             pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "pending", "potwierdzenie kolejki nieudane (${ids.length()})")
+            trace("rx-ack poll ${ids.length()} fail")
+        }
     }
+
+    private fun trace(line: String) = DeliveryTrace.add(this, line)
 
     private fun isRepeatedFrame(frame: JSONObject): Boolean {
         val type = frame.optString("type")

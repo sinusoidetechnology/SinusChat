@@ -12,9 +12,40 @@ class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var startTimeMs = 0L
+    private var accumulatedMs = 0L
+
+    @Volatile var paused = false
+        private set
+
+    val isActive: Boolean get() = recorder != null
+
+    val durationMs: Long
+        get() = accumulatedMs + if (startTimeMs > 0 && !paused) System.currentTimeMillis() - startTimeMs else 0L
 
     val durationSeconds: Int
-        get() = if (startTimeMs > 0) ((System.currentTimeMillis() - startTimeMs) / 1000).toInt() else 0
+        get() = (durationMs / 1000).toInt()
+
+    fun pause(): Boolean {
+        val r = recorder ?: return false
+        if (paused) return true
+        return try {
+            r.pause()
+            accumulatedMs += System.currentTimeMillis() - startTimeMs
+            paused = true
+            true
+        } catch (e: Exception) { Log.e(TAG, "Pause error", e); false }
+    }
+
+    fun resume(): Boolean {
+        val r = recorder ?: return false
+        if (!paused) return true
+        return try {
+            r.resume()
+            startTimeMs = System.currentTimeMillis()
+            paused = false
+            true
+        } catch (e: Exception) { Log.e(TAG, "Resume error", e); false }
+    }
 
     var lastDurationSeconds: Int = 0
         private set
@@ -53,6 +84,8 @@ class VoiceRecorder(private val context: Context) {
             recorder = rec
             outputFile = file
             limitReached = false
+            accumulatedMs = 0L
+            paused = false
             startTimeMs = System.currentTimeMillis()
             Log.d(TAG, "Recording started: ${file.path}")
             true
@@ -76,6 +109,8 @@ class VoiceRecorder(private val context: Context) {
             try { recorder?.release() } catch (_: Exception) {}
             recorder = null
             startTimeMs = 0
+            accumulatedMs = 0L
+            paused = false
             val file = outputFile
             outputFile = null
             return file?.takeIf { it.exists() && it.length() > 0 }
@@ -87,6 +122,8 @@ class VoiceRecorder(private val context: Context) {
             recorder?.release()
             recorder = null
             startTimeMs = 0
+            accumulatedMs = 0L
+            paused = false
             if (duration < 1) {
                 outputFile?.delete()
                 Log.d(TAG, "Recording too short, discarded")
@@ -114,6 +151,8 @@ class VoiceRecorder(private val context: Context) {
         outputFile?.delete()
         outputFile = null
         startTimeMs = 0
+        accumulatedMs = 0L
+        paused = false
         Log.d(TAG, "Recording cancelled")
     }
 }

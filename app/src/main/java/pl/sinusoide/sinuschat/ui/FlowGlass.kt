@@ -39,6 +39,7 @@ object FlowGlass {
     }
 
     fun show(dialog: Dialog) {
+        pl.sinusoide.sinuschat.util.PrivacySettings.secureDialog(dialog)
         dialog.show()
         RetroShape.dialog(dialog)
         A11y.dialog(dialog)

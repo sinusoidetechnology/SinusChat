@@ -123,8 +123,8 @@ class ExternalExportActivity : AppCompatActivity() {
                     .putExtra(ScreenLockActivity.EXTRA_MODE, ScreenLockActivity.MODE_CONFIRM)
                     .putExtra(ScreenLockActivity.EXTRA_TITLE, getString(R.string.ext_export_auth_title)))
             }
-            if (LockManager.isBiometricEnabled(this) && LockManager.isBiometricAvailable(this)) {
-                LockManager.showBiometricPrompt(this, onSuccess = { afterAuth() }, onFailed = { askPin() })
+            if (LockManager.isBiometricEnabled(this) && LockManager.isStrongBiometricAvailable(this)) {
+                LockManager.showBiometricPrompt(this, onSuccess = { afterAuth() }, onFailed = { askPin() }, strong = true)
             } else askPin()
             return
         }
@@ -134,7 +134,10 @@ class ExternalExportActivity : AppCompatActivity() {
             km.createConfirmDeviceCredentialIntent(getString(R.string.ext_export_auth_title),
                 getString(R.string.ext_export_auth_desc, callerName))
         else null
-        if (confirm != null) authResult.launch(confirm) else afterAuth()
+        if (confirm != null) authResult.launch(confirm)
+        else info(R.drawable.ic_warning, getString(R.string.ext_export_need_lock_title), getString(R.string.ext_export_need_lock_msg)) {
+            cancel(ExternalBackup.ERROR_NOT_READY)
+        }
     }
 
     private fun afterAuth() {

@@ -88,6 +88,7 @@ object SettingsSearch {
         Entry(R.string.priv_notif_reply_title, R.string.privacy, R.drawable.ic_reply, C_PRIV, Target.PRIVACY, "odpowiedz z powiadomienia szybka odpowiedz reply notification"),
         Entry(R.string.priv_hidelast_title, R.string.privacy, R.drawable.ic_chat_dashed, C_PRIV, Target.PRIVACY, "ostatnia wiadomosc lista czatow"),
         Entry(R.string.priv_capture_title, R.string.privacy, R.drawable.ic_sys_screenshot, C_PRIV, Target.PRIVACY, "zrzut ekranu screenshot nagrywanie"),
+        Entry(R.string.priv_antyview_title, R.string.privacy, R.drawable.ic_mobile_off, C_PRIV, Target.PRIVACY, "antiviev antyview zrzut ekranu screenshot nagrywanie ai asystent gemini"),
         Entry(R.string.priv_incognito_kb_title, R.string.privacy, R.drawable.ic_keyboard, C_PRIV, Target.PRIVACY, "klawiatura incognito gboard swiftkey nauka slow keyboard incognito learning"),
         Entry(R.string.priv_qr_title, R.string.privacy, R.drawable.ic_qr_code, C_PRIV, Target.PRIVACY, "kod qr"),
         Entry(R.string.priv_emailblock_title, R.string.privacy, R.drawable.ic_mail, C_PRIV, Target.PRIVACY, "email adres"),

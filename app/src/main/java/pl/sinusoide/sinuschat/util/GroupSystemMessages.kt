@@ -47,7 +47,10 @@ object GroupSystemMessages {
 
     fun memberJoined(context: Context, groupId: String, hash: String) {
         if (!GroupNotices.allows(context, groupId, GroupNotices.JOIN)) return
-        insert(context, groupId, context.getString(R.string.group_member_joined_sys, nameOf(context, hash)))
+        val text = context.getString(R.string.group_member_joined_sys, nameOf(context, hash))
+        insert(context, groupId, text)
+        if (hash != pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(context))
+            MessageNotifier.showChatInfo(context, groupId, "", text)
     }
 
     fun emailChanged(context: Context, groupId: String, hash: String) {

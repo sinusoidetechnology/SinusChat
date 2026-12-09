@@ -629,9 +629,11 @@ class AboutFragment : Fragment() {
         val ctx = context ?: return
         languageSubtitle?.text = pl.sinusoide.sinuschat.util.LocaleManager.displayName(ctx,
             pl.sinusoide.sinuschat.util.LocaleManager.getCurrent(ctx))
-        notificationsSubtitle?.text = getString(
-            if (pl.sinusoide.sinuschat.util.NotificationPrefs.pushMode(ctx) == pl.sinusoide.sinuschat.util.NotificationPrefs.PushMode.FCM)
-                R.string.notif_mode_fcm else R.string.notif_mode_no_google)
+        notificationsSubtitle?.text = getString(when (pl.sinusoide.sinuschat.util.NotificationPrefs.pushMode(ctx)) {
+            pl.sinusoide.sinuschat.util.NotificationPrefs.PushMode.FCM -> R.string.notif_mode_fcm
+            pl.sinusoide.sinuschat.util.NotificationPrefs.PushMode.UNIFIED -> R.string.notif_mode_up
+            else -> R.string.notif_mode_no_google
+        })
         val hasPin = LockManager.hasPin(ctx)
         privacySubtitle?.text = getString(when {
             hasPin && LockManager.isBiometricEnabled(ctx) -> R.string.priv_lock_on_bio
@@ -870,7 +872,7 @@ class AboutFragment : Fragment() {
         avatarLetter.setImageBitmap(AvatarHelper.createLetterBitmap(letter, color, size))
         val app = ctx.applicationContext
         AppExecutor.io {
-            ApiClient.post("/api/user/update", org.json.JSONObject().put("avatarColor", color), app)
+            pl.sinusoide.sinuschat.crypto.ProfileCrypto.syncColor(app)
         }
     }
 

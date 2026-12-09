@@ -183,10 +183,30 @@ class MessageAdapter(
     var onSystemClick: ((MessageEntity) -> Unit)? = null
 
     var onSwipeReply: ((MessageEntity) -> Unit)? = null
+    var onReactionTap: ((MessageEntity, String) -> Unit)? = null
+    var onReactionsShow: ((MessageEntity) -> Unit)? = null
 
     var onMessageTapInSelection: ((MessageEntity) -> Boolean)? = null
 
     var hiddenIds: Set<String> = emptySet()
+
+    var chatPalette: pl.sinusoide.sinuschat.util.ChatTheme.Palette? = null
+        @android.annotation.SuppressLint("NotifyDataSetChanged")
+        set(value) {
+            if (field === value) return
+            field = value
+            notifyDataSetChanged()
+        }
+
+    private fun bubbleShape(ctx: android.content.Context, color: Int, mine: Boolean): android.graphics.drawable.GradientDrawable {
+        val d = ctx.resources.displayMetrics.density
+        val r = 16 * d
+        val s = 4 * d
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadii = if (mine) floatArrayOf(r, r, r, r, s, s, r, r) else floatArrayOf(s, s, r, r, r, r, r, r)
+        }
+    }
 
     fun enterSelectionMode(id: String) {
         val position = currentList.indexOfFirst { it.id == id }
@@ -386,10 +406,26 @@ class MessageAdapter(
                 "call_declined"           -> R.drawable.ic_call_end
                 "key_change", "sys_key_change" -> R.drawable.ic_key
                 "sys_disappearing_change" -> R.drawable.ic_clock
+                "sys_theme_change"        -> R.drawable.ic_palette
                 else                      -> R.drawable.ic_info
             }
             holder.systemIcon?.setImageResource(iconRes)
-            holder.systemIcon?.setColorFilter(pl.sinusoide.sinuschat.ui.ThemeUi.accent(holder.itemView.context))
+            val pal = chatPalette
+            val pill = holder.systemText?.parent as? View
+            if (pal != null && !flowUi(holder.itemView.context) && !retroUi(holder.itemView.context)) {
+                val d = holder.itemView.context.resources.displayMetrics.density
+                pill?.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(pal.pill)
+                    setStroke((1 * d).toInt().coerceAtLeast(1), pal.pillStroke)
+                    cornerRadius = 20 * d
+                }
+                holder.systemText?.setTextColor(pal.pillText)
+                holder.systemIcon?.setColorFilter(pal.accent)
+            } else {
+                pill?.setBackgroundResource(R.drawable.bg_system_message)
+                holder.systemText?.setTextColor(0xFF5288C1.toInt())
+                holder.systemIcon?.setColorFilter(pl.sinusoide.sinuschat.ui.ThemeUi.accent(holder.itemView.context))
+            }
             holder.systemIcon?.visibility = View.VISIBLE
 
             holder.itemView.setOnLongClickListener {
@@ -941,12 +977,13 @@ class MessageAdapter(
                 val snippets = if (tr == null) snippetsFor(item) else null
                 if (snippets != null) bindSnippets(holder, item, snippets, isMine, showSender)
                 val plain = snippets?.filter { !it.code }?.joinToString("\n") { it.text } ?: holder.text.text.toString()
-                val url = pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(plain)?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) }
+                val url = if (pl.sinusoide.sinuschat.util.LinkPreviewHelper.previewDisabled(item.text)) null
+                    else pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(plain)?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) }
                 if (url != null) {
                     val cached = pl.sinusoide.sinuschat.util.LinkPreviewHelper.getCached(url)
                     when {
                         cached != null -> showLinkPreview(holder, cached)
-                        pl.sinusoide.sinuschat.util.LinkPreviewHelper.hasNoPreview(ctx, url) -> {}
+                        pl.sinusoide.sinuschat.util.LinkPreviewHelper.hasNoPreview(ctx, url) -> showLinkFailed(holder, url, position)
                         pl.sinusoide.sinuschat.util.LinkPreviewHelper.canLoadWithoutAsking(ctx, url) ->
                             loadLinkPreview(holder, url, position)
                         else -> showLinkPrompt(holder, url, position)
@@ -1004,9 +1041,9 @@ class MessageAdapter(
 
             if (flowUi(ctx)) holder.bubble.background = pl.sinusoide.sinuschat.ui.FlowGlass.bubble(ctx, mine = true)
             else if (retroUi(ctx)) holder.bubble.background = android.graphics.drawable.ColorDrawable(pl.sinusoide.sinuschat.ui.RetroUi.ROW_MINE)
-            else holder.bubble.setBackgroundResource(R.drawable.bg_bubble_mine)
+            else chatPalette?.let { holder.bubble.background = bubbleShape(ctx, it.mine, true) } ?: holder.bubble.setBackgroundResource(R.drawable.bg_bubble_mine)
             holder.text?.setTextColor(if (flowUi(ctx) || retroUi(ctx)) pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx) else Color.WHITE)
-            holder.time.setTextColor(if (retroUi(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE else Color.parseColor("#B0D4F1"))
+            holder.time.setTextColor(if (retroUi(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE else chatPalette?.mineTime ?: Color.parseColor("#B0D4F1"))
             holder.statusIcon!!.visibility = View.VISIBLE
             holder.statusIcon.contentDescription = ctx.getString(when (item.status) {
                 "read" -> R.string.a11y_status_read
@@ -1035,7 +1072,7 @@ class MessageAdapter(
                 "delivered" -> { holder.statusIcon.setImageResource(R.drawable.ic_check_double)
                                  tint(holder.statusIcon, "#AAAAAA") }
                 "read"      -> { holder.statusIcon.setImageResource(R.drawable.ic_check_double)
-                                 tint(holder.statusIcon, "#5288C1") }
+                                 tint(holder.statusIcon, chatPalette?.takeIf { !flowUi(ctx) && !retroUi(ctx) }?.let { String.format("#%08X", it.read) } ?: "#5288C1") }
                 else        -> { holder.statusIcon.setImageResource(R.drawable.ic_check)
                                  tint(holder.statusIcon, "#AAAAAA") }
             }
@@ -1050,7 +1087,7 @@ class MessageAdapter(
 
             if (flowUi(ctx)) holder.bubble.background = pl.sinusoide.sinuschat.ui.FlowGlass.bubble(ctx, mine = false)
             else if (retroUi(ctx)) holder.bubble.background = android.graphics.drawable.ColorDrawable(pl.sinusoide.sinuschat.ui.RetroUi.ROW_OTHER)
-            else holder.bubble.setBackgroundResource(R.drawable.bg_bubble_other)
+            else chatPalette?.let { holder.bubble.background = bubbleShape(ctx, it.other, false) } ?: holder.bubble.setBackgroundResource(R.drawable.bg_bubble_other)
             holder.text?.setTextColor(pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx))
             holder.time.setTextColor(if (retroUi(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE else Color.parseColor("#999999"))
             holder.statusIcon!!.visibility = View.GONE
@@ -1080,6 +1117,8 @@ class MessageAdapter(
                     }
                     setTextColor(pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx))
                 }
+                chip.setOnClickListener { if (!isSelectionMode) onReactionTap?.invoke(item, emoji) }
+                chip.setOnLongClickListener { onReactionsShow?.invoke(item); true }
                 holder.reactionsRow.addView(chip)
                 (chip.layoutParams as LinearLayout.LayoutParams).marginEnd = 6
             }
@@ -1721,11 +1760,6 @@ class MessageAdapter(
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         when {
             data != null -> showLinkPreview(holder, data)
-            pl.sinusoide.sinuschat.util.LinkPreviewHelper.hasNoPreview(holder.itemView.context, url) -> {
-                linkRing(holder, false)?.visibility = View.GONE
-                holder.linkPreview?.setOnClickListener(null)
-                holder.linkPreview?.visibility = View.GONE
-            }
             else -> showLinkFailed(holder, url, position)
         }
     }
@@ -1758,7 +1792,16 @@ class MessageAdapter(
         holder.linkHost?.text = pl.sinusoide.sinuschat.util.LinkPreviewHelper.hostOf(url)
         holder.linkHost?.visibility = View.VISIBLE
         holder.linkFavicon?.visibility = View.GONE
-        holder.linkPreview?.setOnClickListener { loadLinkPreview(holder, url, position) }
+        holder.linkPreview?.setOnClickListener {
+            pl.sinusoide.sinuschat.util.LinkPreviewHelper.forget(ctx, url)
+            if (pl.sinusoide.sinuschat.util.LinkPreviewHelper.canLoadWithoutAsking(ctx, url)) loadLinkPreview(holder, url, position)
+            else {
+                val act = activityOf(ctx) ?: return@setOnClickListener
+                pl.sinusoide.sinuschat.util.LinkPreviewHelper.askAndLoad(act, url, onStart = {
+                    if (holder.bindingAdapterPosition == position) showLinkLoading(holder, url)
+                }) { data -> onLinkLoaded(holder, url, position, data) }
+            }
+        }
     }
 
     private fun showLinkPrompt(holder: VH, url: String, position: Int) {

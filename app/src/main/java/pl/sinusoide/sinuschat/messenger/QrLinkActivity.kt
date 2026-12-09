@@ -84,7 +84,7 @@ class QrLinkActivity : AppCompatActivity() {
         }
 
         if (kind == "group") {
-            GroupJoinSheet(this, t) { if (!isFinishing) goHome() }.show()
+            GroupJoinSheet(this, t) { if (!isFinishing) { if (isTaskRoot) goHome() else finish() } }.show()
             return
         }
 
@@ -101,7 +101,7 @@ class QrLinkActivity : AppCompatActivity() {
                 }
                 val (hash, name) = decoded
                 if (hash == myHash) { fail("invite_own"); return }
-                showInvite(name, hash, null) {
+                showInvite(name, hash, null, fromQr = true) {
                     ContactQr.remember(this, t)
                     openChat(myHash, hash, name)
                 }
@@ -301,7 +301,7 @@ class QrLinkActivity : AppCompatActivity() {
         declineBtn.setOnClickListener { finish() }
     }
 
-    private fun showInvite(name: String?, hash: String?, color: String?, onAccept: () -> Unit) {
+    private fun showInvite(name: String?, hash: String?, color: String?, fromQr: Boolean = false, onAccept: () -> Unit) {
         val accent = ThemeUi.accent(this)
         ring.color = accent
         ring.progress = { 1f }
@@ -313,7 +313,7 @@ class QrLinkActivity : AppCompatActivity() {
         avatar.setImageBitmap(AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(name ?: "?"), hex, size))
         eyebrow.visibility = View.VISIBLE
         title.text = name?.let { getString(R.string.invite_screen_title, it) } ?: getString(R.string.invite_screen_title_unknown)
-        desc.text = getString(R.string.invite_screen_desc)
+        desc.text = getString(if (fromQr) R.string.invite_screen_desc_qr else R.string.invite_screen_desc)
         e2eRow.visibility = View.VISIBLE
         codeLine.visibility = View.GONE
         acceptBtn.visibility = View.VISIBLE

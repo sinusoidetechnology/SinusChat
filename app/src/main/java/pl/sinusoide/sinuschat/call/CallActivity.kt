@@ -191,6 +191,28 @@ class CallActivity : AppCompatActivity() {
     }
     private var systemLogged = false
     private var callEnded = false
+        set(value) {
+            field = value
+            if (value) updateProximity()
+        }
+    private var proximityLock: android.os.PowerManager.WakeLock? = null
+
+    private fun updateProximity() {
+        val want = !callEnded && !isDestroyed && !isVideo && !remoteVideoShown && !screenSharing &&
+            audio.route == CallAudio.Route.PHONE
+        val lock = proximityLock
+        if (want) {
+            if (lock?.isHeld == true) return
+            val pm = getSystemService(android.os.PowerManager::class.java) ?: return
+            if (!pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+            val l = lock ?: pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "SinusChat:call-ear")
+                .apply { setReferenceCounted(false) }
+            proximityLock = l
+            try { l.acquire(4 * 3_600_000L) } catch (_: Exception) {}
+        } else if (lock?.isHeld == true) {
+            try { lock.release(android.os.PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) } catch (_: Exception) {}
+        }
+    }
     private var userHangup = false
     private val timerRunnable = object : Runnable {
         override fun run() {
@@ -246,6 +268,7 @@ class CallActivity : AppCompatActivity() {
         super.onDestroy()
         if (resumeOnly) return
         OngoingCallService.stop(this)
+        try { proximityLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
         if (activeConversationId == conversationId) activeConversationId = null
         if (current?.get() === this) current = null
         unregisterCaptureCallback()
@@ -355,13 +378,24 @@ class CallActivity : AppCompatActivity() {
                 val turnTask = java.util.concurrent.FutureTask { CallPrep.turn(app) }
                 Thread(turnTask, "call-turn").start()
                 callChannel = CallPrep.channel(app, otherUserHash)
+                if (!CallSignal.ready(app, otherUserHash)) {
+                    AppExecutor.main { failPq() }
+                    return@io
+                }
                 val creds = try { turnTask.get(20, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null }
                 if (creds == null) {
                     AppExecutor.main { failConnect() }
                     return@io
                 }
                 val iceServers = mutableListOf<PeerConnection.IceServer>()
-                try {
+                if (TorTurn.active(app)) {
+                    val tor = TorTurn.iceServers(app, creds)
+                    if (tor == null) {
+                        AppExecutor.main { failTor() }
+                        return@io
+                    }
+                    iceServers.addAll(tor)
+                } else try {
                     val urlsArray = creds.optJSONArray("urls")
                     val username   = creds.optString("username")
                     val credential = creds.optString("credential")
@@ -427,11 +461,13 @@ class CallActivity : AppCompatActivity() {
                         if (isVideo) routeVideo()
 
                         if (isCaller) {
+                            frameKey = CallFrameKeys.newKey()
                             rtcManager?.createOffer { sdp ->
                                 offerSent = sendSignal("call_offer", JSONObject()
                                     .put("sdpType", sdp.type.canonicalForm())
                                     .put("sdpDescription", sdp.description)
-                                    .put("isVideo", isVideo))
+                                    .put("isVideo", isVideo)
+                                    .apply { frameKey?.let { put(CallFrameKeys.FIELD_KEY, CallFrameKeys.encode(it)) } })
                                 startOutgoingRingtone()
                                 mainHandler.removeCallbacks(ringTimeout)
                                 mainHandler.postDelayed(ringTimeout, RING_TIMEOUT_MS)
@@ -440,10 +476,18 @@ class CallActivity : AppCompatActivity() {
                             rtcManager?.setRemoteDescription(SessionDescription(
                                 SessionDescription.Type.fromCanonicalForm("offer"), offerSDP))
                             remoteDescSet = true; applyPending()
+                            val offeredKey = CallFrameKeys.take(conversationId)
+                            if (offeredKey == null) { failPq(); return@main }
                             rtcManager?.createAnswer { sdp ->
+                                if (rtcManager?.enableFrameEncryption(offeredKey) != true) {
+                                    AppExecutor.main { failPq() }
+                                    return@createAnswer
+                                }
+                                frameKey = offeredKey
                                 sendSignal("call_answer", JSONObject()
                                     .put("sdpType", sdp.type.canonicalForm())
-                                    .put("sdpDescription", sdp.description))
+                                    .put("sdpDescription", sdp.description)
+                                    .put(CallFrameKeys.FIELD_ACK, true))
                             }
                         }
                     } catch (e: Exception) {
@@ -828,6 +872,9 @@ class CallActivity : AppCompatActivity() {
                     SessionDescription.Type.fromCanonicalForm(msg.optString("sdpType", "answer")),
                     msg.optString("sdpDescription")))
                 remoteDescSet = true; applyPending()
+                val key = frameKey
+                if (key == null || !msg.optBoolean(CallFrameKeys.FIELD_ACK, false) ||
+                    rtcManager?.enableFrameEncryption(key) != true) failPq()
             }
             "call_ice" -> {
                 val c = IceCandidate(msg.optString("sdpMid"), msg.optInt("sdpMLineIndex"), msg.optString("candidate"))
@@ -905,6 +952,7 @@ class CallActivity : AppCompatActivity() {
     }
 
     @Volatile private var offerSent = false
+    @Volatile private var frameKey: ByteArray? = null
     private var offlineSince = 0L
 
     private val netWatch = object : Runnable {
@@ -934,6 +982,22 @@ class CallActivity : AppCompatActivity() {
         tvTimer.visibility = View.GONE
         avatarView?.ringing = false
         mainHandler.postDelayed({ if (!isFinishing && !isDestroyed) finish() }, 2500)
+    }
+
+    private fun failPq() {
+        if (isFinishing || isDestroyed || callEnded) return
+        android.util.Log.w("CallActivity", "Brak pełnego szyfrowania postkwantowego, kończę rozmowę")
+        sendSignal("call_end", JSONObject())
+        val rtc = rtcManager
+        rtcManager = null
+        rtc?.close()
+        showEnd(R.string.call_pq_failed)
+    }
+
+    private fun failTor() {
+        if (isFinishing || isDestroyed || callEnded || wasConnected) return
+        sendSignal("call_end", JSONObject())
+        showEnd(R.string.call_tor_unavailable)
     }
 
     private fun failConnect() {
@@ -1364,6 +1428,7 @@ class CallActivity : AppCompatActivity() {
         routeBar.bind(audio)
         if (!audio.hasBluetooth) hideRouteBar()
         OngoingCallService.setAudio(this, micOn, audio.speakerOn)
+        updateProximity()
     }
 
     private var captureCallbackOn = false
@@ -1371,7 +1436,7 @@ class CallActivity : AppCompatActivity() {
 
     private fun applyCaptureGuard(peerBlocks: Boolean) {
         if (isDestroyed) return
-        if (peerBlocks || PrivacySettings.isCaptureBlockEnabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (peerBlocks || PrivacySettings.isCaptureBlockEnabled(this) || PrivacySettings.keepsSecure(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         if (peerBlocks && !captureCallbackOn) {
@@ -1492,6 +1557,7 @@ class CallActivity : AppCompatActivity() {
 
     private fun applyModeViews(animate: Boolean) {
         val showVideo = remoteVideoShown
+        updateProximity()
         if (!showVideo && uiHidden) setUiHidden(false)
         videoContainer.visibility = if (showVideo) View.VISIBLE else View.GONE
         val pipOn = isVideo && !screenSharing

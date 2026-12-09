@@ -45,11 +45,18 @@ object SafeEngine {
 
     fun guardTor(activity: Activity, risk: Risk, onCancel: (() -> Unit)? = null, onProceed: () -> Unit) {
         if (!PrivacySettings.isTorEnabled(activity)) { onProceed(); return }
+        if (risk == Risk.TOR_CALL && PrivacySettings.isCallTorEnabled(activity)) { onProceed(); return }
         guard(activity, risk, null, onCancel, onProceed)
     }
 
     fun openLink(activity: Activity, url: String) {
         val uri = try { Uri.parse(url) } catch (_: Exception) { null } ?: return
+        if (url.startsWith(pl.sinusoide.sinuschat.AppConfig.ADD_LINK_BASE) || url.startsWith("sinuschat://add/")) {
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(activity.packageName))
+                return
+            } catch (_: Exception) {}
+        }
         val open = {
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

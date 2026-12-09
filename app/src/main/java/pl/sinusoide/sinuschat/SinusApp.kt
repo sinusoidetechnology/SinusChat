@@ -29,6 +29,7 @@ class SinusApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appContext = applicationContext
         if (pl.sinusoide.sinuschat.util.RestartActivity.isRestartProcess()) return
         val crashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -89,10 +90,12 @@ class SinusApp : Application() {
             override fun onActivityPreCreated(a: Activity, s: Bundle?) { theme(a) }
             override fun onActivityCreated(a: Activity, s: Bundle?) {
                 if (android.os.Build.VERSION.SDK_INT < 29) theme(a)
+                pl.sinusoide.sinuschat.util.PrivacySettings.applyAntyView(a)
                 check(a)
             }
             override fun onActivityResumed(a: Activity) {
                 top = java.lang.ref.WeakReference(a)
+                pl.sinusoide.sinuschat.util.PrivacySettings.applyAntyView(a)
                 if (a !is pl.sinusoide.sinuschat.messenger.BubbleChatActivity) pl.sinusoide.sinuschat.util.MessageNotifier.clearBubbles(a)
                 if (check(a)) {
                     resumePendingLink(a)
@@ -182,16 +185,21 @@ class SinusApp : Application() {
     }
 
     private fun offerTerms(a: Activity): Boolean {
-        if (a is TermsUpdateActivity) return true
+        if (a is TermsUpdateActivity || a is KeyUpgradeActivity) return true
         if (a is QrLinkActivity || a.isFinishing || !SetupActivity.isSetupDone(a) || SetupActivity.wizardStep(a) != null) return false
         pl.sinusoide.sinuschat.util.TermsGate.refresh(a) { showPending() }
-        if (!pl.sinusoide.sinuschat.util.TermsGate.required(a)) return false
-        TermsUpdateActivity.open(a)
+        if (pl.sinusoide.sinuschat.util.TermsGate.required(a)) {
+            TermsUpdateActivity.open(a)
+            return true
+        }
+        pl.sinusoide.sinuschat.util.AnonPqGate.refresh(a) { showPending() }
+        if (!pl.sinusoide.sinuschat.util.AnonPqGate.required(a)) return false
+        KeyUpgradeActivity.open(a)
         return true
     }
 
     private fun offerUpdate(a: Activity) {
-        if (a is QrLinkActivity || a is TermsUpdateActivity || a.isFinishing || !SetupActivity.isSetupDone(a) || SetupActivity.wizardStep(a) != null) return
+        if (a is QrLinkActivity || a is TermsUpdateActivity || a is KeyUpgradeActivity || a.isFinishing || !SetupActivity.isSetupDone(a) || SetupActivity.wizardStep(a) != null) return
         if (pl.sinusoide.sinuschat.util.TermsGate.required(a)) return
         pl.sinusoide.sinuschat.util.UpdateChecker.check(a) { showPending() }
         pl.sinusoide.sinuschat.util.UpdateChecker.takePending(a)?.let { UpdateActivity.open(a, it) }
@@ -230,5 +238,6 @@ class SinusApp : Application() {
 
     companion object {
         @Volatile var isForeground = false
+        @Volatile var appContext: android.content.Context? = null
     }
 }

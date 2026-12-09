@@ -42,8 +42,10 @@ object AvatarHelper {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains("my_color")
 
     fun setMyColor(context: Context, color: String) {
+        val app = context.applicationContext
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString("my_color", color).apply()
+            .edit().putString("my_color", color).commit()
+        AppExecutor.io { pl.sinusoide.sinuschat.messenger.HiddenGroups.refreshColors(app) }
         pl.sinusoide.sinuschat.pclink.PcLinkHub.onProfileChanged()
     }
 

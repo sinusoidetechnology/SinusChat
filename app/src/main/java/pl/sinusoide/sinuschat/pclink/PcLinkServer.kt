@@ -237,7 +237,7 @@ object PcLinkServer {
         val ctx = app ?: run { runCatching { socket.close() }; return }
         try {
             socket.tcpNoDelay = true
-            val channel = LinkHandshake.accept(socket, PcLinkStore.identity(ctx), { PcLinkStore.pairingTokens() }) { mode, pcKey ->
+            val channel = LinkHandshake.accept(socket, PcLinkStore.identity(ctx), { PcLinkStore.pairingTokens() }, { PcLinkStore.resumePsks(ctx) }) { mode, pcKey ->
                 authorize(ctx, mode, pcKey)
             }
             onAuthenticated(ctx, socket, channel)
@@ -252,8 +252,9 @@ object PcLinkServer {
             PcLinkStore.pairingToken(pcKey)?.let { LinkAuthorization.Accept(it) }
                 ?: LinkAuthorization.Reject(LinkHandshake.REJECT_NOT_PAIRING)
         LinkHandshake.MODE_RESUME ->
-            if (PcLinkStore.find(ctx, pcKey) != null) LinkAuthorization.Accept(ByteArray(0))
-            else LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
+            PcLinkStore.find(ctx, pcKey)?.let { runCatching { PcLinkStore.decode(it.psk) }.getOrNull() }
+                ?.takeIf { it.size == LinkHandshake.PSK_BYTES }?.let { LinkAuthorization.Accept(it) }
+                ?: LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
         else -> LinkAuthorization.Reject(LinkHandshake.REJECT_VERSION)
     }
 
@@ -263,7 +264,9 @@ object PcLinkServer {
         if (channel.mode == LinkHandshake.MODE_PAIR) {
             PcLinkStore.pairingDone(channel.peerKey)
             val old = PcLinkStore.find(ctx, channel.peerKey)
-            PcLinkStore.upsert(ctx, PcLinkStore.Pc(key, old?.name ?: "", old?.pairedAt ?: now, now, old?.app ?: ""))
+            val psk = channel.resumePsk ?: throw IllegalStateException("brak psk")
+            PcLinkStore.upsert(ctx, PcLinkStore.Pc(key, old?.name ?: "", old?.pairedAt ?: now, now, old?.app ?: "",
+                old?.proximity ?: false, PcLinkStore.encode(psk)))
             control.execute { renewBeacon() }
         } else {
             PcLinkStore.update(ctx, key, lastSeen = now)

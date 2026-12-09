@@ -141,9 +141,10 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <LinearLayout
+            <pl.sinusoide.sinuschat.ui.LinkCardLayout
                 android:id="@+id/msg_link_preview"
-                android:layout_width="260dp"
+                android:layout_width="match_parent"
+                android:minWidth="240dp"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:visibility="gone"
@@ -225,7 +226,7 @@
                             android:layout_marginStart="4dp" />
                     </LinearLayout>
                 </LinearLayout>
-            </LinearLayout>
+            </pl.sinusoide.sinuschat.ui.LinkCardLayout>
 
             <LinearLayout
                 android:id="@+id/msg_doc_card"

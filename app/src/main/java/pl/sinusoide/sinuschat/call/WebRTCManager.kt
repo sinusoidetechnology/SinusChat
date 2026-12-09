@@ -27,6 +27,64 @@ class WebRTCManager(
     private var videoSource: VideoSource? = null
     private var captureHelper: SurfaceTextureHelper? = null
     private var videoSender: RtpSender? = null
+    private var frameKeys: FrameCryptorKeyProvider? = null
+    private val cryptors = java.util.LinkedHashMap<String, FrameCryptor>()
+
+    val frameEncrypted: Boolean get() = frameKeys != null
+
+    @Synchronized
+    fun enableFrameEncryption(key: ByteArray): Boolean {
+        val pc = peerConnection ?: return false
+        if (factory == null) return false
+        if (frameKeys == null) {
+            frameKeys = try {
+                FrameCryptorFactory.createFrameCryptorKeyProvider(
+                    true, "SinusChat frame v1".toByteArray(), 0, ByteArray(0), -1, 16, false,
+                    FrameCryptorKeyDerivationAlgorithm.HKDF)
+            } catch (e: Throwable) {
+                Log.e(TAG, "FrameCryptor niedostępny: ${e.message}")
+                null
+            } ?: return false
+            frameKeys?.setSharedKey(0, key)
+        }
+        pc.senders.forEach { attachSender(it) }
+        pc.receivers.forEach { attachReceiver(it) }
+        Log.d(TAG, "Szyfrowanie klatek włączone (${cryptors.size})")
+        return true
+    }
+
+    @Synchronized
+    private fun attachSender(sender: RtpSender?) {
+        val keys = frameKeys ?: return
+        val f = factory ?: return
+        val id = "s:" + (sender ?: return).id()
+        if (cryptors.containsKey(id)) return
+        if (runCatching { sender.track() }.getOrNull() == null) return
+        try {
+            FrameCryptorFactory.createFrameCryptorForRtpSender(f, sender, "peer", FrameCryptorAlgorithm.AES_GCM, keys)
+                .also { it.setKeyIndex(0); it.setEnabled(true); cryptors[id] = it }
+        } catch (e: Throwable) { Log.w(TAG, "Szyfrowanie nadawcy: ${e.message}") }
+    }
+
+    @Synchronized
+    private fun attachReceiver(receiver: RtpReceiver?) {
+        val keys = frameKeys ?: return
+        val f = factory ?: return
+        val id = "r:" + (receiver ?: return).id()
+        if (cryptors.containsKey(id)) return
+        try {
+            FrameCryptorFactory.createFrameCryptorForRtpReceiver(f, receiver, "peer", FrameCryptorAlgorithm.AES_GCM, keys)
+                .also { it.setKeyIndex(0); it.setEnabled(true); cryptors[id] = it }
+        } catch (e: Throwable) { Log.w(TAG, "Szyfrowanie odbiorcy: ${e.message}") }
+    }
+
+    @Synchronized
+    private fun disposeCryptors() {
+        cryptors.values.forEach { runCatching { it.setEnabled(false); it.dispose() } }
+        cryptors.clear()
+        runCatching { frameKeys?.dispose() }
+        frameKeys = null
+    }
 
     enum class ShareStart { FAILED, STARTED, NEEDS_OFFER }
 
@@ -83,7 +141,8 @@ class WebRTCManager(
 
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = if (pl.sinusoide.sinuschat.util.PrivacySettings.isCallRelayEnabled(context))
+            iceTransportsType = if (pl.sinusoide.sinuschat.util.PrivacySettings.isCallRelayEnabled(context) ||
+                pl.sinusoide.sinuschat.util.PrivacySettings.isCallTorEnabled(context))
                 PeerConnection.IceTransportsType.RELAY else PeerConnection.IceTransportsType.ALL
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
@@ -134,6 +193,7 @@ class WebRTCManager(
         }
         override fun onIceConnectionReceivingChange(r: Boolean) {}
         override fun onTrack(t: RtpTransceiver) {
+            attachReceiver(t.receiver)
             val track = t.receiver.track()
             if (track is VideoTrack) this@WebRTCManager.onRemoteVideoTrack(track)
         }
@@ -189,6 +249,7 @@ class WebRTCManager(
                 localVideoTrack?.let { track ->
                     val sender = peerConnection?.addTrack(track, listOf("stream0"))
                     videoSender = sender
+                    attachSender(sender)
                     sender?.let { s ->
                         val params = s.parameters
                         params.encodings.forEach { enc ->
@@ -403,6 +464,7 @@ class WebRTCManager(
 
     fun close() {
         try {
+            disposeCryptors()
             isScreenSharing = false
             videoCapturer?.stopCapture()
             videoCapturer?.dispose()

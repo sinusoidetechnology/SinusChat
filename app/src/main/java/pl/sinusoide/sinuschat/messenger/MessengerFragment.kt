@@ -156,7 +156,11 @@ class MessengerFragment : Fragment() {
         }
 
         adapter = ConversationListAdapter(myPhoneHash,
-            onClick = { conv ->
+            onClick = click@{ conv ->
+                if (conv.isInvite) {
+                    activity?.let { GroupInvites.openSheet(it, conv.id) }
+                    return@click
+                }
                 openingChat = true
                 val updated = adapter.allConversations.map {
                     if (it.id == conv.id) it.copy(unreadCount = 0) else it
@@ -170,7 +174,10 @@ class MessengerFragment : Fragment() {
                     putExtra("isGroup", GroupRepository.isGroup(conv.id))
                 })
             },
-            onLongClick = { conv, anchor -> showConversationMenu(conv, anchor) }
+            onLongClick = { conv, anchor ->
+                if (conv.isInvite) activity?.let { GroupInvites.openSheet(it, conv.id) }
+                else showConversationMenu(conv, anchor)
+            }
         )
         adapter.pins = { context?.let { pl.sinusoide.sinuschat.util.ChatPins.all(it) } ?: emptyMap() }
         recycler.layoutManager = LinearLayoutManager(requireContext())
@@ -305,7 +312,7 @@ class MessengerFragment : Fragment() {
         AppExecutor.local {
             if (serverListShown) return@local
             val arr = try {
-                pl.sinusoide.sinuschat.util.LocalChats.offline(ctx, me, pl.sinusoide.sinuschat.util.ConversationCache.load(ctx))
+                GroupInvites.appendRows(ctx, pl.sinusoide.sinuschat.util.LocalChats.offline(ctx, me, pl.sinusoide.sinuschat.util.ConversationCache.load(ctx)))
             } catch (_: Exception) { return@local }
             if (!isAdded) return@local
             val items = enrichWithPreviewsSync(ctx, parseConversations(ctx, arr, applyAcks = false))
@@ -348,6 +355,7 @@ class MessengerFragment : Fragment() {
 
             val lastMsgAt = j.optLong("last_message_at", 0)
             val isMuted = MuteSettings.isMuted(ctx, convId)
+            val isInvite = j.optBoolean("invite", false)
             
             val cachedText = ctx.getSharedPreferences("sinuschat_last_msg_cache", Context.MODE_PRIVATE)
                 .getString("msg_$convId", "") ?: ""
@@ -364,7 +372,8 @@ class MessengerFragment : Fragment() {
                     isGroup       = isGroup,
                     groupColor    = groupColor,
                     isMuted       = isMuted,
-                    isOnline      = j.optBoolean("is_online", false)
+                    isOnline      = j.optBoolean("is_online", false),
+                    isInvite      = isInvite
                 )
             )
             if (applyAcks && !isGroup && !pl.sinusoide.sinuschat.util.BlockList.isBlockedByThem(ctx, otherHash)) {
@@ -389,8 +398,9 @@ class MessengerFragment : Fragment() {
 
             pl.sinusoide.sinuschat.crypto.GroupMeta.openConversations(ctx, arr)
             pl.sinusoide.sinuschat.util.ConversationCache.save(ctx, arr)
+            pl.sinusoide.sinuschat.crypto.ProfileCrypto.pushPending(ctx)
             MessageListenerService.syncPeerKeys(ctx, arr)
-            val conversations = parseConversations(ctx, arr, applyAcks = true)
+            val conversations = parseConversations(ctx, GroupInvites.appendRows(ctx, arr), applyAcks = true)
             MessageRepository.markAckRepairDone(ctx)
             
             val enriched = enrichWithPreviewsSync(ctx, conversations)
@@ -416,6 +426,11 @@ class MessengerFragment : Fragment() {
         val fastCache = ctx.getSharedPreferences("sinuschat_last_msg_cache", Context.MODE_PRIVATE).edit()
         
         val enrichedList = list.map { conv ->
+            if (conv.isInvite) {
+                val p = GroupInvites.get(ctx, conv.id)
+                return@map conv.copy(lastMessage = if (p == null) "" else
+                    getString(R.string.group_invite_preview, GroupInvites.inviterName(ctx, p)))
+            }
             val last = db.messageDao().getLastMessage(conv.id)
             if (last == null) {
                 fastCache.remove("msg_${conv.id}")
@@ -1023,5 +1038,6 @@ data class ConversationItem(
     val groupColor: String = "#5288C1",
     val isMuted: Boolean = false,
     val isOnline: Boolean = false,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val isInvite: Boolean = false
 )

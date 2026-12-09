@@ -133,7 +133,7 @@ object NtfyManager {
     }
 
     private fun buildClient(context: Context): OkHttpClient {
-        val b = OkHttpClient.Builder()
+        val b = PqTls.apply(OkHttpClient.Builder())
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .pingInterval(30, TimeUnit.SECONDS)

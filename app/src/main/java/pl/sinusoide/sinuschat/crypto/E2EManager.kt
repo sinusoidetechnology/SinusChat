@@ -142,7 +142,12 @@ object E2EManager {
 
     fun fetchAndCacheKey(context: Context, otherPhoneHash: String): String? {
         val user = pl.sinusoide.sinuschat.network.ApiClient.getObject("/api/user/$otherPhoneHash", context)
+        if (user?.optBoolean("call_sealed", false) == true) pl.sinusoide.sinuschat.call.CallSignal.markCapable(context, otherPhoneHash, true)
         val key  = user?.optStringOrNull("e2e_public_key") ?: return null
+        PqSig.rememberPeer(context, otherPhoneHash, key, user?.optStringOrNull("dsa_public_key"),
+            user?.optStringOrNull("dsa_sig"), user?.optStringOrNull("dsa_bind"))
+        PqKem.rememberPeer(context, otherPhoneHash, key, user?.optStringOrNull("kem_public_key"),
+            user?.optStringOrNull("kem_sig"), user?.optStringOrNull("kem_pq_sig"))
         pl.sinusoide.sinuschat.util.PeerKeyCache.saveKey(context, otherPhoneHash, key)
         return key
     }

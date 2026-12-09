@@ -23,8 +23,39 @@ object PcLinkProfile {
         name = SetupActivity.getUserDisplayName(ctx),
         avatar = avatarToken(ctx),
         color = AvatarHelper.getMyColor(ctx),
-        theme = ThemeManager.getCurrent(ctx)
+        theme = ThemeManager.getCurrent(ctx),
+        antiView = pl.sinusoide.sinuschat.util.PrivacySettings.isAntyView(ctx),
+        captureBlock = pl.sinusoide.sinuschat.util.PrivacySettings.isCaptureBlockEnabled(ctx)
     )
+
+    fun privacy(ctx: Context): LinkFrame.PrivacyState {
+        val p = pl.sinusoide.sinuschat.util.PrivacySettings
+        return LinkFrame.PrivacyState(
+            readOff = p.isReadStatusDisabled(ctx),
+            typingOff = p.isTypingStatusDisabled(ctx),
+            activityOff = p.isActivityStatusDisabled(ctx),
+            hideLast = p.isHideLastMessageEnabled(ctx),
+            notifReply = p.isNotificationReplyEnabled(ctx),
+            discreet = p.isDiscreetNotificationsEnabled(ctx)
+        )
+    }
+
+    fun applyPrivacy(ctx: Context, key: String, on: Boolean): Boolean {
+        val p = pl.sinusoide.sinuschat.util.PrivacySettings
+        when (key) {
+            LinkFrame.PRIV_READ -> p.setReadStatusDisabled(ctx, on)
+            LinkFrame.PRIV_TYPING -> p.setTypingStatusDisabled(ctx, on)
+            LinkFrame.PRIV_ACTIVITY -> {
+                p.setActivityStatusDisabled(ctx, on)
+                if (on) pl.sinusoide.sinuschat.util.UserStatusManager.goInvisibleNow(ctx)
+            }
+            LinkFrame.PRIV_HIDE_LAST -> p.setHideLastMessageEnabled(ctx, on)
+            LinkFrame.PRIV_NOTIF_REPLY -> p.setNotificationReplyEnabled(ctx, on)
+            LinkFrame.PRIV_DISCREET -> p.setDiscreetNotificationsEnabled(ctx, on)
+            else -> return false
+        }
+        return true
+    }
 
     fun avatarFile(ctx: Context): File? = AvatarHelper.getLocalAvatarPath(ctx)?.let { File(it) }?.takeIf { it.isFile }
 
@@ -79,7 +110,9 @@ object PcLinkProfile {
         val hex = AvatarHelper.PALETTE.firstOrNull { it.equals(color.trim(), ignoreCase = true) } ?: return false
         AvatarHelper.setMyColor(ctx, hex)
         refreshPhoneUi(ctx)
-        return ApiClient.post("/api/user/update", JSONObject().put("avatarColor", hex), ctx) != null
+        pl.sinusoide.sinuschat.util.AvatarHelper.setMyColor(ctx, hex)
+        pl.sinusoide.sinuschat.crypto.ProfileCrypto.syncColor(ctx)
+        return true
     }
 
     fun removeAvatar(ctx: Context): Boolean {

@@ -98,7 +98,7 @@ class GroupProfileActivity : AppCompatActivity() {
             gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
         }
         center.addView(nameView)
-        avatarView.setOnClickListener { showFullScreenGroupIcon() }
+        avatarView.setOnClickListener { if (rowClickOk()) showFullScreenGroupIcon() }
         subtitleView = TextView(this).apply {
             text = getString(R.string.group); textSize = 14f; setTextColor(tc.text2)
             gravity = Gravity.CENTER; setPadding(0, (4*dp).toInt(), 0, 0)
@@ -131,7 +131,7 @@ class GroupProfileActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
-            setOnClickListener { showDisappearingPicker() }
+            setOnClickListener { if (rowClickOk()) showDisappearingPicker() }
         }
         disRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_timer); setColorFilter(tc.accent)
@@ -154,7 +154,7 @@ class GroupProfileActivity : AppCompatActivity() {
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
             setOnClickListener {
-                if (amIAdmin) showPermissionsDialog()
+                if (amIAdmin && rowClickOk()) showPermissionsDialog()
                 else PopupHelper.show(this@GroupProfileActivity,
                     getString(R.string.only_admin_change))
             }
@@ -180,7 +180,7 @@ class GroupProfileActivity : AppCompatActivity() {
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
             setOnClickListener {
-                if (amIAdmin) showNoticesDialog()
+                if (amIAdmin && rowClickOk()) showNoticesDialog()
                 else PopupHelper.show(this@GroupProfileActivity, getString(R.string.only_admin_change))
             }
         }
@@ -205,6 +205,9 @@ class GroupProfileActivity : AppCompatActivity() {
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
             setOnClickListener {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - inviteOpenedAt < 1500L) return@setOnClickListener
+                inviteOpenedAt = now
                 GroupInviteSheet(this@GroupProfileActivity, groupId, currentName.ifEmpty { groupName }) { active ->
                     hasInviteLink = active
                     updateInviteSubtitle()
@@ -231,7 +234,7 @@ class GroupProfileActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
-            setOnClickListener { showMuteOptions() }
+            setOnClickListener { if (rowClickOk()) showMuteOptions() }
         }
         muteRow.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_notifications_off); setColorFilter(tc.accent)
@@ -257,6 +260,12 @@ class GroupProfileActivity : AppCompatActivity() {
                 putExtra("conversationId", groupId)
                 putExtra("otherUserName", groupName)
             })
+        })
+
+        content.addView(bottomRow(getString(R.string.chat_theme_title), R.drawable.ic_palette, false, tc.accent) {
+            pl.sinusoide.sinuschat.ui.ChatThemeSheet.show(this, groupId, "", currentName.ifEmpty { groupName },
+                { cb -> themePhotoCallback = cb; pickThemePhoto.launch("image/*") },
+                groupCanSet = HiddenGroups.isHidden(groupId) && canEdit()) {}
         })
 
         content.addView(separator())
@@ -285,7 +294,7 @@ class GroupProfileActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding((14*dp).toInt(), 0, (14*dp).toInt(), 0)
             isClickable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { if (rowClickOk()) onClick() }
         }
         col.addView(ImageView(this).apply {
             setImageResource(icon); setColorFilter(tc.text)
@@ -316,7 +325,7 @@ class GroupProfileActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding((16*dp).toInt(), (14*dp).toInt(), (16*dp).toInt(), (14*dp).toInt())
             isClickable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { if (rowClickOk()) onClick() }
             addView(ImageView(context).apply {
                 setImageResource(icon); setColorFilter(iconColor)
             }, LinearLayout.LayoutParams((24*dp).toInt(), (24*dp).toInt()).apply {
@@ -328,6 +337,39 @@ class GroupProfileActivity : AppCompatActivity() {
         }
     }
 
+    private var inviteOpenedAt = 0L
+    private var lastRowClick = 0L
+
+    private fun rowClickOk(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastRowClick < 900L) return false
+        lastRowClick = now
+        return true
+    }
+    private var focusBackAt = 0L
+    private var swallowGesture = false
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) focusBackAt = android.os.SystemClock.uptimeMillis()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN)
+            swallowGesture = android.os.SystemClock.uptimeMillis() - focusBackAt < 450L
+        if (swallowGesture) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                swallowGesture = false
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun groupFailed() {
+        PopupHelper.showError(this, GroupRepository.failMessage(this))
+        loadGroupInfo()
+    }
+
     private fun loadGroupInfo() {
         GroupRepository.getGroupInfo(this, groupId) { info ->
             if (info == null) return@getGroupInfo
@@ -336,7 +378,10 @@ class GroupProfileActivity : AppCompatActivity() {
             AvatarHelper.loadGroupAvatar(this, avatarView, info.name, info.avatarColor,
                 info.avatarUrl, (110 * dp).toInt(), groupId)
             nameView.text = info.name
-            subtitleView.text = getString(R.string.group_members_count, info.members.size)
+            subtitleView.text = if (HiddenGroups.isHidden(groupId))
+                getString(R.string.group_members_slots, info.members.size,
+                    HiddenGroups.cached(this, groupId)?.max ?: if (info.isCommunity) 1000 else 250)
+            else getString(R.string.group_members_count, info.members.size)
             currentMemberHashes.clear()
             currentMemberHashes.addAll(info.members.map { it.userHash })
             adminCount = info.members.count { it.isAdmin }
@@ -370,7 +415,7 @@ class GroupProfileActivity : AppCompatActivity() {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding((16*dp).toInt(), (12*dp).toInt(), (16*dp).toInt(), (12*dp).toInt())
         isClickable = true
-        setOnClickListener { showAddMemberDialog() }
+        setOnClickListener { if (rowClickOk()) showAddMemberDialog() }
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_person_add); setColorFilter(Color.WHITE)
             background = android.graphics.drawable.GradientDrawable().apply {
@@ -450,6 +495,9 @@ class GroupProfileActivity : AppCompatActivity() {
         row.setOnLongClickListener {
             showMemberActions(member, createdBy); true
         }
+        if (member.userHash != myHash) row.setOnClickListener {
+            if (amIAdmin && rowClickOk()) showMemberActions(member, createdBy)
+        }
         return row
     }
 
@@ -511,10 +559,10 @@ class GroupProfileActivity : AppCompatActivity() {
         actionVideo?.visibility = if (canCall()) View.VISIBLE else View.GONE
         actionAdd?.visibility   = if (canAdd())  View.VISIBLE else View.GONE
         editRow?.visibility     = if (canEdit()) View.VISIBLE else View.GONE
-        disappearingRow?.visibility = if (canEdit()) View.VISIBLE else View.GONE
+        disappearingRow?.visibility = View.VISIBLE
         permissionsRow?.visibility  = if (amIAdmin) View.VISIBLE else View.GONE
         noticesRow?.visibility      = if (amIAdmin) View.VISIBLE else View.GONE
-        inviteRow?.visibility = if (amIAdmin && isCommunity) View.VISIBLE else View.GONE
+        inviteRow?.visibility = if (amIAdmin && (isCommunity || HiddenGroups.isHidden(groupId))) View.VISIBLE else View.GONE
     }
 
     private fun showFullScreenGroupIcon() {
@@ -790,7 +838,7 @@ class GroupProfileActivity : AppCompatActivity() {
             fun fail() {
                 saveBtn.isEnabled = true; saveBtn.alpha = 1f
                 saveBtn.text = getString(R.string.save)
-                PopupHelper.showError(this, getString(R.string.error_save_settings))
+                groupFailed()
             }
 
             fun commit(newUrl: String?) {
@@ -917,7 +965,7 @@ class GroupProfileActivity : AppCompatActivity() {
                         pl.sinusoide.sinuschat.util.GroupNotices.save(this, groupId, next.toJson())
                         noticesSubtitle?.text = noticesSummary(next)
                     } else {
-                        PopupHelper.showError(this, getString(R.string.error_save_settings))
+                        groupFailed()
                     }
                 }
             }
@@ -970,6 +1018,24 @@ class GroupProfileActivity : AppCompatActivity() {
         row(getString(R.string.adding_members), null, addMembers) { addMembers = it }
         row(getString(R.string.calling_group), null, callGroup) { callGroup = it }
 
+        if (isCommunity) {
+            for (i in 0 until root.childCount) {
+                val r = root.getChildAt(i) as? LinearLayout ?: continue
+                r.alpha = 0.5f
+                for (j in 0 until r.childCount) r.getChildAt(j).isEnabled = false
+            }
+            root.addView(TextView(this).apply {
+                text = getString(R.string.community_perms_fixed); textSize = 13f; setTextColor(tc.text2)
+                setPadding((12*dp).toInt(), (8*dp).toInt(), (12*dp).toInt(), (8*dp).toInt())
+            }, 0)
+            AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+                .setTitle(R.string.group_permissions)
+                .setView(android.widget.ScrollView(this).apply { addView(root) })
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return
+        }
+
         AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.group_permissions)
             .setView(android.widget.ScrollView(this).apply { addView(root) })
@@ -983,7 +1049,7 @@ class GroupProfileActivity : AppCompatActivity() {
                         permissionsSubtitle?.text = permsSummary(next)
                         applyPermissions()
                     } else {
-                        PopupHelper.showError(this, getString(R.string.error_save_settings))
+                        groupFailed()
                     }
                 }
             }
@@ -1008,6 +1074,13 @@ class GroupProfileActivity : AppCompatActivity() {
         )
     }
 
+    private var themePhotoCallback: ((android.net.Uri) -> Unit)? = null
+    private val pickThemePhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        val cb = themePhotoCallback
+        themePhotoCallback = null
+        if (uri != null) cb?.invoke(uri)
+    }
+
     private val disappearingLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -1025,12 +1098,14 @@ class GroupProfileActivity : AppCompatActivity() {
                 disappearingSubtitle?.text = DisappearingMessages.fullLabel(this@GroupProfileActivity, ttl, trigger)
                 DisappearingMessages.setTtl(this, groupId, ttl, trigger)
                 PopupHelper.showSuccess(this, getString(R.string.group_saved))
-            } else PopupHelper.showError(this, getString(R.string.error))
+            } else groupFailed()
         }
     }
 
+    private var memberSheetOpen = false
+
     private fun showMemberActions(member: GroupMember, createdBy: String) {
-        if (member.userHash == myHash) return
+        if (member.userHash == myHash || memberSheetOpen) return
         if (!amIAdmin) {
             PopupHelper.show(this, getString(R.string.only_admin_change))
             return
@@ -1133,7 +1208,7 @@ class GroupProfileActivity : AppCompatActivity() {
             textSize = 15f; setTextColor(tc.text2); gravity = Gravity.CENTER
             setPadding(0, (16 * d).toInt(), 0, (4 * d).toInt())
             isClickable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { if (rowClickOk()) onClick() }
         }
 
         fun showConfirmKick() {
@@ -1167,7 +1242,7 @@ class GroupProfileActivity : AppCompatActivity() {
                         loadGroupInfo()
                     } else {
                         kickBtn.isEnabled = true; kickBtn.alpha = 1f
-                        PopupHelper.showError(this, getString(R.string.error))
+                        groupFailed()
                     }
                 }
             }
@@ -1193,12 +1268,33 @@ class GroupProfileActivity : AppCompatActivity() {
                     PopupHelper.show(this, getString(
                         if (member.isAdmin) R.string.member_admin_removed else R.string.member_admin_made, name))
                     loadGroupInfo()
-                } else PopupHelper.showError(this, getString(R.string.error))
+                } else groupFailed()
             }
         })
         actions.addView(View(this).apply {
             setBackgroundColor((tc.text2 and 0x00FFFFFF) or 0x22000000)
         }, LinearLayout.LayoutParams(-1, (1 * d).toInt().coerceAtLeast(1)).apply { marginStart = (70 * d).toInt() })
+        if (HiddenGroups.isLost(this, groupId, member.userHash)) {
+            actions.addView(actionRow(
+                R.drawable.ic_person_add, accent,
+                getString(R.string.group_readd), getString(R.string.group_readd_desc), tc.text
+            ) { row ->
+                if (busy) return@actionRow
+                busy = true; row.alpha = 0.6f
+                GroupRepository.readdMember(this, groupId, member.userHash) { ok ->
+                    if (isFinishing || isDestroyed) return@readdMember
+                    busy = false; row.alpha = 1f
+                    if (ok) {
+                        sheet.dismiss()
+                        PopupHelper.show(this, getString(R.string.group_readd_sent, name))
+                        loadGroupInfo()
+                    } else groupFailed()
+                }
+            })
+            actions.addView(View(this).apply {
+                setBackgroundColor((tc.text2 and 0x00FFFFFF) or 0x22000000)
+            }, LinearLayout.LayoutParams(-1, (1 * d).toInt().coerceAtLeast(1)).apply { marginStart = (70 * d).toInt() })
+        }
         actions.addView(actionRow(
             R.drawable.ic_person_remove, red,
             getString(R.string.kick_from_group), getString(R.string.kick_desc), red
@@ -1207,6 +1303,8 @@ class GroupProfileActivity : AppCompatActivity() {
         body.addView(cancelLink { sheet.dismiss() }, LinearLayout.LayoutParams(-1, -2))
 
         sheet.setContentView(root)
+        memberSheetOpen = true
+        sheet.setOnDismissListener { memberSheetOpen = false }
         pl.sinusoide.sinuschat.ui.FlowGlass.show(sheet)
     }
 
@@ -1410,7 +1508,7 @@ class GroupProfileActivity : AppCompatActivity() {
                     pl.sinusoide.sinuschat.util.HomeNav.backToChats(this)
                 } else {
                     leaveBtn.isEnabled = true; leaveBtn.alpha = 1f
-                    PopupHelper.showError(this, getString(R.string.error))
+                    groupFailed()
                 }
             }
         }

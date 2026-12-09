@@ -41,7 +41,11 @@ class PrivacyOptionsView @JvmOverloads constructor(
     private var emailRow: LinearLayout? = null
     private var routeRow: LinearLayout? = null
     private var routeDivider: View? = null
+    private var callTorRow: View? = null
+    private var callTorDivider: View? = null
+    private var lastTor: Boolean? = null
     private var routeSubtitle: TextView? = null
+    private var loginLockRow: LinearLayout? = null
 
     var showTorRoute: Boolean = false
         set(value) { field = value; refresh() }
@@ -131,6 +135,12 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 PrivacySettings.setCaptureBlockEnabled(context, it)
             })
             addView(divider())
+            addView(switchRow(R.drawable.ic_mobile_off, cOrange,
+                R.string.priv_antyview_title, R.string.priv_antyview_desc,
+                PrivacySettings.isAntyView(context)) { on ->
+                (context as? android.app.Activity)?.let { PrivacySettings.setAntyView(it, on) }
+            })
+            addView(divider())
             addView(switchRow(R.drawable.ic_keyboard, cOrange,
                 R.string.priv_incognito_kb_title, R.string.priv_incognito_kb_desc,
                 PrivacySettings.isIncognitoKeyboard(context)) {
@@ -163,6 +173,12 @@ class PrivacyOptionsView @JvmOverloads constructor(
             torSwitch = torRow.findViewWithTag("switch")
             torSubtitle = torRow.findViewWithTag("subtitle")
             addView(torRow)
+            callTorDivider = divider().also { addView(it) }
+            callTorRow = switchRow(R.drawable.ic_shield, cGreen,
+                R.string.priv_call_tor_title, R.string.priv_call_tor_desc,
+                PrivacySettings.isCallTorChosen(context)) {
+                PrivacySettings.setCallTorEnabled(context, it)
+            }.also { addView(it) }
             routeDivider = divider().also { addView(it) }
             routeRow = navRow(R.drawable.ic_location, cGreen, R.string.tor_route_title) {
                 context.startActivity(Intent(context, pl.sinusoide.sinuschat.tor.TorRouteActivity::class.java))
@@ -174,6 +190,22 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 PrivacySettings.setCallRelayEnabled(context, it)
             })
         })
+
+        if (pl.sinusoide.sinuschat.util.LoginLock.offered(context) &&
+            pl.sinusoide.sinuschat.network.ApiClient.isAuthenticated(context)) {
+            addView(sectionTitle(context.getString(R.string.priv_section_login)))
+            addView(card().apply {
+                val row = switchRow(R.drawable.ic_key, cAccent,
+                    R.string.login_lock_title, R.string.login_lock_desc,
+                    pl.sinusoide.sinuschat.util.LoginLock.isOn(context)) { onLoginLockToggle(it) }
+                row.setOnClickListener {
+                    val sw = row.findViewWithTag<MaterialSwitch>("switch")
+                    if (sw == null || !sw.isChecked) sw?.isChecked = true else changeLoginLockPeriod()
+                }
+                loginLockRow = row
+                addView(row)
+            })
+        }
 
         footer = TextView(context).apply {
             text = context.getString(R.string.priv_footer)
@@ -205,6 +237,13 @@ class PrivacyOptionsView @JvmOverloads constructor(
             tor -> R.string.priv_tor_on_desc
             else -> R.string.priv_tor_desc
         })
+        if (lastTor != null && lastTor != tor && isAttachedToWindow) {
+            android.transition.TransitionManager.beginDelayedTransition(this,
+                android.transition.AutoTransition().setDuration(260))
+        }
+        lastTor = tor
+        callTorRow?.visibility = if (tor) View.VISIBLE else View.GONE
+        callTorDivider?.visibility = if (tor) View.VISIBLE else View.GONE
         val route = showTorRoute && tor
         routeRow?.visibility = if (route) View.VISIBLE else View.GONE
         routeDivider?.visibility = if (route) View.VISIBLE else View.GONE
@@ -215,6 +254,50 @@ class PrivacyOptionsView @JvmOverloads constructor(
             }
         }
         applyBlockNewLock(animate = false)
+        syncLoginLock()
+    }
+
+    private fun syncLoginLock() {
+        val row = loginLockRow ?: return
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        val on = lock.isOn(context)
+        row.findViewWithTag<MaterialSwitch>("switch")?.let {
+            if (it.isChecked != on) { it.tag = "sync"; it.isChecked = on; it.tag = "switch" }
+        }
+        row.findViewWithTag<TextView>("subtitle")?.text =
+            if (on) context.getString(R.string.login_lock_on_desc, lock.days(context)) else context.getString(R.string.login_lock_desc)
+    }
+
+    private fun onLoginLockToggle(on: Boolean) {
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        val activity = context as? android.app.Activity ?: run { syncLoginLock(); return }
+        if (!on) {
+            lock.apply(activity, 0) { syncLoginLock() }
+            return
+        }
+        if (pl.sinusoide.sinuschat.util.BackupPrefs.recoveryKey(context) == null) {
+            syncLoginLock()
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(activity, R.style.Theme_SinusChat_Dialog)
+                .setTitle(R.string.login_lock_title)
+                .setMessage(R.string.login_lock_need_key)
+                .setPositiveButton(R.string.login_lock_create_key) { _, _ ->
+                    activity.startActivity(pl.sinusoide.sinuschat.RecoveryKeyActivity.kitIntent(activity))
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        lock.choosePeriod(activity, lock.days(context),
+            onPick = { days -> lock.apply(activity, days) { syncLoginLock() } },
+            onCancel = { syncLoginLock() })
+    }
+
+    private fun changeLoginLockPeriod() {
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        val activity = context as? android.app.Activity ?: return
+        lock.choosePeriod(activity, lock.days(context),
+            onPick = { days -> lock.apply(activity, days) { syncLoginLock() } },
+            onCancel = {})
     }
 
     private fun navRow(icon: Int, iconColor: Int, titleRes: Int, onClick: () -> Unit): LinearLayout =

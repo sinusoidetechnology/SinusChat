@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.crypto.SecurePrefs
 import pl.sinusoide.sinuschat.link.LinkCrypto
+import pl.sinusoide.sinuschat.link.LinkHandshake
 import pl.sinusoide.sinuschat.link.LinkIdentity
 import pl.sinusoide.sinuschat.link.LinkProtocol
 import pl.sinusoide.sinuschat.link.PairingCode
@@ -17,7 +18,7 @@ object PcLinkStore {
     private const val K_PUBLIC = "identity_public"
     private const val K_PCS = "pcs"
 
-    data class Pc(val key: String, val name: String, val pairedAt: Long, val lastSeen: Long, val app: String = "", val proximity: Boolean = false) {
+    data class Pc(val key: String, val name: String, val pairedAt: Long, val lastSeen: Long, val app: String = "", val proximity: Boolean = false, val psk: String = "") {
         val keyBytes: ByteArray get() = decode(key)
         val isWatch: Boolean get() = app.contains("watch", true) || app.contains("wear", true)
         val id: String get() = LinkCrypto.fingerprint(keyBytes)
@@ -57,8 +58,9 @@ object PcLinkStore {
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val key = o.optString("key")
-            if (key.isEmpty()) null
-            else Pc(key, o.optString("name"), o.optLong("pairedAt"), o.optLong("lastSeen"), o.optString("app"), o.optBoolean("proximity"))
+            val psk = o.optString("psk")
+            if (key.isEmpty() || psk.isEmpty()) null
+            else Pc(key, o.optString("name"), o.optLong("pairedAt"), o.optLong("lastSeen"), o.optString("app"), o.optBoolean("proximity"), psk)
         }
     }
 
@@ -67,7 +69,7 @@ object PcLinkStore {
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().put("key", it.key).put("name", it.name)
-                .put("pairedAt", it.pairedAt).put("lastSeen", it.lastSeen).put("app", it.app).put("proximity", it.proximity))
+                .put("pairedAt", it.pairedAt).put("lastSeen", it.lastSeen).put("app", it.app).put("proximity", it.proximity).put("psk", it.psk))
         }
         prefs(ctx).edit().putString(K_PCS, arr.toString()).commit()
     }
@@ -122,6 +124,9 @@ object PcLinkStore {
         if (System.currentTimeMillis() > p.expiresAt) { pending = null; return emptyList() }
         return listOf(p.token)
     }
+
+    fun resumePsks(ctx: Context): List<ByteArray> =
+        pcs(ctx).mapNotNull { runCatching { decode(it.psk) }.getOrNull()?.takeIf { b -> b.size == LinkHandshake.PSK_BYTES } }
 
     fun pairingDone(pcKey: ByteArray) {
         val p = pending ?: return

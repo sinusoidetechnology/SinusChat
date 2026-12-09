@@ -47,9 +47,11 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun send(app: Context, convId: String, otherHash: String, messageId: String, text: String): Boolean {
+    private fun send(app: Context, postedConvId: String, otherHash: String, messageId: String, text: String): Boolean {
         val me = SetupActivity.getUserPhoneHash(app)
         if (me.isEmpty()) return false
+        val convId = pl.sinusoide.sinuschat.util.AccountMove.currentConvId(app, postedConvId, me)
+        if (LocalChats.isDirect(convId) && me !in convId.split('_')) return false
         val dao = SinusChatDatabase.getInstance(app).messageDao()
         val original = messageId.takeIf { it.isNotEmpty() }?.let { dao.getById(it) }?.takeIf { it.conversationId == convId }
         val replyText = original?.let { ReplyLabel.of(app, it) }

@@ -14,7 +14,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -57,7 +56,7 @@ class DiagnosticsActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
     private lateinit var heroIcon: ImageView
-    private lateinit var heroProgress: ProgressBar
+    private lateinit var heroProgress: View
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
 
@@ -156,12 +155,16 @@ class DiagnosticsActivity : AppCompatActivity() {
         heroIcon = ImageView(this@DiagnosticsActivity).apply {
             val p = (16 * dp).toInt(); setPadding(p, p, p, p)
         }
-        heroProgress = ProgressBar(this@DiagnosticsActivity).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        heroProgress = pl.sinusoide.sinuschat.ui.SineProgressRing(this@DiagnosticsActivity).apply {
+            color = cAccent
+            disc = 0
+            showCancel = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            progress = { null }
         }
         frame.addView(heroIcon, FrameLayout.LayoutParams(-1, -1))
-        frame.addView(heroProgress, FrameLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt(), Gravity.CENTER))
+        frame.addView(heroProgress, FrameLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt(), Gravity.CENTER))
         addView(frame, LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply {
             bottomMargin = (12 * dp).toInt()
         })
@@ -541,10 +544,14 @@ class DiagnosticsActivity : AppCompatActivity() {
             setColor((color and 0x00FFFFFF) or 0x24000000)
         }
         if (check.state == State.LOADING) {
-            rv.tileFrame.addView(ProgressBar(this).apply {
-                isIndeterminate = true
-                indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
-            }, FrameLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt(), Gravity.CENTER))
+            rv.tileFrame.addView(pl.sinusoide.sinuschat.ui.SineProgressRing(this).apply {
+                this.color = cAccent
+                disc = 0
+                showCancel = false
+                isClickable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                progress = { null }
+            }, FrameLayout.LayoutParams((24 * dp).toInt(), (24 * dp).toInt(), Gravity.CENTER))
         } else {
             rv.tileFrame.addView(ImageView(this).apply {
                 setImageResource(when (check.state) {

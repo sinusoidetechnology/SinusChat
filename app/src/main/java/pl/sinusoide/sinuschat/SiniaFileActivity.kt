@@ -25,6 +25,10 @@ import androidx.activity.enableEdgeToEdge
 
 class SiniaFileActivity : AppCompatActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(pl.sinusoide.sinuschat.util.LocaleManager.wrap(newBase))
+    }
+
     companion object {
         const val EXTRA_PATH   = "file_path"
         const val EXTRA_NAME   = "file_name"

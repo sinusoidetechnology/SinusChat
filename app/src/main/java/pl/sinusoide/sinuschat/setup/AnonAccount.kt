@@ -17,6 +17,7 @@ object AnonAccount {
 
     private const val ID_LABEL = "SinusChat account id v1"
     private const val LOGIN_LABEL = "SinusChat login key v1"
+    private const val LOGIN_PQ_LABEL = "SinusChat login pq key v1"
 
     fun isAnonId(id: String?) = id != null && id.startsWith(PREFIX)
 
@@ -34,6 +35,15 @@ object AnonAccount {
     fun sign(rk: RecoveryKey, message: String): String =
         Base64.encodeToString(Ed25519Sign(loginSeed(rk)).sign(message.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
 
+    private fun loginPq(rk: RecoveryKey): Pair<ByteArray, ByteArray> =
+        pl.sinusoide.sinuschat.crypto.PqSig.fromSeed(rk.proof(LOGIN_PQ_LABEL, ByteArray(0)).copyOf(32))
+
+    fun loginPqPublicKey(rk: RecoveryKey): String = Base64.encodeToString(loginPq(rk).first, Base64.NO_WRAP)
+
+    fun pqSign(rk: RecoveryKey, message: String): String? =
+        pl.sinusoide.sinuschat.crypto.PqSig.signRaw(loginPq(rk).second, message.toByteArray(Charsets.UTF_8))
+            ?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+
     fun isCurrent(ctx: Context) = isAnonId(SetupActivity.getUserEmail(ctx))
 
     sealed class Result {
@@ -41,6 +51,7 @@ object AnonAccount {
         object NoAccount : Result()
         object Busy : Result()
         object Exists : Result()
+        object PqMissing : Result()
         object Failed : Result()
     }
 
@@ -66,6 +77,7 @@ object AnonAccount {
             val resp = ApiClient.post("/api/anon/register", JSONObject()
                 .put("accountHash", accountHash(rk))
                 .put("loginKey", loginPublicKey(rk))
+                .put("loginPqKey", loginPqPublicKey(rk))
                 .put("challenge", challenge)
                 .put("nonce", nonce.toString())) ?: return Result.Failed
             if (resp.optString("code") == "exists") return Result.Exists
@@ -81,10 +93,14 @@ object AnonAccount {
             val (c1, ch) = postCode(app, "/api/anon/login-challenge", JSONObject().put("accountHash", hash))
             if (c1 !in 200..299) return failure(c1)
             val challenge = ch?.optString("challenge").orEmpty().ifEmpty { return Result.Failed }
+            val text = "SinusChat login v1|$hash|$challenge"
             val (c2, resp) = postCode(app, "/api/anon/login", JSONObject()
                 .put("accountHash", hash)
                 .put("challenge", challenge)
-                .put("signature", sign(rk, "SinusChat login v1|$hash|$challenge")))
+                .put("signature", sign(rk, text))
+                .put("loginPqKey", loginPqPublicKey(rk))
+                .apply { pqSign(rk, text)?.let { put("pqSignature", it) } })
+            if (c2 == 401 && resp?.optString("code") == "pq_key_missing") return Result.PqMissing
             if (c2 !in 200..299 || resp == null) return failure(c2)
             if (!saveProof(app, resp)) return Result.Failed
             Result.Ok

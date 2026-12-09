@@ -112,10 +112,16 @@ class ProfileSetupFragment : Fragment() {
         val app = requireContext().applicationContext
         pl.sinusoide.sinuschat.util.AppExecutor.io {
             val proof = pl.sinusoide.sinuschat.network.ApiClient.getAuthProof(app)
-            val user = pl.sinusoide.sinuschat.network.ApiClient.getObject("/api/user/$emailHash", app,
-                proof?.let { mapOf("X-Auth-Proof" to it) })
+            val headers = proof?.let { mapOf("X-Auth-Proof" to it) } ?: emptyMap()
+            val raw = if (AnonAccount.isAnonId(userEmail)) null else
+                pl.sinusoide.sinuschat.network.ApiClient.rawGet(app,
+                    pl.sinusoide.sinuschat.network.ApiClient.BASE_URL + "/api/user/$emailHash", headers)
+            val user = if (raw != null) {
+                if (raw.first == 200) runCatching { org.json.JSONObject(String(raw.second, Charsets.UTF_8)) }.getOrNull() else null
+            } else pl.sinusoide.sinuschat.network.ApiClient.getObject("/api/user/$emailHash", app, proof?.let { mapOf("X-Auth-Proof" to it) })
+            val exists = when (raw?.first) { 200 -> true; 404 -> false; else -> null }
             val savedName = ProfileCrypto.openOwnName(app, user?.optStringOrNull("display_name"))
-            val savedColor = user?.optStringOrNull("avatar_color")
+            val savedColor = user?.let { ProfileCrypto.colorOf(app, emailHash, it) }
             val avatarUrl = user?.optStringOrNull("avatar_url")
             val avatarPath = if (!avatarUrl.isNullOrBlank() && avatarUrl != "null" &&
                 AvatarHelper.getLocalAvatarPath(app) == null)
@@ -123,6 +129,7 @@ class ProfileSetupFragment : Fragment() {
 
             AppExecutor.main {
                 if (!isAdded) return@main
+                checkMode(exists)
                 if (savedColor != null && savedColor.startsWith("#") && !AvatarHelper.hasMyColor(app)) {
                     AvatarHelper.setMyColor(app, savedColor)
                 }
@@ -140,6 +147,32 @@ class ProfileSetupFragment : Fragment() {
                     }
                 }
             }
+        }
+    }
+
+    private fun checkMode(exists: Boolean?) {
+        val app = requireContext().applicationContext
+        val mode = SetupActivity.loginMode(app)
+        val notFound = mode == SetupActivity.MODE_LOGIN && exists == false
+        val taken = mode == SetupActivity.MODE_CREATE && exists == true
+        if (!notFound && !taken) return
+        val otherEmail = pl.sinusoide.sinuschat.ui.InfoSheet.Action(getString(R.string.setup_other_email)) {
+            if (isAdded) (activity as? SetupActivity)?.navigateTo(EmailInputFragment())
+        }
+        if (notFound) {
+            pl.sinusoide.sinuschat.ui.InfoSheet.show(requireActivity(), R.drawable.ic_person,
+                getString(R.string.setup_login_not_found_title), getString(R.string.setup_login_not_found, userEmail),
+                primary = pl.sinusoide.sinuschat.ui.InfoSheet.Action(getString(R.string.setup_start_new)) {
+                    SetupActivity.setLoginMode(app, SetupActivity.MODE_CREATE)
+                },
+                secondary = otherEmail)
+        } else {
+            pl.sinusoide.sinuschat.ui.InfoSheet.show(requireActivity(), R.drawable.ic_person,
+                getString(R.string.setup_create_exists_title), getString(R.string.setup_create_exists, userEmail),
+                primary = pl.sinusoide.sinuschat.ui.InfoSheet.Action(getString(R.string.setup_login_continue)) {
+                    SetupActivity.setLoginMode(app, SetupActivity.MODE_LOGIN)
+                },
+                secondary = otherEmail)
         }
     }
 
@@ -216,10 +249,10 @@ class ProfileSetupFragment : Fragment() {
         }
     }
 
-    private fun saveProfile(emailHash: String, displayName: String, remoteAvatarUrl: String?) {
+    private fun saveProfile(emailHash: String, displayName: String, remoteAvatarUrl: String?, startWait: Boolean = false) {
         val ctx = requireContext().applicationContext
         pl.sinusoide.sinuschat.util.AppExecutor.io {
-            val result = AccountRegistration.register(ctx, userEmail, displayName, remoteAvatarUrl)
+            val result = AccountRegistration.register(ctx, userEmail, displayName, remoteAvatarUrl, startWait)
             AppExecutor.main {
                 if (!isAdded) return@main
                 progress.visibility = View.GONE
@@ -239,6 +272,15 @@ class ProfileSetupFragment : Fragment() {
                     is AccountRegistration.Result.Failed -> {
                         btnFinish.isEnabled = true
                         PopupHelper.showError(requireActivity(), getString(R.string.error_server_connect))
+                    }
+                    is AccountRegistration.Result.Locked -> {
+                        btnFinish.isEnabled = true
+                        (activity as? SetupActivity)?.showLoginLocked(result, userEmail) { wait ->
+                            if (!isAdded) return@showLoginLocked
+                            btnFinish.isEnabled = false
+                            progress.visibility = View.VISIBLE
+                            saveProfile(emailHash, displayName, remoteAvatarUrl, wait)
+                        }
                     }
                 }
             }

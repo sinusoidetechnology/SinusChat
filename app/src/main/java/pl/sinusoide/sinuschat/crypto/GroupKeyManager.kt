@@ -73,10 +73,8 @@ object GroupKeyManager {
                 ?.let { out.put(REPLY_SKM, it) }
             return out
         }
-        val enc = encryptForGroup(context, groupId, plaintext) ?: return null
-        val out = org.json.JSONObject().put(field, enc)
-        reply?.let { encryptForGroup(context, groupId, it) }?.let { out.put(REPLY_ENC, it) }
-        return out
+        Log.w(TAG, "Grupa bez pełnego Signala — wiadomość nie wyjdzie słabszym szyfrowaniem")
+        return null
     }
 
     const val REPLY_SKM = "rskm"
@@ -139,37 +137,7 @@ object GroupKeyManager {
         myHash: String,
         memberHashes: List<String>
     ) {
-        val myKey = getOrCreateMyKey(context, groupId)
-        val myKeyB64 = Base64.encodeToString(myKey, Base64.NO_WRAP)
-
-        for (memberHash in memberHashes) {
-            if (memberHash == myHash) continue
-
-            val theirPubKey = E2EManager.fetchAndCacheKey(context, memberHash)
-            if (theirPubKey == null) {
-                Log.w(TAG, "Brak klucza publicznego członka ${memberHash.take(8)} — pominę")
-                continue
-            }
-            val secret = E2EManager.computeSharedSecret(context, theirPubKey)
-            if (secret == null) {
-                Log.w(TAG, "Nie policzę shared secret dla ${memberHash.take(8)}")
-                continue
-            }
-
-            val encryptedKey = E2EManager.encrypt(myKeyB64, secret) ?: continue
-
-            val payload = org.json.JSONObject()
-                .put("groupId", groupId)
-                .put("senderHash", myHash)
-                .put("encryptedSenderKey", encryptedKey)
-            GroupMeta.profileKey(context, groupId)?.let { pk ->
-                E2EManager.encrypt(Base64.encodeToString(pk, Base64.NO_WRAP), secret)?.let { payload.put("pk1", it) }
-            }
-            if (!pl.sinusoide.sinuschat.util.BlockList.isBlocked(context, memberHash))
-                E2EManager.encrypt(ProfileCrypto.myKeyB64(context), secret)?.let { payload.put("upk1", it) }
-            sendGroupKeyEvent(context, groupId, memberHash, payload)
-            Log.d(TAG, "Wysłano klucz nadawcy do ${memberHash.take(8)}")
-        }
+        Log.d(TAG, "Stary klucz grupowy nie jest już rozsyłany: ${groupId.take(8)}, ${memberHashes.size} osób")
     }
 
     private fun sendGroupKeyEvent(
@@ -184,7 +152,7 @@ object GroupKeyManager {
             put("payloadB64", payloadB64)
             put("recipientHash", recipientHash)
         }
-        pl.sinusoide.sinuschat.network.ApiClient.post("/api/message", body, context)
+        pl.sinusoide.sinuschat.messenger.HiddenGroups.postIfHidden(context, body)
     }
 
     fun receiveMemberKey(
@@ -271,7 +239,7 @@ object GroupKeyManager {
             put("payloadB64", payloadB64)
             put("recipientHash", senderHash)
         }
-        pl.sinusoide.sinuschat.network.ApiClient.post("/api/message", body, context)
+        pl.sinusoide.sinuschat.messenger.HiddenGroups.postIfHidden(context, body)
         Log.d(TAG, "Poproszono ${senderHash.take(8)} o klucz nadawcy")
     }
 

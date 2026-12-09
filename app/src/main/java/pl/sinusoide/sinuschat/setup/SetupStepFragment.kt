@@ -41,7 +41,7 @@ class SetupStepFragment : Fragment() {
 
     enum class Step {
         WELCOME, TERMS, START, LANGUAGE, CUSTOMIZE, THEME, ACCOUNT, LOCK, PRIVACY,
-        NOTIFY, INTERNET, EXPERIMENT, SOUND, TRANSLATE, BACKUP, DONE, TRANSFER
+        NOTIFY, INTERNET, EXPERIMENT, SOUND, TRANSLATE, BACKUP, DONE, TRANSFER, LOGIN
     }
 
     companion object {
@@ -208,11 +208,18 @@ class SetupStepFragment : Fragment() {
                     pl.sinusoide.sinuschat.setup.AnonAccount.Result.Ok -> {
                         pl.sinusoide.sinuschat.util.BackupPrefs.setRecoveryKey(app, key)
                         SetupActivity.setRestoreWanted(app, false)
-                        (activity as? SetupActivity)?.navigateTo(
-                            transferFor(pl.sinusoide.sinuschat.setup.AnonAccount.idFor(key)))
+                        val id = pl.sinusoide.sinuschat.setup.AnonAccount.idFor(key)
+                        if (step == Step.LOGIN) {
+                            endWorking()
+                            (activity as? SetupActivity)?.navigateTo(ProfileSetupFragment().apply {
+                                arguments = Bundle().apply { putString("email", id) }
+                            })
+                        } else (activity as? SetupActivity)?.navigateTo(transferFor(id))
                     }
                     pl.sinusoide.sinuschat.setup.AnonAccount.Result.NoAccount ->
                         anonFailed(getString(R.string.anon_fail_no_account), anonRetryWords)
+                    pl.sinusoide.sinuschat.setup.AnonAccount.Result.PqMissing ->
+                        anonFailed(getString(R.string.anon_fail_pq_missing), anonRetryWords)
                     pl.sinusoide.sinuschat.setup.AnonAccount.Result.Busy -> {
                         retry = { loginAnon(key) }
                         showTransferError(getString(R.string.anon_fail_busy), getString(R.string.anon_fail_title))
@@ -339,6 +346,12 @@ class SetupStepFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(-1, (196 * dp).toInt())
             }
             root.addView(moveIcon)
+        } else if (step == Step.LOGIN) {
+            root.addView(pl.sinusoide.sinuschat.ui.LoginIconView(ctx).apply {
+                setColor(pl.sinusoide.sinuschat.ui.IconDrawView.ink(ctx))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(-1, (196 * dp).toInt())
+            })
         } else if (step == Step.TERMS) {
             root.addView(pl.sinusoide.sinuschat.ui.DocumentIconView(ctx).apply {
                 setColor(pl.sinusoide.sinuschat.ui.IconDrawView.ink(ctx))
@@ -520,6 +533,7 @@ class SetupStepFragment : Fragment() {
             Step.BACKUP -> backup()
             Step.DONE -> done()
             Step.TRANSFER -> transfer()
+            Step.LOGIN -> login()
         }
     }
 
@@ -590,7 +604,8 @@ class SetupStepFragment : Fragment() {
 
         primary(getString(R.string.next)) {
             if (!agreed) return@primary
-            SetupActivity.acceptTerms(ctx)
+            SetupActivity.acceptTerms(ctx, latest = true)
+            pl.sinusoide.sinuschat.util.TermsGate.refresh(ctx) {}
             go(Step.START)
         }
         val primaryButton = content.getChildAt(content.childCount - 1)
@@ -614,11 +629,35 @@ class SetupStepFragment : Fragment() {
         val ctx = requireContext()
         option(getString(R.string.setup_start_new), getString(R.string.setup_start_new_sub)) {
             SetupActivity.setRestoreWanted(ctx, false)
+            SetupActivity.setLoginMode(ctx, SetupActivity.MODE_CREATE)
             go(null, EmailInputFragment())
         }
-        option(getString(R.string.setup_start_transfer), getString(R.string.setup_start_transfer_sub)) {
+        option(getString(R.string.setup_start_login), getString(R.string.setup_start_login_sub)) {
             SetupActivity.setRestoreWanted(ctx, false)
+            SetupActivity.setLoginMode(ctx, SetupActivity.MODE_LOGIN)
+            go(Step.LOGIN)
+        }
+        val waiting = pl.sinusoide.sinuschat.backup.ExternalBackup.pendingRestore(ctx) != null
+        option(getString(R.string.setup_start_transfer),
+            if (waiting) getString(R.string.ext_restore_waiting_sub, waitingFrom()) else getString(R.string.setup_start_transfer_sub),
+            selected = waiting) {
+            SetupActivity.setRestoreWanted(ctx, false)
+            SetupActivity.setLoginMode(ctx, null)
             go(Step.TRANSFER)
+        }
+        pullEtg()
+    }
+
+    private fun waitingFrom(): String =
+        pl.sinusoide.sinuschat.backup.ExternalBackup.sourceLabel(requireContext()) ?: getString(R.string.ext_restore_other_app)
+
+    private fun pullEtg() {
+        val app = requireContext().applicationContext
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            if (!pl.sinusoide.sinuschat.backup.EtgHandoff.pullOnce(app)) return@io
+            pl.sinusoide.sinuschat.util.AppExecutor.main {
+                if (isAdded && transferState == TransferState.CHOICE && (step == Step.START || step == Step.TRANSFER)) refresh()
+            }
         }
     }
 
@@ -1113,13 +1152,18 @@ class SetupStepFragment : Fragment() {
             busy = true
             go.alpha = 0.5f
             val app = ctx.applicationContext
-            pl.sinusoide.sinuschat.util.AppExecutor.io {
-                val r = AccountRegistration.register(app, pending.email, pending.displayName)
+            lateinit var attempt: (Boolean) -> Unit
+            attempt = { startWait -> pl.sinusoide.sinuschat.util.AppExecutor.io {
+                val r = AccountRegistration.register(app, pending.email, pending.displayName, startWait = startWait)
                 pl.sinusoide.sinuschat.util.AppExecutor.main {
                     busy = false
                     go.alpha = 1f
                     if (!isAdded) return@main
                     when (r) {
+                        is AccountRegistration.Result.Locked ->
+                            (activity as? SetupActivity)?.showLoginLocked(r, pending.email) { wait ->
+                                if (isAdded) { busy = true; go.alpha = 0.5f; attempt(wait) }
+                            }
                         is AccountRegistration.Result.Ok -> {
                             SetupActivity.clearPendingRegistration(app)
                             pl.sinusoide.sinuschat.util.ProfileSync.pullMissing(app)
@@ -1135,17 +1179,37 @@ class SetupStepFragment : Fragment() {
                             PopupHelper.showError(requireActivity(), getString(R.string.error_server_connect))
                     }
                 }
-            }
+            } }
+            attempt(false)
+        }
+    }
+
+    private fun login() {
+        head(getString(R.string.setup_login_title), getString(R.string.setup_login_sub))
+        val ctx = requireContext()
+        option(getString(R.string.setup_login_email), getString(R.string.setup_login_email_sub)) {
+            SetupActivity.setRestoreWanted(ctx, false)
+            SetupActivity.setLoginMode(ctx, SetupActivity.MODE_LOGIN)
+            go(null, EmailInputFragment())
+        }
+        option(getString(R.string.anon_login_option), getString(R.string.anon_login_option_sub)) {
+            SetupActivity.setLoginMode(ctx, SetupActivity.MODE_LOGIN)
+            anonRetryWords = null
+            openAnonEntry()
         }
     }
 
     private fun transfer() {
         head(getString(R.string.setup_transfer_title), getString(R.string.setup_transfer_sub))
+        pullEtg()
         if (!loggedIn()) {
             option(getString(R.string.setup_transfer_phone), getString(R.string.setup_transfer_phone_account_sub)) {
                 scanFromPhone()
             }
-            option(getString(R.string.setup_transfer_backup), getString(R.string.setup_transfer_backup_sub)) {
+            val waiting = pl.sinusoide.sinuschat.backup.ExternalBackup.pendingRestore(requireContext()) != null
+            option(getString(R.string.setup_transfer_backup),
+                if (waiting) getString(R.string.ext_restore_waiting_login_sub, waitingFrom()) else getString(R.string.setup_transfer_backup_sub),
+                selected = waiting) {
                 SetupActivity.setRestoreWanted(requireContext(), true)
                 go(null, EmailInputFragment())
             }
@@ -1184,12 +1248,6 @@ class SetupStepFragment : Fragment() {
         option(getString(R.string.setup_transfer_drive), getString(R.string.setup_transfer_drive_sub)) {
             retry = { restoreFromDrive() }
             restoreFromDrive()
-        }
-        secondary(getString(R.string.setup_transfer_no_backup)) {
-            SetupActivity.setRestoreWanted(requireContext(), false)
-            (activity as? SetupActivity)?.navigateTo(ProfileSetupFragment().apply {
-                arguments = Bundle().apply { putString("email", email()) }
-            })
         }
     }
 
@@ -1375,6 +1433,10 @@ class SetupStepFragment : Fragment() {
             BackupPrefs.setTarget(app, BackupPrefs.TARGET_DRIVE)
             BackupPrefs.setDriveHidden(app, it)
         }
+        val pending = pl.sinusoide.sinuschat.backup.ExternalBackup.pendingRestore(app)
+        if (pending != null && restoreFile?.absolutePath == pending.absolutePath) {
+            pl.sinusoide.sinuschat.util.AppExecutor.io { pl.sinusoide.sinuschat.backup.EtgHandoff.consumed(app) }
+        }
         restoreFile?.delete()
         restoreFile = null
         pl.sinusoide.sinuschat.backup.ExternalBackup.clearPending(app)
@@ -1412,8 +1474,21 @@ class SetupStepFragment : Fragment() {
         }
     }
 
+    private fun usbGone(e: Throwable): Boolean {
+        val uri = restoreUri ?: return false
+        if (generateSequence(e) { it.cause }.any { it.message?.contains("No root", ignoreCase = true) == true }) return true
+        val removable = uri.authority == "com.android.externalstorage.documents" &&
+            runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+                ?.startsWith("primary:") == false
+        return removable && !pl.sinusoide.sinuschat.ui.UsbPlugSheet.usbAttached(requireContext())
+    }
+
     private fun restoreFailed(e: Throwable) {
         if (!isAdded) return
+        if (usbGone(e)) {
+            showTransferError(getString(R.string.setup_usb_removed))
+            return
+        }
         val msg = when (e) {
             is pl.sinusoide.sinuschat.util.DeviceTransfer.NoConnectionException -> getString(R.string.setup_transfer_no_connection)
             is pl.sinusoide.sinuschat.util.DeviceTransfer.OtherAccountException -> getString(R.string.setup_transfer_other_account)
@@ -1447,7 +1522,7 @@ class SetupStepFragment : Fragment() {
         transferState = TransferState.CHOICE
         blockBack.isEnabled = false
         moveIcon?.setMode(pl.sinusoide.sinuschat.ui.MoveDataIconView.Mode.INTRO)
-        if (isAdded && step == Step.TRANSFER) refresh()
+        if (isAdded && (step == Step.TRANSFER || step == Step.LOGIN)) refresh()
     }
 
     private fun clearContent() {
@@ -1663,7 +1738,7 @@ class SetupStepFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (step in WIZARD) handleWizardBack()
-        if (step == Step.TRANSFER)
+        if (step == Step.TRANSFER || step == Step.LOGIN)
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, blockBack)
     }
 
@@ -1896,6 +1971,7 @@ class SetupStepFragment : Fragment() {
         Step.TRANSLATE -> SetupIllustration.Scene.LANGUAGE
         Step.BACKUP -> SetupIllustration.Scene.BACKUP
         Step.TRANSFER -> SetupIllustration.Scene.TRANSFER
+        Step.LOGIN -> SetupIllustration.Scene.ACCOUNT
         Step.DONE -> SetupIllustration.Scene.DONE
     }
 }

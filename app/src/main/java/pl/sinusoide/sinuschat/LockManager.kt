@@ -228,8 +228,14 @@ object LockManager {
     }
 
     private const val LOCKOUT_AFTER = 5
-    private const val LOCKOUT_STEP_MS = 5 * 60_000L
-    private const val LOCKOUT_MAX_MS = 24 * 3600_000L
+    private val LOCKOUT_STEPS_MS = longArrayOf(60_000L, 5 * 60_000L, 15 * 60_000L,
+        3600_000L, 3 * 3600_000L, 8 * 3600_000L,
+        DAY_MS, 5 * DAY_MS, 15 * DAY_MS,
+        MONTH_MS, 5 * MONTH_MS, YEAR_MS, 5 * YEAR_MS, 15 * YEAR_MS, 50 * YEAR_MS)
+    const val DAY_MS = 24 * 3600_000L
+    const val MONTH_MS = 30 * DAY_MS
+    const val YEAR_MS = 365 * DAY_MS
+    private const val LOCKOUT_MAX_MS = 100 * YEAR_MS
     private const val KEY_LOCK_DURATION = "lockout_duration"
     private const val KEY_LOCK_END_WALL = "lockout_end_wall"
     private const val KEY_LOCK_END_ELAPSED = "lockout_end_elapsed"
@@ -237,7 +243,9 @@ object LockManager {
 
     fun lockoutFor(attempts: Int): Long =
         if (attempts < LOCKOUT_AFTER) 0L
-        else minOf((attempts - LOCKOUT_AFTER + 1) * LOCKOUT_STEP_MS, LOCKOUT_MAX_MS)
+        else (attempts - LOCKOUT_AFTER).let { i ->
+            if (i < LOCKOUT_STEPS_MS.size) LOCKOUT_STEPS_MS[i] else LOCKOUT_MAX_MS
+        }
 
     fun startLockout(ctx: Context, durationMs: Long) {
         prefs(ctx).edit()
@@ -315,6 +323,10 @@ object LockManager {
         }
     }
 
+    fun isStrongBiometricAvailable(ctx: Context): Boolean =
+        BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+
     fun isBiometricAvailable(ctx: Context): Boolean {
         val bm = BiometricManager.from(ctx)
         return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
@@ -357,7 +369,8 @@ object LockManager {
     fun showBiometricPrompt(
         activity: FragmentActivity,
         onSuccess: () -> Unit,
-        onFailed: () -> Unit
+        onFailed: () -> Unit,
+        strong: Boolean = false
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
         val prompt = BiometricPrompt(activity, executor,
@@ -373,7 +386,8 @@ object LockManager {
             .setTitle(activity.getString(R.string.unlock_sinuschat))
             .setSubtitle(activity.getString(R.string.lock_use_fingerprint))
             .setNegativeButtonText(activity.getString(R.string.cancel))
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .setAllowedAuthenticators(if (strong) BiometricManager.Authenticators.BIOMETRIC_STRONG
+                else BiometricManager.Authenticators.BIOMETRIC_WEAK)
             .build()
         prompt.authenticate(info)
     }
@@ -401,7 +415,32 @@ object LockManager {
         null
     }
 
-    private fun verifier(label: String, pin: String): String = pinMac(label, pin) ?: hash(pin)
+    private const val SLOW_PREFIX = "p1:"
+    private const val SLOW_ROUNDS = 210_000
+
+    private fun slowHash(pin: String, salt: ByteArray): ByteArray {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, SLOW_ROUNDS, 256)
+        return try { javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword() }
+    }
+
+    private fun slowVerifier(pin: String): String {
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        return SLOW_PREFIX + hex(salt) + ":" + hex(slowHash(pin, salt))
+    }
+
+    private fun slowCheck(stored: String, pin: String): Boolean {
+        val parts = stored.removePrefix(SLOW_PREFIX).split(':')
+        if (parts.size != 2) return false
+        val salt = unhex(parts[0]) ?: return false
+        val want = unhex(parts[1]) ?: return false
+        return MessageDigest.isEqual(slowHash(pin, salt), want)
+    }
+
+    private fun unhex(s: String): ByteArray? =
+        if (s.length % 2 != 0) null else runCatching { ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() } }.getOrNull()
+
+    private fun verifier(label: String, pin: String): String = pinMac(label, pin) ?: slowVerifier(pin)
 
     private fun checkVerifier(ctx: Context, key: String, label: String, pin: String): Boolean {
         val stored = prefs(ctx).getString(key, null) ?: return false
@@ -409,7 +448,8 @@ object LockManager {
             val mac = pinMac(label, pin) ?: return false
             return MessageDigest.isEqual(mac.toByteArray(), stored.toByteArray())
         }
-        val ok = MessageDigest.isEqual(hash(pin).toByteArray(), stored.toByteArray())
+        val ok = if (stored.startsWith(SLOW_PREFIX)) slowCheck(stored, pin)
+            else MessageDigest.isEqual(hash(pin).toByteArray(), stored.toByteArray())
         if (ok) pinMac(label, pin)?.let { prefs(ctx).edit().putString(key, it).apply() }
         return ok
     }

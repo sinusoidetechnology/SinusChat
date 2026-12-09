@@ -67,6 +67,12 @@ object GroupEnded {
     fun verify(ctx: Context, groupId: String): String? {
         if (!groupId.startsWith("g_")) return null
         reason(ctx, groupId)?.let { return it }
+        if (pl.sinusoide.sinuschat.messenger.HiddenGroups.isHidden(groupId)) {
+            pl.sinusoide.sinuschat.messenger.HiddenGroups.sync(ctx, groupId)
+            val r = pl.sinusoide.sinuschat.messenger.HiddenGroups.endedReason(ctx, groupId) ?: return null
+            mark(ctx, groupId, r)
+            return r
+        }
         val (code, body) = ApiClient.getWithCode("/api/groups/$groupId", ctx) ?: return null
         val tag = runCatching { JSONObject(body).optString("code") }.getOrNull()
         val r = when {
@@ -76,6 +82,19 @@ object GroupEnded {
         }
         if (r != null) mark(ctx, groupId, r)
         return r
+    }
+
+    fun recheckKicked(ctx: Context) {
+        val ids = try {
+            prefs(ctx).all.filterKeys { it.startsWith("e_") }.mapNotNull { (k, v) ->
+                val r = runCatching { JSONObject(v as String).optString("r") }.getOrNull()
+                if (r == KICKED) k.removePrefix("e_") else null
+            }
+        } catch (_: Exception) { emptyList() }
+        ids.asSequence()
+            .filter { pl.sinusoide.sinuschat.messenger.HiddenGroups.isHidden(it) }
+            .take(MAX_CHECKS)
+            .forEach { pl.sinusoide.sinuschat.messenger.HiddenGroups.recheckKicked(ctx, it) }
     }
 
     fun checkMissing(ctx: Context, previous: Collection<String>, current: Set<String>) {

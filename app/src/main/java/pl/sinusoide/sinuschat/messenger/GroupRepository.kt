@@ -103,6 +103,25 @@ object GroupRepository {
     ) {
         AppExecutor.io {
             try {
+                val hiddenId = HiddenGroups.newId()
+                val master = pl.sinusoide.sinuschat.crypto.GroupMeta.newKey()
+                val hiddenPhoto = avatarUri?.let { uri ->
+                    pl.sinusoide.sinuschat.util.FileUploader.uploadGroupAvatarBlocking(context, uri, master) ?: run {
+                        AppExecutor.main { onPhotoFailed?.invoke() ?: onResult(null) }
+                        return@io
+                    }
+                } ?: avatarUrl
+                val info = JSONObject().put("name", name).put("desc", description).put("color", avatarColor)
+                    .apply { if (hiddenPhoto != null) put("avatar", hiddenPhoto) }
+                val created = HiddenGroups.create(context, HiddenGroups.kindOf(kind), info, null, memberHashes, hiddenId, master)
+                AppExecutor.main { onResult(created) }
+                return@io
+            } catch (e: Exception) {
+                Log.e(TAG, "createGroup error", e)
+                AppExecutor.main { onResult(null) }
+                return@io
+            }
+            try {
                 val profileKey = if (memberHashes.all { hasNewProtocol(context, it) })
                     pl.sinusoide.sinuschat.crypto.GroupMeta.newKey() else null
                 val photoUrl = avatarUri?.let { uri ->
@@ -140,14 +159,32 @@ object GroupRepository {
         }
     }
 
+    fun failMessage(context: Context): String = context.getString(when (HiddenGroups.lastError) {
+        HiddenGroups.ERR_OFFLINE -> pl.sinusoide.sinuschat.R.string.group_change_offline
+        HiddenGroups.ERR_DENIED -> pl.sinusoide.sinuschat.R.string.group_change_denied
+        else -> pl.sinusoide.sinuschat.R.string.error_save_settings
+    })
+
     fun getGroupInfo(
         context: Context,
         groupId: String,
         onResult: (GroupInfo?) -> Unit
     ) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val info = try { hiddenInfo(context, groupId) } catch (e: Exception) { Log.e(TAG, "hiddenInfo", e); null }
+                info?.let { saveInfoCache(context, it) }
+                AppExecutor.main { onResult(info) }
+                return@io
+            }
             try {
-                val resp = ApiClient.getObject("/api/groups/$groupId", context)
+                val raw = ApiClient.getWithCode("/api/groups/$groupId", context)
+                if (raw == null || raw.first == 0 || raw.first >= 500) {
+                    val cachedInfo = loadInfoCache(context, groupId)
+                    AppExecutor.main { onResult(cachedInfo) }
+                    return@io
+                }
+                val resp = runCatching { JSONObject(raw.second) }.getOrNull()?.takeIf { raw.first in 200..299 }
                 if (resp == null) { AppExecutor.main { onResult(null) }; return@io }
 
                 val myHash = SetupActivity.getUserPhoneHash(context)
@@ -208,6 +245,8 @@ object GroupRepository {
                     hasInviteLink = resp.optBoolean("has_invite_link", false)
                 )
                 pl.sinusoide.sinuschat.util.ContactCache.saveAvatarUrl(context, groupId, info.avatarUrl)
+                HiddenGroups.rememberLegacy(context, groupId, info.amIAdmin, info.isCommunity, info.name, info.avatarColor)
+                saveInfoCache(context, info)
                 AppExecutor.main { onResult(info) }
             } catch (e: Exception) {
                 Log.e(TAG, "getGroupInfo error", e)
@@ -215,6 +254,93 @@ object GroupRepository {
             }
         }
     }
+
+    private fun hiddenInfo(context: Context, groupId: String): GroupInfo? {
+        val st = HiddenGroups.sync(context, groupId) ?: HiddenGroups.cached(context, groupId) ?: return null
+        if (st.dissolved || HiddenGroups.endedReason(context, groupId) != null) return null
+        val myHash = SetupActivity.getUserPhoneHash(context)
+        val members = st.members.values.mapNotNull { m ->
+            val h = m.hash ?: return@mapNotNull null
+            val real = pl.sinusoide.sinuschat.util.ContactCache.realName(context, h)
+                ?: if (h == myHash) SetupActivity.getUserDisplayName(context) else ""
+            GroupMember(
+                userHash = h,
+                displayName = pl.sinusoide.sinuschat.util.ContactCache.display(context, h, real) ?: real,
+                avatarUrl = pl.sinusoide.sinuschat.crypto.ProfileCrypto.displayAvatar(context, h,
+                    pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(context, h)),
+                avatarColor = pl.sinusoide.sinuschat.util.AvatarHelper.getContactColor(context, h),
+                isAdmin = m.role >= HiddenGroups.ROLE_ADMIN
+            )
+        }
+        pl.sinusoide.sinuschat.util.GroupNotices.save(context, groupId, st.perms)
+        pl.sinusoide.sinuschat.util.GroupRoster.reconcile(context, groupId, members.map { it.userHash })
+        val owner = st.members.values.firstOrNull { it.role == HiddenGroups.ROLE_OWNER }?.hash.orEmpty()
+        val info = GroupInfo(
+            id = groupId,
+            name = st.name().ifEmpty { context.getString(pl.sinusoide.sinuschat.R.string.group) },
+            description = st.info.optString("desc"),
+            avatarColor = st.info.optString("color", "#5288C1"),
+            createdBy = owner,
+            members = members,
+            activeCount = 0,
+            disappearingTtlMs = st.info.optLong("ttl", 0L),
+            disappearingTrigger = st.info.optString("trigger", DisappearingMessages.TRIGGER_READ),
+            amIAdmin = (st.roleOf(myHash) ?: 0) >= HiddenGroups.ROLE_ADMIN,
+            perms = GroupPerms.from(st.perms),
+            avatarUrl = st.info.optString("avatar").ifEmpty { null },
+            isCommunity = st.kind == HiddenGroups.KIND_COMMUNITY,
+            hasInviteLink = HiddenGroups.hasLink(context, groupId)
+        )
+        pl.sinusoide.sinuschat.util.ContactCache.saveAvatarUrl(context, groupId, info.avatarUrl)
+        return info
+    }
+
+    private fun infoPrefs(context: Context) = pl.sinusoide.sinuschat.crypto.SecurePrefs.get(context, "group_info_cache")
+
+    private fun saveInfoCache(context: Context, info: GroupInfo) {
+        try {
+            val j = JSONObject()
+                .put("id", info.id).put("name", info.name).put("description", info.description)
+                .put("avatarColor", info.avatarColor).put("createdBy", info.createdBy)
+                .put("activeCount", info.activeCount).put("ttl", info.disappearingTtlMs)
+                .put("trigger", info.disappearingTrigger).put("amIAdmin", info.amIAdmin)
+                .put("perms", info.perms.toJson()).put("avatarUrl", info.avatarUrl ?: JSONObject.NULL)
+                .put("isCommunity", info.isCommunity).put("hasInviteLink", info.hasInviteLink)
+                .put("members", JSONArray().apply {
+                    for (m in info.members) put(JSONObject().put("h", m.userHash).put("n", m.displayName)
+                        .put("a", m.avatarUrl ?: JSONObject.NULL).put("c", m.avatarColor).put("admin", m.isAdmin))
+                })
+            infoPrefs(context).edit().putString(info.id, j.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    fun loadInfoCache(context: Context, groupId: String): GroupInfo? = try {
+        infoPrefs(context).getString(groupId, null)?.let { raw ->
+            val j = JSONObject(raw)
+            val arr = j.optJSONArray("members") ?: JSONArray()
+            GroupInfo(
+                id = groupId,
+                name = j.optString("name"),
+                description = j.optString("description"),
+                avatarColor = j.optString("avatarColor", "#5288C1"),
+                createdBy = j.optString("createdBy"),
+                members = (0 until arr.length()).mapNotNull { i ->
+                    val m = arr.optJSONObject(i) ?: return@mapNotNull null
+                    GroupMember(m.optString("h"), m.optString("n"),
+                        m.optString("a").takeIf { it.isNotEmpty() && it != "null" },
+                        m.optString("c", "#5288C1"), m.optBoolean("admin"))
+                },
+                activeCount = j.optInt("activeCount"),
+                disappearingTtlMs = j.optLong("ttl"),
+                disappearingTrigger = j.optString("trigger", DisappearingMessages.TRIGGER_READ),
+                amIAdmin = j.optBoolean("amIAdmin"),
+                perms = GroupPerms.from(j.optJSONObject("perms")),
+                avatarUrl = j.optString("avatarUrl").takeIf { it.isNotEmpty() && it != "null" },
+                isCommunity = j.optBoolean("isCommunity"),
+                hasInviteLink = j.optBoolean("hasInviteLink")
+            )
+        }
+    } catch (_: Exception) { null }
 
     fun permsOf(resp: JSONObject): JSONObject? {
         resp.optJSONObject("perms")?.let { return it }
@@ -230,6 +356,11 @@ object GroupRepository {
         onResult: (Boolean) -> Unit = {}
     ) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val ok = HiddenGroups.setPerms(context, groupId, perms.toJson())
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val resp = ApiClient.post("/api/groups/$groupId/settings",
                 JSONObject().put("perms", perms.toJson()), context)
             AppExecutor.main { onResult(resp != null) }
@@ -248,6 +379,11 @@ object GroupRepository {
         onResult: (Boolean) -> Unit
     ) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val ok = HiddenGroups.invitePerson(context, groupId, userHash)
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val resp = ApiClient.post(
                 "/api/groups/$groupId/add",
                 JSONObject().put("userHash", userHash).apply { accessKeyFor(context, userHash)?.let { put("ak", it) } },
@@ -266,14 +402,36 @@ object GroupRepository {
 
     fun kickMember(context: Context, groupId: String, userHash: String, onResult: (Boolean) -> Unit) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val ok = HiddenGroups.remove(context, groupId, userHash, ban = false)
+                if (ok) {
+                    pl.sinusoide.sinuschat.crypto.SignalProtocol.markGroupRotation(context, groupId)
+                    HiddenGroups.sync(context, groupId)
+                }
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val resp = ApiClient.post("/api/groups/$groupId/kick",
                 JSONObject().put("userHash", userHash), context)
             AppExecutor.main { onResult(resp?.optBoolean("ok") == true) }
         }
     }
 
+    fun readdMember(context: Context, groupId: String, userHash: String, onResult: (Boolean) -> Unit) {
+        AppExecutor.io {
+            val ok = HiddenGroups.isHidden(groupId) && HiddenGroups.readd(context, groupId, userHash)
+            AppExecutor.main { onResult(ok) }
+        }
+    }
+
     fun setAdmin(context: Context, groupId: String, userHash: String, makeAdmin: Boolean, onResult: (Boolean) -> Unit) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val ok = HiddenGroups.setRole(context, groupId, userHash, makeAdmin)
+                if (ok) HiddenGroups.sync(context, groupId)
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val resp = ApiClient.post("/api/groups/$groupId/admin",
                 JSONObject().put("userHash", userHash).put("makeAdmin", makeAdmin), context)
             AppExecutor.main { onResult(resp?.optBoolean("ok") == true) }
@@ -282,6 +440,12 @@ object GroupRepository {
 
     fun setDisappearing(context: Context, groupId: String, ttlMs: Long, trigger: String, onResult: (Boolean) -> Unit) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val ok = HiddenGroups.setInfo(context, groupId, JSONObject().put("ttl", ttlMs).put("trigger", trigger))
+                if (ok) DisappearingMessages.setTtl(context, groupId, ttlMs, trigger)
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val resp = ApiClient.post("/api/groups/$groupId/settings",
                 JSONObject().apply {
                     put("disappearingTtlMs", ttlMs)
@@ -302,9 +466,10 @@ object GroupRepository {
         onResult: (Boolean) -> Unit
     ) {
         AppExecutor.io {
-            val resp = ApiClient.post("/api/groups/$groupId/leave",
-                JSONObject().put("silent", silent), context)
-            val ok = resp?.optBoolean("ok") == true
+            val ok = if (HiddenGroups.isHidden(groupId)) {
+                HiddenGroups.leave(context, groupId).also { if (it) HiddenGroups.forget(context, groupId) }
+            } else ApiClient.post("/api/groups/$groupId/leave",
+                JSONObject().put("silent", silent), context)?.optBoolean("ok") == true
             if (ok) {
                 try {
                     SinusChatDatabase.getInstance(context)
@@ -328,6 +493,17 @@ object GroupRepository {
         onResult: (Boolean) -> Unit
     ) {
         AppExecutor.io {
+            if (HiddenGroups.isHidden(groupId)) {
+                val info = JSONObject()
+                if (name != null) info.put("name", name)
+                if (description != null) info.put("desc", description)
+                if (avatarUrl != null) info.put("avatar", avatarUrl)
+                if (avatarColor != null) info.put("color", avatarColor)
+                val ok = info.length() == 0 || HiddenGroups.setInfo(context, groupId, info)
+                if (ok) HiddenGroups.sync(context, groupId)
+                AppExecutor.main { onResult(ok) }
+                return@io
+            }
             val body = JSONObject()
             if (name != null) body.put("name", pl.sinusoide.sinuschat.crypto.GroupMeta.sealIfKeyed(context, groupId, name))
             if (description != null) body.put("description",
@@ -344,6 +520,16 @@ object GroupRepository {
     class SendAccess(val canWrite: Boolean, val memberHashes: List<String>, val allSignal: Boolean = false)
 
     fun sendAccessBlocking(context: Context, groupId: String): SendAccess? {
+        if (HiddenGroups.isHidden(groupId)) {
+            val st = HiddenGroups.fresh(context, groupId) ?: return null
+            if (st.dissolved) return null
+            val me = SetupActivity.getUserPhoneHash(context)
+            val role = st.roleOf(me) ?: return null
+            val canWrite = if (st.kind == HiddenGroups.KIND_COMMUNITY) role == HiddenGroups.ROLE_OWNER
+                else role >= HiddenGroups.ROLE_ADMIN || st.perm("sendMessages")
+            HiddenGroups.applyProfileKeys(context, st)
+            return SendAccess(canWrite, st.memberHashes(), true)
+        }
         val resp = ApiClient.getObject("/api/groups/$groupId", context) ?: return null
         val myHash = SetupActivity.getUserPhoneHash(context)
         val arr = resp.optJSONArray("members") ?: JSONArray()
@@ -546,46 +732,7 @@ object GroupRepository {
     fun postGroupEvent(context: Context, groupId: String, messageId: String, kind: String, payload: JSONObject): JSONObject? {
         val payloadB64 = android.util.Base64.encodeToString(
             payload.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        if (kind in SEALED_GROUP_KINDS && pl.sinusoide.sinuschat.network.WebSocketManager.serverHas(CAP_GROUP_SEALED)) {
-            sendSealedGroup(context, groupId, messageId, kind, payloadB64)?.let { return it.takeIf { r -> r.optBoolean("ok") } }
-        }
-        val body = JSONObject()
-            .put("conversationId", groupId)
-            .put("messageId", messageId)
-            .put("kind", kind)
-            .put("payloadB64", payloadB64)
-        return ApiClient.post("/api/message", body, context)
-    }
-
-    private fun sendSealedGroup(context: Context, groupId: String, messageId: String, kind: String, payloadB64: String): JSONObject? {
-        val me = SetupActivity.getUserPhoneHash(context)
-        val members = pl.sinusoide.sinuschat.util.GroupRoster.members(context, groupId)
-            ?: run { sendAccessBlocking(context, groupId); pl.sinusoide.sinuschat.util.GroupRoster.members(context, groupId) }
-            ?: return null
-        if (me !in members || members.size !in 2..pl.sinusoide.sinuschat.util.GroupReceipts.MAX_MEMBERS) return null
-        val others = members - me
-        if (others.none { pl.sinusoide.sinuschat.crypto.SealedSender.canSeal(context, it) }) return null
-        val plain = ArrayList<String>()
-        var createdAt = 0L
-        for (m in others) {
-            val r = pl.sinusoide.sinuschat.crypto.SealedSender.postToGroupMember(
-                context, groupId, m, messageId + "_" + m.take(16), kind, payloadB64)
-            when {
-                r.sent -> createdAt = maxOf(createdAt, r.createdAt)
-                r.noAccess -> plain += m
-                else -> return JSONObject().put("ok", false)
-            }
-        }
-        if (plain.isNotEmpty()) {
-            val body = JSONObject()
-                .put("conversationId", groupId)
-                .put("messageId", messageId)
-                .put("kind", kind)
-                .put("payloadB64", payloadB64)
-                .put("only", JSONArray(plain))
-            val resp = ApiClient.post("/api/message", body, context) ?: return JSONObject().put("ok", false)
-            if (createdAt == 0L) createdAt = resp.optLong("createdAt", 0L)
-        }
-        return JSONObject().put("ok", true).apply { if (createdAt > 0L) put("createdAt", createdAt) }
+        if (HiddenGroups.isHidden(groupId)) return HiddenGroups.post(context, groupId, messageId, kind, payloadB64)
+        return null
     }
 }

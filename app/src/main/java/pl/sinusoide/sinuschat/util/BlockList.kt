@@ -19,7 +19,6 @@ object BlockList {
         prefs(app).edit().putBoolean(key(hash), true).apply()
         pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
         AppExecutor.io {
-            syncServer(app)
             pl.sinusoide.sinuschat.crypto.ProfileCrypto.rotate(app)
             prefs(app).edit().putBoolean(ROTATED, true).apply()
         }
@@ -30,12 +29,17 @@ object BlockList {
         val app = context.applicationContext
         prefs(app).edit().remove(key(hash)).apply()
         pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
-        AppExecutor.io { syncServer(app) }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun blocked(context: Context): List<String> =
+        prefs(context.applicationContext).all.filter { (k, v) ->
+            k.startsWith("blocked_") && !k.startsWith("blocked_by_") && v == true
+        }.keys.map { it.removePrefix("blocked_") }.sorted()
     private fun keyServer(hash: String) = "srv_$hash"
     private const val ROTATED = "rotated_v1"
+    private const val SERVER_CLEARED = "server_cleared_v1"
 
     @Synchronized
     fun syncServer(context: Context) {
@@ -46,10 +50,15 @@ object BlockList {
         val wanted = all.filter { (k, v) -> k.startsWith("blocked_") && !k.startsWith("blocked_by_") && v == true }
             .keys.map { it.removePrefix("blocked_") }.toSet()
         val onServer = all.keys.filter { it.startsWith("srv_") }.map { it.removePrefix("srv_") }.toSet()
-        fun send(hash: String, block: Boolean) = pl.sinusoide.sinuschat.network.ApiClient.post("/api/user/block",
-            org.json.JSONObject().put("blockedHash", hash).put("block", block), app) != null
-        for (h in wanted - onServer) if (send(h, true)) p.edit().putBoolean(keyServer(h), true).apply()
-        for (h in onServer - wanted) if (send(h, false)) p.edit().remove(keyServer(h)).apply()
+        if (!p.getBoolean(SERVER_CLEARED, false)) {
+            var ok = true
+            for (h in onServer + wanted) {
+                val sent = pl.sinusoide.sinuschat.network.ApiClient.post("/api/user/block",
+                    org.json.JSONObject().put("blockedHash", h).put("block", false), app) != null
+                if (sent) p.edit().remove(keyServer(h)).apply() else ok = false
+            }
+            if (ok) p.edit().putBoolean(SERVER_CLEARED, true).apply()
+        }
         if (wanted.isNotEmpty() && !p.getBoolean(ROTATED, false)) {
             pl.sinusoide.sinuschat.crypto.ProfileCrypto.rotate(app)
             p.edit().putBoolean(ROTATED, true).apply()

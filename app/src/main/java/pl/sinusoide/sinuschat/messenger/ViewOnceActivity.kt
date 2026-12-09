@@ -20,6 +20,10 @@ import androidx.activity.enableEdgeToEdge
 
 class ViewOnceActivity : AppCompatActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(pl.sinusoide.sinuschat.util.LocaleManager.wrap(newBase))
+    }
+
     private var conversationId = ""
     private var messageId = ""
     private var fileName = ""

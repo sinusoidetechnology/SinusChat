@@ -1146,10 +1146,15 @@ class ScreenLockActivity : AppCompatActivity() {
             MODE_UNLOCK -> checkPin(currentPin)
             MODE_CONFIRM -> {
                 if (LockManager.verifyPin(this, currentPin)) {
+                    LockManager.resetFailCount(this)
                     LockManager.rememberPinLength(this, currentPin.length)
                     playSuccess { setResult(RESULT_OK); finish() }
                 } else {
-                    showError(getString(R.string.lock_incorrect_pin))
+                    val attempts = LockManager.incrementFailCount(this)
+                    val lockout = LockManager.lockoutFor(attempts)
+                    if (lockout > 0) LockManager.startLockout(this, lockout)
+                    showError(getString(R.string.lock_attempt_error, attempts))
+                    if (lockout > 0) content.postDelayed({ if (!isFinishing) updateLockout() }, 520)
                 }
             }
             MODE_SET_DURESS -> {
@@ -1355,7 +1360,7 @@ class ScreenLockActivity : AppCompatActivity() {
     }
 
     private fun updateLockout() {
-        if (mode != MODE_UNLOCK || !::content.isInitialized) return
+        if ((mode != MODE_UNLOCK && mode != MODE_CONFIRM) || !::content.isInitialized) return
         content.removeCallbacks(lockoutTick)
         val remaining = LockManager.lockoutRemainingMs(this)
         if (remaining > 0L) {
@@ -1396,7 +1401,14 @@ class ScreenLockActivity : AppCompatActivity() {
         val h = total / 3600L
         val m = (total % 3600L) / 60L
         val sec = total % 60L
+        fun units(unitMs: Long, res: Int): String {
+            val n = ((ms + unitMs - 1) / unitMs).toInt()
+            return resources.getQuantityString(res, n, n)
+        }
         return when {
+            ms > LockManager.YEAR_MS - LockManager.DAY_MS -> units(LockManager.YEAR_MS, R.plurals.lock_wait_years)
+            ms > LockManager.MONTH_MS - LockManager.DAY_MS -> units(LockManager.MONTH_MS, R.plurals.lock_wait_months)
+            ms > LockManager.DAY_MS - 3600_000L -> units(LockManager.DAY_MS, R.plurals.lock_wait_days)
             h > 0 -> getString(R.string.lock_wait_hm, h, m)
             m > 0 -> getString(R.string.lock_wait_ms, m, sec)
             else -> getString(R.string.lock_wait_s, sec)

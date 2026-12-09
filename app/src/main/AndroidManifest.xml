@@ -45,6 +45,7 @@
 
     <queries>
         <package android:name="org.torproject.android" />
+        <package android:name="org.etg.migration" />
     </queries>
 
     <application
@@ -53,7 +54,7 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SinusChat"
@@ -86,6 +87,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".push.UpService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
             </intent-filter>
         </service>
 
@@ -305,6 +314,18 @@
             android:exported="false" />
 
         <activity
+            android:name=".EmailToKeyActivity"
+            android:theme="@style/Theme.SinusChat"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
+            android:name=".KeyUpgradeActivity"
+            android:theme="@style/Theme.SinusChat"
+            android:launchMode="singleTop"
+            android:exported="false" />
+
+        <activity
             android:name=".UpdateActivity"
             android:theme="@style/Theme.SinusChat"
             android:excludeFromRecents="true"
@@ -314,6 +335,10 @@
 
         <receiver
             android:name=".util.NotificationReplyReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".util.LoginLock$RejectReceiver"
             android:exported="false" />
 
         <receiver
@@ -384,6 +409,10 @@
             android:exported="false" />
         <activity
             android:name=".messenger.MuteSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name=".BlockedActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false" />
         <activity

@@ -15,6 +15,7 @@ object PrivacySettings {
     private const val KEY_HIDE_LAST    = "privacy_hide_last_message"
     private const val KEY_QR_PROTECT   = "privacy_qr_protection"
     private const val KEY_CAPTURE_BLOCK = "privacy_capture_block"
+    private const val KEY_ANTYVIEW = "privacy_antyview"
     private const val KEY_EMAIL_BLOCK  = "privacy_email_block"
     private const val KEY_BLOCK_NEW    = "privacy_block_new_chats"
     
@@ -22,6 +23,7 @@ object PrivacySettings {
     private const val KEY_TYPING_STATUS  = "privacy_disable_typing_status"
     private const val KEY_ACTIVITY_STATUS = "privacy_disable_activity_status"
     private const val KEY_CALL_RELAY = "privacy_call_relay"
+    private const val KEY_CALL_TOR = "privacy_call_tor"
     private const val KEY_NOTIF_REPLY = "privacy_notification_reply"
     private const val KEY_INCOGNITO_KEYBOARD = "privacy_incognito_keyboard"
 
@@ -46,6 +48,7 @@ object PrivacySettings {
 
     fun setNotificationReplyEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_NOTIF_REPLY, enabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
     }
 
     fun isPreviewEnabled(context: Context): Boolean =
@@ -67,6 +70,14 @@ object PrivacySettings {
     fun isCallRelayEnabled(context: Context): Boolean =
         isTorEnabled(context) || prefs(context).getBoolean(KEY_CALL_RELAY, false)
 
+    fun isCallTorChosen(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_TOR, false)
+
+    fun isCallTorEnabled(context: Context): Boolean = isTorEnabled(context) && isCallTorChosen(context)
+
+    fun setCallTorEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALL_TOR, enabled).apply()
+    }
+
     fun isCallRelayChosen(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_RELAY, false)
 
     fun setCallRelayEnabled(context: Context, enabled: Boolean) {
@@ -78,6 +89,7 @@ object PrivacySettings {
 
     fun setDiscreetNotificationsEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DISCREET, enabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
     }
 
     fun isHideLastMessageEnabled(context: Context): Boolean =
@@ -85,6 +97,8 @@ object PrivacySettings {
 
     fun setHideLastMessageEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HIDE_LAST, enabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
     }
 
     fun isQrProtectionEnabled(context: Context): Boolean =
@@ -94,11 +108,49 @@ object PrivacySettings {
         prefs(context).edit().putBoolean(KEY_QR_PROTECT, enabled).apply()
     }
 
+    fun isAntyView(context: Context): Boolean = prefs(context).getBoolean(KEY_ANTYVIEW, false)
+
+    fun setAntyView(activity: android.app.Activity, enabled: Boolean) {
+        prefs(activity).edit().putBoolean(KEY_ANTYVIEW, enabled).apply()
+        applyAntyView(activity)
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onProfileChanged()
+    }
+
+
+    fun applyAntyView(activity: android.app.Activity) {
+        val w = activity.window ?: return
+        val decor = w.decorView
+        val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        val has = (w.attributes.flags and secure) != 0
+        if (isAntyView(activity)) {
+            if (decor.getTag(pl.sinusoide.sinuschat.R.id.antyview_prior) == null) decor.setTag(pl.sinusoide.sinuschat.R.id.antyview_prior, has)
+            if (!has) w.addFlags(secure)
+            if (android.os.Build.VERSION.SDK_INT >= 29)
+                decor.importantForContentCapture = android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            if (android.os.Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(false)
+        } else {
+            val prior = decor.getTag(pl.sinusoide.sinuschat.R.id.antyview_prior) as? Boolean ?: return
+            decor.setTag(pl.sinusoide.sinuschat.R.id.antyview_prior, null)
+            if (!prior) w.clearFlags(secure)
+            if (android.os.Build.VERSION.SDK_INT >= 29)
+                decor.importantForContentCapture = android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_AUTO
+            if (android.os.Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(true)
+        }
+    }
+
+    fun secureDialog(dialog: android.app.Dialog) {
+        if (!isAntyView(dialog.context)) return
+        dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    fun keepsSecure(context: Context): Boolean = isAntyView(context)
+
     fun isCaptureBlockEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_CAPTURE_BLOCK, false)
 
     fun setCaptureBlockEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_CAPTURE_BLOCK, enabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onProfileChanged()
         syncPrivacyWithServer(context)
     }
 
@@ -126,6 +178,7 @@ object PrivacySettings {
 
     fun setReadStatusDisabled(context: Context, disabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_READ_STATUS, disabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
     }
 
     fun isTypingStatusDisabled(context: Context): Boolean =
@@ -133,6 +186,7 @@ object PrivacySettings {
 
     fun setTypingStatusDisabled(context: Context, disabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_TYPING_STATUS, disabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
     }
 
     fun isActivityStatusDisabled(context: Context): Boolean =
@@ -140,6 +194,7 @@ object PrivacySettings {
 
     fun setActivityStatusDisabled(context: Context, disabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ACTIVITY_STATUS, disabled).apply()
+        pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
         syncPrivacyWithServer(context)
     }
 

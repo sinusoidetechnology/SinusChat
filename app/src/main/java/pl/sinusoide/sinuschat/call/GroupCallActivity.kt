@@ -961,6 +961,7 @@ class GroupCallActivity : AppCompatActivity() {
                 return
             }
             if (s.error == "group_call_forbidden") PopupHelper.showError(this, getString(R.string.group_cant_call))
+            if (s.error == "tor") PopupHelper.showError(this, getString(R.string.call_tor_unavailable))
             finish()
             return
         }

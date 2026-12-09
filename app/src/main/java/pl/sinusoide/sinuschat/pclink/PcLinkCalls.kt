@@ -45,6 +45,7 @@ object PcLinkCalls {
         @Volatile var accepted = false
         @Volatile var answeredAt = 0L
         @Volatile var handler: ((JSONObject) -> Unit)? = null
+        @Volatile var frameKeyGiven = false
         val startedAt = System.currentTimeMillis()
     }
 
@@ -55,6 +56,7 @@ object PcLinkCalls {
 
     fun onIncoming(ctx: Context, conv: String, peer: String, name: String, video: Boolean, offer: String) {
         if (offer.isEmpty() || PcLinkServer.connectedCount() == 0 || PcLinkHub.phoneLocked()) return
+        if (PrivacySettings.isCallTorEnabled(ctx)) return
         exec.execute {
             if (current?.accepted == true) return@execute
             val call = Call(UUID.randomUUID().toString(), conv, peer, name, video, caller = false, offer = offer)
@@ -101,6 +103,7 @@ object PcLinkCalls {
     private fun start(ctx: Context, conn: LinkConnection, f: LinkFrame.CallStart) {
         fun fail(reason: String) { conn.send(LinkFrame.CallEnd(f.call, reason)) }
         if (GroupRepository.isGroup(f.conv)) return fail(LinkFrame.CALL_GROUP)
+        if (PrivacySettings.isCallTorEnabled(ctx)) return fail(LinkFrame.CALL_FAILED)
         if (current?.accepted == true || CallActivity.activeConversationId != null ||
             GroupCallSession.current?.ended == false || PcLinkGroupCalls.busy()) return fail(LinkFrame.CALL_BUSY)
         val peer = PcLinkHub.peerOf(ctx, f.conv) ?: return fail(LinkFrame.CALL_FAILED)
@@ -140,10 +143,18 @@ object PcLinkCalls {
             return
         }
         call.channel = try { CallPrep.channel(ctx, call.peer) } catch (_: Exception) { null }
+        val frameKey = if (call.caller) null else pl.sinusoide.sinuschat.call.CallFrameKeys.take(call.conv)
+        if (!pl.sinusoide.sinuschat.call.CallSignal.ready(ctx, call.peer) || (!call.caller && frameKey == null)) {
+            Log.w(TAG, "Brak pełnego szyfrowania postkwantowego, nie łączę")
+            finish(ctx, call, LinkFrame.CALL_FAILED, notifyPc = true, sendEnd = true)
+            return
+        }
+        call.frameKeyGiven = frameKey != null
         call.conn?.send(LinkFrame.CallSetup(
             call.id, call.conv, call.name, call.video, call.caller,
             iceServers(turn), PrivacySettings.isCallRelayEnabled(ctx), call.offer,
-            pl.sinusoide.sinuschat.util.SoundPrefs.outgoing(ctx) == pl.sinusoide.sinuschat.util.SoundPrefs.Outgoing.TONE
+            pl.sinusoide.sinuschat.util.SoundPrefs.outgoing(ctx) == pl.sinusoide.sinuschat.util.SoundPrefs.Outgoing.TONE,
+            frameKey?.let { pl.sinusoide.sinuschat.call.CallFrameKeys.encode(it) }
         ))
         val handler: (JSONObject) -> Unit = { msg -> exec.execute { onServer(ctx, call, msg) } }
         call.handler = handler
@@ -166,6 +177,17 @@ object PcLinkCalls {
         if (f.type !in FROM_PC) return
         val extra = try { JSONObject(f.body) } catch (_: Exception) { return }
         val ch = call.channel
+        val F = pl.sinusoide.sinuschat.call.CallFrameKeys
+        val missing = when (f.type) {
+            "call_offer" -> F.decode(extra.optString(F.FIELD_KEY)) == null
+            "call_answer" -> !call.frameKeyGiven || !extra.optBoolean(F.FIELD_ACK, false)
+            else -> false
+        }
+        if (missing) {
+            Log.w(TAG, "Komputer bez szyfrowania klatek (${f.type}), kończę")
+            finish(ctx, call, LinkFrame.CALL_FAILED, notifyPc = true, sendEnd = true)
+            return
+        }
         val body = when {
             ch != null -> CallCrypto.seal(ctx, ch, call.conv, f.type, extra)
             f.type in CallCrypto.SEALED && CallCrypto.isPinned(ctx, call.peer) -> null

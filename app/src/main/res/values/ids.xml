@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="flow_glass_keep" type="id" />
+    <item name="antyview_prior" type="id" />
     <item name="flow_glass_seen" type="id" />
     <item name="retro_shape_root" type="id" />
     <item name="a11y_root" type="id" />

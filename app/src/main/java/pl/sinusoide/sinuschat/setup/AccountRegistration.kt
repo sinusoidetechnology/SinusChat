@@ -21,9 +21,12 @@ object AccountRegistration {
         object Ok : Result()
         object NeedsCode : Result()
         object Failed : Result()
+        class Locked(val days: Int, val readyAt: Long, val rejected: Boolean,
+                     val badKey: Boolean = false, val tooMany: Boolean = false) : Result()
     }
 
-    fun register(ctx: Context, email: String, displayName: String, remoteAvatarUrl: String? = null): Result {
+    fun register(ctx: Context, email: String, displayName: String, remoteAvatarUrl: String? = null,
+                 startWait: Boolean = false): Result {
         val app = ctx.applicationContext
         val emailHash = SetupActivity.accountHashOf(email)
         val anon = AnonAccount.isAnonId(email)
@@ -53,13 +56,23 @@ object AccountRegistration {
             put("avatarColor", AvatarHelper.getMyColor(app))
             put("deviceId", DeviceId.get(app))
             put("authProof", authProof)
+            pl.sinusoide.sinuschat.util.LoginLock.attach(app, this)
+            if (startWait) put("startWait", true)
         }
-        val result = ApiClient.post("/api/register", body) ?: return Result.Failed
+        val (code, text) = ApiClient.postWithCode("/api/register", body) ?: return Result.Failed
+        val result = runCatching { JSONObject(text) }.getOrNull() ?: return Result.Failed
+        if (code == 423 && result.optString("code") == "login_locked") {
+            return Result.Locked(result.optInt("days", 7), result.optLong("readyAt", 0L), result.optBoolean("rejected", false),
+                result.optBoolean("badKey", false), result.optBoolean("tooMany", false))
+        }
         val token = result.optString("token")
         if (token.isEmpty()) {
             return if (result.optString("code") == "email_verification_required") Result.NeedsCode else Result.Failed
         }
         ApiClient.saveToken(app, token)
+        pl.sinusoide.sinuschat.messenger.GroupVault.reset(app)
+        pl.sinusoide.sinuschat.util.LoginLock.clearWait(app)
+        pl.sinusoide.sinuschat.util.LoginLock.adopt(app, result.optInt("loginLockDays", 0))
         if (remoteAvatarUrl != null) ContactCache.saveAvatarUrl(app, emailHash, remoteAvatarUrl)
         PrivacySettings.syncPrivacyWithServer(app)
         SetupActivity.markSetupDone(app, emailHash, name, email)

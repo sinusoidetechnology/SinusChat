@@ -52,7 +52,7 @@ object AttachmentSender {
     const val LOCATION_PENDING = "location_.png"
 
     private val states = ConcurrentHashMap<String, State>()
-    private val queue = Executors.newSingleThreadExecutor()
+    private val queue = Executors.newFixedThreadPool(3)
     private val local = Executors.newSingleThreadExecutor()
 
     @Volatile var onLocalChanged: ((conversationId: String) -> Unit)? = null
@@ -282,7 +282,13 @@ object AttachmentSender {
         ImagePrep.forSending(file.readBytes(), 100)?.let { file.writeBytes(it) }
     }
 
-    private fun shrinkVideo(app: Context, file: java.io.File, st: State): Boolean {
+    private val videoLock = Any()
+
+    private fun shrinkVideo(app: Context, file: java.io.File, st: State): Boolean = synchronized(videoLock) {
+        shrinkVideoLocked(app, file, st)
+    }
+
+    private fun shrinkVideoLocked(app: Context, file: java.io.File, st: State): Boolean {
         if (!pl.sinusoide.sinuschat.util.VideoCompressor.worthIt(file)) return false
         val small = java.io.File(file.parentFile, file.name + ".small.mp4")
         val started = System.currentTimeMillis()

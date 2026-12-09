@@ -34,10 +34,13 @@ object RecoveryKit {
     private const val BOX = 0xFFF1F7F9.toInt()
     private const val LINE = 0xFFD6E3E8.toInt()
 
-    fun fileName(ctx: Context, key: RecoveryKey): String =
-        ctx.getString(R.string.backup_kit_file_name, key.shortId)
+    private fun appLocale(ctx: Context): Context = LocaleManager.localized(ctx, LocaleManager.getEffective(ctx))
 
-    fun write(ctx: Context, key: RecoveryKey, createdMs: Long, out: OutputStream) {
+    fun fileName(ctx: Context, key: RecoveryKey): String =
+        appLocale(ctx).getString(R.string.backup_kit_file_name, key.shortId)
+
+    fun write(context: Context, key: RecoveryKey, createdMs: Long, out: OutputStream) {
+        val ctx = appLocale(context)
         val doc = PdfDocument()
         try {
             val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, 1).create())

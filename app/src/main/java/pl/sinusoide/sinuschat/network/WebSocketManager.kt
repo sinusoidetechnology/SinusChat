@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object WebSocketManager {
 
     private const val TAG              = "WebSocket"
-    private const val WS_URL           = "wss://api.sinusoide.pl/ws"
+    private const val WS_URL           = "wss://" + pl.sinusoide.sinuschat.BuildConfig.API_HOST + "/ws"
     private const val PING_INTERVAL_MS = 30_000L
     private const val PING_INTERVAL_ACTIVE_MS = 10_000L
     private const val RECONNECT_MIN_MS = 1_000L
@@ -42,6 +42,28 @@ object WebSocketManager {
     private var netCallbackRegistered = false
 
     private val outbox = ArrayDeque<String>()
+
+    @Volatile private var downSince = 0L
+    @Volatile private var downReason = ""
+
+    private fun markDown(reason: String) {
+        if (downSince != 0L) return
+        downSince = System.currentTimeMillis()
+        downReason = reason
+    }
+
+    private fun traceUp(ctx: Context) {
+        val since = downSince
+        downSince = 0L
+        val gap = if (since > 0L) (System.currentTimeMillis() - since) / 1000 else -1L
+        val text = when {
+            gap < 0 -> "ws up"
+            gap < 120 -> "ws up after ${gap}s ($downReason)"
+            gap < 7200 -> "ws up after ${gap / 60}m ($downReason)"
+            else -> "ws up after ${gap / 3600}h ($downReason)"
+        }
+        pl.sinusoide.sinuschat.util.DeliveryTrace.add(ctx, text)
+    }
 
     var onMessage: ((JSONObject) -> Unit)? = null
 
@@ -72,7 +94,7 @@ object WebSocketManager {
     var onReconnected: (() -> Unit)? = null
 
     private fun buildClient(context: Context?): OkHttpClient {
-        val builder = OkHttpClient.Builder()
+        val builder = PqTls.apply(OkHttpClient.Builder())
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
         if (context != null && pl.sinusoide.sinuschat.util.PrivacySettings.isTorEnabled(context)) {
@@ -157,6 +179,7 @@ object WebSocketManager {
     }
 
     fun disconnect() {
+        markDown("stop")
         active.set(false)
         mainHandler.removeCallbacksAndMessages(null)
         socket?.close(1000, "service stopped")
@@ -222,6 +245,27 @@ object WebSocketManager {
     }
 
     fun send(json: JSONObject): Boolean {
+        val c = appCtx
+        if (c != null && pl.sinusoide.sinuschat.call.CallSignal.trySend(c, json)) return true
+        return sendRaw(json)
+    }
+
+    fun dispatchCall(msg: JSONObject) {
+        val c = appCtx
+        when (msg.optString("type")) {
+            "call_answer", "call_ice", "call_reject", "call_end", "call_reoffer", "call_reanswer" -> {
+                val route: (JSONObject) -> Unit = { m -> AppExecutor.main { routeCallEvent(m) } }
+                if (c != null) pl.sinusoide.sinuschat.call.CallCrypto.open(c, msg, route) else route(msg)
+            }
+            "call_offer" -> {
+                if (c != null) pl.sinusoide.sinuschat.call.CallCrypto.open(c, msg) { m -> onMessage?.invoke(m) }
+                else AppExecutor.main { onMessage?.invoke(msg) }
+            }
+            else -> AppExecutor.main { onMessage?.invoke(msg) }
+        }
+    }
+
+    fun sendRaw(json: JSONObject): Boolean {
         val text = json.toString()
         val ok = socket?.send(text) ?: false
         if (!ok) {
@@ -298,7 +342,7 @@ object WebSocketManager {
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val authFrame = JSONObject().put("type", "auth").put("token", token)
-                    .put("caps", org.json.JSONArray().put("call_ack").put("gcall_ack").put(pl.sinusoide.sinuschat.call.CallCrypto.CAP))
+                    .put("caps", org.json.JSONArray().put("call_ack").put("gcall_ack").put("rx_ack").put(pl.sinusoide.sinuschat.call.CallCrypto.CAP).put(pl.sinusoide.sinuschat.call.CallSignal.CAP))
                     .toString()
                 val ok = webSocket.send(authFrame)
                 Log.d(TAG, "Open → auth wysłane=$ok, tokenLen=${token.length}, HTTP=${response.code}")
@@ -327,6 +371,7 @@ object WebSocketManager {
                         if (inUse()) mainHandler.post(pingTask)
                         else sendBackground(true)
                         flushOutbox()
+                        traceUp(ctx)
                         Log.d(TAG, "Authenticated as ${msg.optString("hash")}")
                         serverCaps = msg.optJSONArray("caps")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
                         val boot = msg.optLong("boot", 0L)
@@ -342,6 +387,8 @@ object WebSocketManager {
                     }
                     "auth_error" -> {
                         Log.e(TAG, "Auth error — token nieważny, kasuję i ponawiam rejestrację")
+                        pl.sinusoide.sinuschat.util.DeliveryTrace.add(ctx, "ws auth_error")
+                        markDown("auth_error")
                         authed.set(false)
                         ApiClient.clearToken(ctx)
                         AppExecutor.main {
@@ -424,7 +471,10 @@ object WebSocketManager {
                             AppExecutor.io { pl.sinusoide.sinuschat.util.GroupEnded.mark(c, gId, reason) }
                         }
                     }
-                    "call_answer", "call_ice", "call_reject", "call_end", "call_reoffer", "call_reanswer" -> {
+                    "call_answer", "call_ice", "call_reoffer", "call_reanswer", "call_offer", "call_screen" -> {
+                        Log.w(TAG, "Odrzucam ${msg.optString("type")} poza kopertą postkwantową")
+                    }
+                    "call_reject", "call_end" -> {
                         val route: (JSONObject) -> Unit = { m -> AppExecutor.main { routeCallEvent(m) } }
                         val c = appCtx
                         if (c != null) pl.sinusoide.sinuschat.call.CallCrypto.open(c, msg, route) else route(msg)
@@ -437,16 +487,6 @@ object WebSocketManager {
                         val c = appCtx
                         if (c != null) pl.sinusoide.sinuschat.call.GroupCallHub.onServerMessage(c, msg)
                     }
-                    "call_offer" -> {
-                        Log.d(TAG, "call_offer ODEBRANY, onMessage=${onMessage != null}")
-                        runCatching {
-                            webSocket.send(JSONObject().put("type", "call_offer_ack")
-                                .put("conversationId", msg.optString("conversationId")).toString())
-                        }
-                        val c = appCtx
-                        if (c != null) pl.sinusoide.sinuschat.call.CallCrypto.open(c, msg) { m -> onMessage?.invoke(m) }
-                        else AppExecutor.main { onMessage?.invoke(msg) }
-                    }
                     else -> onMessage?.invoke(msg)
                 }
             }
@@ -458,6 +498,7 @@ object WebSocketManager {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.e(TAG, "Failure: ${t.message} | HTTP ${response?.code} ${response?.message}")
                 appCtx?.let { pl.sinusoide.sinuschat.util.LinkLog.addThrottled(it, "ws", "${t.javaClass.simpleName} ${response?.code ?: ""}".trim()) }
+                if (!staleSockets.contains(webSocket)) markDown(t.javaClass.simpleName)
                 onLost(webSocket)
             }
         })
@@ -467,6 +508,7 @@ object WebSocketManager {
         if (stopKicked || !active.get()) return
         if (connecting.get()) return
         Log.d(TAG, "forceReconnect (push połączenia)")
+        markDown("reconnect")
         authed.set(false)
         mainHandler.removeCallbacks(pingTask)
         mainHandler.removeCallbacks(reconnectRunnable)

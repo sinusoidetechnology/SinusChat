@@ -11,6 +11,7 @@ object CaptureGuard {
 
     fun savePeerBlocks(context: Context, hash: String, on: Boolean) {
         if (hash.isEmpty()) return
+        if (peerBlocks(context, hash) != on) pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().also {
             if (on) it.putBoolean("cb_$hash", true) else it.remove("cb_$hash")
         }.apply()

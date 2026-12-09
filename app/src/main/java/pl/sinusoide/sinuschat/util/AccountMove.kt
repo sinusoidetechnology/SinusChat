@@ -55,6 +55,9 @@ object AccountMove {
         catch (e: Exception) { Log.w(TAG, "Podpis: ${e.message}"); null }
     }
 
+    private fun pqSignature(ctx: Context, oldHash: String, newHash: String): String? =
+        pl.sinusoide.sinuschat.crypto.PqSig.sign(ctx, message(oldHash, newHash))?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+
     fun reannounceTo(ctx: Context, other: String) {
         val app = ctx.applicationContext
         val now = android.os.SystemClock.elapsedRealtime()
@@ -66,7 +69,8 @@ object AccountMove {
         val newHash = p.getString("last_new", null) ?: return
         if (newHash != pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(app)) return
         val sig = signature(app, oldHash, newHash) ?: return
-        MessageRepository.sendMovedBlocking(app, MessageRepository.conversationId(newHash, other), newHash, other, oldHash, sig)
+        MessageRepository.sendMovedBlocking(app, MessageRepository.conversationId(newHash, other), newHash, other, oldHash, sig,
+            pqSignature(app, oldHash, newHash))
     }
 
     fun retryPending(ctx: Context) {
@@ -101,10 +105,11 @@ object AccountMove {
         val app = ctx.applicationContext
         UserStatusManager.init(newHash, app)
         val sig = signature(app, oldHash, newHash) ?: return
+        val pqSig = pqSignature(app, oldHash, newHash)
         var allSent = true
         for (other in contacts) {
             val ok = try {
-                MessageRepository.sendMovedBlocking(app, MessageRepository.conversationId(newHash, other), newHash, other, oldHash, sig)
+                MessageRepository.sendMovedBlocking(app, MessageRepository.conversationId(newHash, other), newHash, other, oldHash, sig, pqSig)
             } catch (_: Exception) { false }
             if (!ok) allSent = false
         }
@@ -137,12 +142,20 @@ object AccountMove {
                 .verifySignature(message(oldHash, newHash), Base64.decode(sig, Base64.NO_WRAP))
         } catch (_: Exception) { false }
         if (!ok) { Log.w(TAG, "Podpis przeniesienia się nie zgadza — pomijam"); return false }
+        val dsa = pl.sinusoide.sinuschat.crypto.PqSig.peerKey(ctx, oldHash, known)
+        if (dsa == null) { Log.w(TAG, "Brak klucza ML-DSA starego konta — pomijam"); return false }
+        val pq = runCatching { Base64.decode(payload.optString("pqSig"), Base64.NO_WRAP) }.getOrNull()
+        if (pq == null || !pl.sinusoide.sinuschat.crypto.PqSig.verifyRaw(dsa, message(oldHash, newHash), pq)) {
+            Log.w(TAG, "Podpis ML-DSA przeniesienia się nie zgadza — pomijam")
+            return false
+        }
         val oldId = MessageRepository.conversationId(me, oldHash)
         val newId = MessageRepository.conversationId(me, newHash)
         renameConversation(ctx, oldId, newId, newHash)
         renameHashLocally(ctx, oldHash, newHash)
         for (gid in GroupRoster.groupsOf(ctx, oldHash)) GroupRoster.applyMove(ctx, gid, oldHash, newHash)
         PeerKeyCache.saveKey(ctx, newHash, known)
+        pl.sinusoide.sinuschat.crypto.PqSig.renamePeer(ctx, oldHash, newHash)
         SignalStore.get(ctx).renamePeer(oldHash, newHash)
         ProfileCrypto.renameContact(ctx, oldHash, newHash)
         val text = LocaleManager.wrap(ctx).getString(pl.sinusoide.sinuschat.R.string.sys_peer_email_changed)

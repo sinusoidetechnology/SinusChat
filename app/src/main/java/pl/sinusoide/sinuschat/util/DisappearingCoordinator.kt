@@ -28,14 +28,16 @@ object DisappearingCoordinator {
             return true
         }
 
-        if (GroupRepository.isGroup(conversationId) || ttlMs <= 0L) {
+        if (GroupRepository.isGroup(conversationId)) {
             applyEffective(context, conversationId, otherUserHash, ttlMs, trigger, announce = true)
             return true
         }
 
         DisappearingMessages.setAwaitingConsent(context, conversationId, ttlMs, trigger)
         sendSignal(context, conversationId, otherUserHash, ACTION_PROPOSE, ttlMs, trigger)
-        insertSystemMessage(context, conversationId, context.getString(
+        insertSystemMessage(context, conversationId, if (ttlMs <= 0L)
+            context.getString(R.string.disappearing_off_proposed_by_me_sys_msg)
+        else context.getString(
             R.string.disappearing_proposed_by_me_sys_msg,
             DisappearingMessages.fullLabel(context, ttlMs, trigger)))
         return false

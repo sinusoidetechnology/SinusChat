@@ -88,6 +88,33 @@ class RecoveryKeyActivity : AppCompatActivity() {
         } else deliver(key)
     }
 
+    private val pickKeyFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val app = applicationContext
+        PopupHelper.show(this, getString(R.string.backup_enter_pdf_reading))
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val outcome = try {
+                pl.sinusoide.sinuschat.util.KeyFileReader.read(app, uri)
+            } catch (e: pl.sinusoide.sinuschat.util.KeyFileReader.EncryptedPdfException) {
+                e
+            } catch (e: Throwable) {
+                null
+            }
+            pl.sinusoide.sinuschat.util.AppExecutor.main {
+                if (isFinishing || isDestroyed) return@main
+                when (outcome) {
+                    is RecoveryKey -> deliver(outcome)
+                    is pl.sinusoide.sinuschat.util.KeyFileReader.EncryptedPdfException ->
+                        PopupHelper.showError(this, getString(R.string.backup_enter_pdf_locked))
+                    else -> if (isAnon) failAnon(FAIL_BAD_QR)
+                        else PopupHelper.showError(this, getString(R.string.backup_enter_pdf_none))
+                }
+            }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleManager.wrap(newBase))
     }
@@ -241,7 +268,24 @@ class RecoveryKeyActivity : AppCompatActivity() {
         current = key
         pending = null
         setResult(RESULT_OK)
-        finish()
+        offerLoginLock()
+    }
+
+    private fun offerLoginLock() {
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        if (intent.getBooleanExtra(EXTRA_SKIP_LOCK, false) || !lock.offered(this) || lock.isOn(this) ||
+            !pl.sinusoide.sinuschat.network.ApiClient.isAuthenticated(this)) { finish(); return }
+        var handled = false
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+            .setTitle(R.string.login_lock_offer_title)
+            .setMessage(R.string.login_lock_offer_message)
+            .setPositiveButton(R.string.login_lock_offer_yes) { _, _ ->
+                handled = true
+                lock.choosePeriod(this, 7, onPick = { days -> lock.apply(this, days) { finish() } }, onCancel = { finish() })
+            }
+            .setNegativeButton(R.string.fsi_perm_later, null)
+            .setOnDismissListener { if (!handled) finish() }
+            .show()
     }
 
     private fun confirmNewKey() {
@@ -297,6 +341,25 @@ class RecoveryKeyActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams((22 * dp).toInt(), (22 * dp).toInt()).apply { marginEnd = (10 * dp).toInt() })
             addView(TextView(this@RecoveryKeyActivity).apply {
                 text = getString(R.string.backup_enter_scan)
+                textSize = 16f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ThemeUi.accent(context))
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * dp).toInt() })
+
+        content.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = ThemeUi.rounded(context, (ThemeUi.accent(context) and 0x00FFFFFF) or 0x14000000, 26f)
+            setPadding(0, (13 * dp).toInt(), 0, (13 * dp).toInt())
+            isClickable = true
+            setOnClickListener { pickKeyFile.launch(arrayOf("application/pdf", "image/*")) }
+            addView(ImageView(this@RecoveryKeyActivity).apply {
+                setImageResource(R.drawable.ic_document)
+                setColorFilter(ThemeUi.accent(context))
+            }, LinearLayout.LayoutParams((22 * dp).toInt(), (22 * dp).toInt()).apply { marginEnd = (10 * dp).toInt() })
+            addView(TextView(this@RecoveryKeyActivity).apply {
+                text = getString(R.string.backup_enter_pdf)
                 textSize = 16f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(ThemeUi.accent(context))
@@ -613,6 +676,7 @@ class RecoveryKeyActivity : AppCompatActivity() {
         const val EXTRA_EXPECTED_ID = "expected_id"
         const val EXTRA_KEY = "key"
         const val EXTRA_UNLOCK = "unlock_app"
+        const val EXTRA_SKIP_LOCK = "skip_lock_offer"
 
         fun kitIntent(ctx: Context): Intent =
             Intent(ctx, RecoveryKeyActivity::class.java).putExtra(EXTRA_MODE, MODE_KIT)

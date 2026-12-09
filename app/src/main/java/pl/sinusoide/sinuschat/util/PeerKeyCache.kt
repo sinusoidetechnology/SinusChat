@@ -40,6 +40,7 @@ object PeerKeyCache {
                 for (gid in GroupRoster.groupsOf(context, hash)) GroupSystemMessages.keyChanged(context, gid, hash, key.hashCode())
             } catch (_: Exception) {}
         }
+        KeyChangeNotice.note(context, hash, key)
         return changed
     }
 

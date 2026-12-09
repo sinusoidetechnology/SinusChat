@@ -77,6 +77,9 @@ class GroupCallSession private constructor(
         var needsRenego = false
         var mediaSent = false
         var videoSender: org.webrtc.RtpSender? = null
+        var frame: FrameCrypt? = null
+        var frameKey: ByteArray? = null
+        var frameWire: CallFrameKeys.Wrapped? = null
         val connected get() = state == PeerConnection.IceConnectionState.CONNECTED ||
             state == PeerConnection.IceConnectionState.COMPLETED
     }
@@ -228,6 +231,7 @@ class GroupCallSession private constructor(
             main.post {
                 if (ended) return@post
                 iceServers = servers
+                if (servers.isEmpty() && TorTurn.active(app)) { fail("tor"); return@post }
                 if (!initFactory()) { fail("init"); return@post }
                 ready = true
                 lastJoinAt = System.currentTimeMillis()
@@ -246,6 +250,7 @@ class GroupCallSession private constructor(
         val out = mutableListOf<PeerConnection.IceServer>()
         try {
             val creds = ApiClient.getObject("/api/turn-credentials", app) ?: return out
+            if (TorTurn.active(app)) return TorTurn.iceServers(app, creds) ?: out
             val urls = creds.optJSONArray("urls") ?: return out
             val user = creds.optString("username")
             val pass = creds.optString("credential")
@@ -337,6 +342,7 @@ class GroupCallSession private constructor(
             val pc = peer.pc ?: continue
             if (peer.videoSender == null) {
                 peer.videoSender = pc.addTrack(track, listOf("g"))
+                peer.frame?.attachSender(peer.videoSender)
                 tuneVideoSender(peer.videoSender)
                 renegotiate(peer)
             }
@@ -408,7 +414,7 @@ class GroupCallSession private constructor(
         val peer = Peer(hash)
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = if (PrivacySettings.isCallRelayEnabled(app))
+            iceTransportsType = if (PrivacySettings.isCallRelayEnabled(app) || PrivacySettings.isCallTorEnabled(app))
                 PeerConnection.IceTransportsType.RELAY else PeerConnection.IceTransportsType.ALL
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
@@ -418,6 +424,7 @@ class GroupCallSession private constructor(
             override fun onIceCandidate(c: IceCandidate) { main.post { queueIce(peer, c) } }
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) { main.post { onIce(peer, s) } }
             override fun onTrack(t: RtpTransceiver) {
+                peer.frame?.attachReceiver(t.receiver)
                 val track = t.receiver.track()
                 if (track is VideoTrack) main.post { peer.remoteVideo = track; changed() }
             }
@@ -448,12 +455,20 @@ class GroupCallSession private constructor(
 
     private fun offer(peer: Peer) {
         val pc = peer.pc ?: return
+        if (peer.frameWire == null) CallFrameKeys.wrap(app, peer.hash)?.let { peer.frameKey = it.key; peer.frameWire = it }
+        val wire = peer.frameWire
+        if (wire == null) {
+            Log.w(TAG, "Brak klucza ML-KEM ${peer.hash.take(8)}, czekam z połączeniem")
+            main.postDelayed({ if (!ended && peers[peer.hash] === peer && !peer.remoteSet) offer(peer) }, 3_000L)
+            return
+        }
         peer.offered = true
         pc.createOffer(object : SdpAdapter() {
             override fun onCreateSuccess(sdp: SessionDescription) {
                 pc.setLocalDescription(object : SdpAdapter() {
                     override fun onSetSuccess() {
-                        main.post { signal(peer.hash, JSONObject().put("t", "offer").put("sdp", sdp.description)) }
+                        main.post { signal(peer.hash, JSONObject().put("t", "offer").put("sdp", sdp.description)
+                            .put(CallFrameKeys.FIELD_KEY, CallFrameKeys.encode(wire.seed)).put(CallFrameKeys.FIELD_KEM, CallFrameKeys.encode(wire.ciphertext))) }
                     }
                 }, sdp)
             }
@@ -476,6 +491,7 @@ class GroupCallSession private constructor(
 
     private fun onIce(peer: Peer, s: PeerConnection.IceConnectionState) {
         if (peers[peer.hash] !== peer) return
+        Log.d(TAG, "ICE ${peer.hash.take(8)}: $s")
         peer.state = s
         if (peer.connected && connectedSince == 0L) connectedSince = System.currentTimeMillis()
         if (peer.connected && !peer.mediaSent) sendMedia(peer)
@@ -534,7 +550,14 @@ class GroupCallSession private constructor(
                 }
                 if (me < from && existing?.offered == true && existing.connected != true) return
                 existing?.let { if (it.remoteSet || it.offered) closePeer(from) }
+                val key = CallFrameKeys.unwrap(app, o.optString(CallFrameKeys.FIELD_KEY), o.optString(CallFrameKeys.FIELD_KEM))
+                if (key == null) {
+                    Log.w(TAG, "Oferta bez klucza postkwantowego od ${from.take(8)}, odrzucam")
+                    return
+                }
                 val peer = peers[from] ?: createPeer(from) ?: return
+                peer.frameWire = null
+                peer.frameKey = key
                 acceptOffer(peer, o.optString("sdp"), renegotiation = false)
                 changed()
             }
@@ -550,6 +573,19 @@ class GroupCallSession private constructor(
                         }
                     }
                 }, SessionDescription(SessionDescription.Type.ANSWER, o.optString("sdp")))
+                val key = peer.frameKey
+                val f = factory
+                if (peer.frame == null) {
+                    if (key != null && f != null && o.optBoolean(CallFrameKeys.FIELD_ACK, false)) {
+                        peer.frame = FrameCrypt(f).takeIf { it.enable(pc, key) }
+                    }
+                    if (peer.frame == null) {
+                        Log.w(TAG, "Odpowiedź bez szyfrowania klatek od ${from.take(8)}, rozłączam")
+                        closePeer(from)
+                        changed()
+                        return
+                    }
+                }
             }
             "media" -> {
                 val peer = peers[from] ?: return
@@ -582,7 +618,18 @@ class GroupCallSession private constructor(
                                 pc.setLocalDescription(object : SdpAdapter() {
                                     override fun onSetSuccess() {
                                         main.post {
-                                            signal(peer.hash, JSONObject().put("t", "answer").put("sdp", answer.description))
+                                            val key = peer.frameKey
+                                            val f = factory
+                                            if (!renegotiation && key != null && f != null && peer.frame == null) {
+                                                peer.frame = FrameCrypt(f).takeIf { it.enable(pc, key) }
+                                            }
+                                            if (peer.frame == null) {
+                                                closePeer(peer.hash)
+                                                changed()
+                                                return@post
+                                            }
+                                            signal(peer.hash, JSONObject().put("t", "answer").put("sdp", answer.description)
+                                                .apply { if (peer.frame != null) put(CallFrameKeys.FIELD_ACK, true) })
                                             if (peer.needsRenego) renegotiate(peer)
                                         }
                                     }
@@ -612,6 +659,8 @@ class GroupCallSession private constructor(
 
     private fun closePeer(hash: String) {
         val peer = peers.remove(hash) ?: return
+        runCatching { peer.frame?.dispose() }
+        peer.frame = null
         try { peer.pc?.close(); peer.pc?.dispose() } catch (_: Exception) {}
         peer.pc = null
         changed()

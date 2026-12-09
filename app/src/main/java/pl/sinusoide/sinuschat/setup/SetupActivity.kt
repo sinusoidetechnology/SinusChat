@@ -49,16 +49,30 @@ class SetupActivity : AppCompatActivity() {
             return accepted >= pl.sinusoide.sinuschat.util.TermsGate.newest(context)
         }
 
-        fun acceptTerms(context: Context) {
+        private const val KEY_TERMS_LATEST = "terms_latest_pending"
+
+        fun acceptTerms(context: Context, latest: Boolean = false) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_TERMS_VERSION, pl.sinusoide.sinuschat.util.TermsGate.newest(context))
                 .putLong(KEY_TERMS_AT, System.currentTimeMillis())
+                .putBoolean(KEY_TERMS_LATEST, latest)
                 .apply()
+        }
+
+        fun acceptedLatestPending(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TERMS_LATEST, false)
+
+        fun settleLatestTerms(context: Context, version: String) {
+            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!p.getBoolean(KEY_TERMS_LATEST, false)) return
+            val e = p.edit().putBoolean(KEY_TERMS_LATEST, false)
+            if ((p.getString(KEY_TERMS_VERSION, null) ?: "") < version) e.putString(KEY_TERMS_VERSION, version)
+            e.commit()
         }
 
         fun revokeTerms(context: Context) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_TERMS_VERSION).remove(KEY_TERMS_AT).apply()
+                .remove(KEY_TERMS_VERSION).remove(KEY_TERMS_AT).remove(KEY_TERMS_LATEST).apply()
         }
 
         private const val KEY_RESTORE = "restore_after_login"
@@ -69,6 +83,19 @@ class SetupActivity : AppCompatActivity() {
         fun setRestoreWanted(context: Context, wanted: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_RESTORE, wanted).apply()
+        }
+
+        private const val KEY_LOGIN_MODE = "login_mode"
+        const val MODE_CREATE = "create"
+        const val MODE_LOGIN = "login"
+
+        fun loginMode(context: Context): String? =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LOGIN_MODE, null)
+
+        fun setLoginMode(context: Context, mode: String?) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+                if (mode == null) remove(KEY_LOGIN_MODE) else putString(KEY_LOGIN_MODE, mode)
+            }.apply()
         }
 
         private const val KEY_PENDING_EMAIL = "pending_reg_email"
@@ -170,6 +197,8 @@ class SetupActivity : AppCompatActivity() {
                         putBoolean("reverify", true)
                     }
                 }, addToBackStack = false)
+            } else if (pl.sinusoide.sinuschat.util.LoginLock.pendingWait(this) != null) {
+                navigateTo(LoginWaitFragment(), addToBackStack = false)
             } else {
                 val step = SetupStepFragment.lastStep
                     ?: wizard?.let { runCatching { SetupStepFragment.Step.valueOf(it) }.getOrNull() }
@@ -187,6 +216,58 @@ class SetupActivity : AppCompatActivity() {
         else androidx.activity.SystemBarStyle.light(bar, bar)
         enableEdgeToEdge(style, style)
         if (flow) findViewById<View>(R.id.setup_container)?.setBackgroundColor(Color.TRANSPARENT)
+    }
+
+    private var keyCallback: ((pl.sinusoide.sinuschat.util.RecoveryKey?) -> Unit)? = null
+    private val enterKey = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        val cb = keyCallback
+        keyCallback = null
+        cb?.invoke(if (r.resultCode == RESULT_OK) pl.sinusoide.sinuschat.RecoveryKeyActivity.keyFrom(r.data) else null)
+    }
+
+    fun showLoginLocked(locked: AccountRegistration.Result.Locked, email: String, retry: (startWait: Boolean) -> Unit) {
+        if (isFinishing || isDestroyed) return
+        when {
+            locked.tooMany -> pl.sinusoide.sinuschat.util.PopupHelper.showError(this, getString(R.string.login_key_too_many))
+            locked.badKey -> pl.sinusoide.sinuschat.util.PopupHelper.showError(this, getString(R.string.login_key_wrong))
+        }
+        if (locked.readyAt > 0L && email.isNotEmpty()) {
+            pl.sinusoide.sinuschat.util.LoginLock.saveWait(this, email, locked.readyAt)
+            supportFragmentManager.popBackStack(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+            navigateTo(LoginWaitFragment(), addToBackStack = false)
+            return
+        }
+        pl.sinusoide.sinuschat.util.LoginLock.clearWait(this)
+        val message = StringBuilder(getString(R.string.login_locked_sub))
+        if (locked.rejected) message.append("\n\n").append(getString(R.string.login_locked_rejected))
+        val enter = pl.sinusoide.sinuschat.ui.InfoSheet.Action(getString(R.string.login_locked_enter)) {
+            askRecoveryKey { key -> if (key != null) retry(false) else showLoginLocked(locked, email, retry) }
+        }
+        val second = if (!locked.rejected) {
+            pl.sinusoide.sinuschat.ui.InfoSheet.Action(getString(R.string.login_locked_wait, locked.days)) { retry(true) }
+        } else null
+        pl.sinusoide.sinuschat.ui.InfoSheet.show(this, R.drawable.ic_key, getString(R.string.login_locked_title),
+            message.toString(), enter, second, getString(R.string.cancel))
+    }
+
+    fun askRecoveryKey(done: (pl.sinusoide.sinuschat.util.RecoveryKey?) -> Unit) {
+        keyCallback = { key ->
+            if (key != null) pl.sinusoide.sinuschat.util.BackupPrefs.setRecoveryKey(applicationContext, key)
+            done(key)
+        }
+        enterKey.launch(pl.sinusoide.sinuschat.RecoveryKeyActivity.enterIntent(this, null))
+    }
+
+    fun resumeLogin(email: String) {
+        supportFragmentManager.popBackStack(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+        navigateTo(VerifyCodeFragment().apply {
+            arguments = Bundle().apply {
+                putString("email", email)
+                putBoolean("resume", true)
+            }
+        }, addToBackStack = false)
     }
 
     fun navigateTo(fragment: Fragment, addToBackStack: Boolean = true) {

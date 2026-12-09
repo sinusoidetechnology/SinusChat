@@ -13,8 +13,16 @@ import pl.sinusoide.sinuschat.util.AppExecutor
 object GroupInviteManager {
 
     private val CODE_RE = Regex("^grp_[A-Za-z0-9_-]{20,40}$")
+    private val HIDDEN_RE = Regex("^grp_([0-9a-f]{32})_([A-Za-z0-9_-]{20,64})$")
 
-    fun isGroupInviteToken(token: String?): Boolean = token != null && CODE_RE.matches(token.substringBefore('#'))
+    private fun hidden(token: String): Triple<String, String, ByteArray?>? {
+        val m = HIDDEN_RE.matchEntire(token.substringBefore('#')) ?: return null
+        return Triple("g_" + m.groupValues[1], m.groupValues[2],
+            pl.sinusoide.sinuschat.crypto.GroupMeta.keyFromFragment(token.substringAfter('#', "")))
+    }
+
+    fun isGroupInviteToken(token: String?): Boolean = token != null &&
+        (CODE_RE.matches(token.substringBefore('#')) || HIDDEN_RE.matches(token.substringBefore('#')))
 
     private fun split(token: String): Pair<String, ByteArray?> =
         token.substringBefore('#') to pl.sinusoide.sinuschat.crypto.GroupMeta.keyFromFragment(token.substringAfter('#', ""))
@@ -42,6 +50,18 @@ object GroupInviteManager {
 
     fun getLink(context: Context, groupId: String, reset: Boolean, onDone: (Link?) -> Unit) {
         val app = context.applicationContext
+        if (HiddenGroups.isHidden(groupId)) {
+            AppExecutor.io {
+                val secret = HiddenGroups.groupLink(app, groupId, reset)
+                val link = secret?.let {
+                    Link("grp_" + groupId.removePrefix("g_") + "_" + it,
+                        HiddenGroups.cached(app, groupId)?.members?.size ?: 0,
+                        pl.sinusoide.sinuschat.crypto.GroupMeta.linkFragment(app, groupId))
+                }
+                AppExecutor.main { onDone(link) }
+            }
+            return
+        }
         AppExecutor.io {
             val (status, json) = post(app, "/api/groups/$groupId/invite", JSONObject().put("reset", reset))
             val link = if (status in 200..299 && json?.optBoolean("ok") == true)
@@ -52,6 +72,13 @@ object GroupInviteManager {
 
     fun revoke(context: Context, groupId: String, onDone: (Boolean) -> Unit) {
         val app = context.applicationContext
+        if (HiddenGroups.isHidden(groupId)) {
+            AppExecutor.io {
+                val ok = HiddenGroups.revokeInvites(app, groupId)
+                AppExecutor.main { onDone(ok) }
+            }
+            return
+        }
         AppExecutor.io {
             val (status, json) = post(app, "/api/groups/$groupId/invite/revoke", JSONObject())
             AppExecutor.main { onDone(status in 200..299 && json?.optBoolean("ok") == true) }
@@ -60,8 +87,31 @@ object GroupInviteManager {
 
     fun preview(context: Context, token: String, onDone: (Result<Preview>) -> Unit) {
         if (!isGroupInviteToken(token)) { onDone(Result.Error("group_invite_invalid")); return }
-        val (code, key) = split(token)
         val app = context.applicationContext
+        hidden(token)?.let { (groupId, secret, key) ->
+            AppExecutor.io {
+                val member = groupId in HiddenGroups.joined(app) && HiddenGroups.endedReason(app, groupId) == null &&
+                    pl.sinusoide.sinuschat.util.GroupEnded.reason(app, groupId) == null
+                val st = if (member) HiddenGroups.cached(app, groupId) else key?.let { HiddenGroups.peek(app, groupId, it, secret) }
+                val result: Result<Preview> = if (st == null || key == null) Result.Error("group_invite_invalid") else {
+                    val rawAvatar = st.info.optString("avatar").ifEmpty { null }
+                    val avatar = if (pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(rawAvatar))
+                        pl.sinusoide.sinuschat.crypto.ProfileCrypto.fetchAvatar(app, groupId, rawAvatar!!, key) else rawAvatar
+                    Result.Ok(Preview(
+                        name = clean(st.name()).ifEmpty { app.getString(R.string.type_community) },
+                        description = clean(st.info.optString("desc"), 300),
+                        avatarColor = st.info.optString("color", "#5288C1"),
+                        avatarUrl = avatar,
+                        memberCount = st.members.size,
+                        alreadyMember = member,
+                        groupId = groupId
+                    ))
+                }
+                AppExecutor.main { onDone(result) }
+            }
+            return
+        }
+        val (code, key) = split(token)
         AppExecutor.io {
             val (status, json) = get(app, "/api/group-invite/$code")
             val result: Result<Preview> = if (status in 200..299 && json?.optBoolean("ok") == true) {
@@ -86,8 +136,32 @@ object GroupInviteManager {
 
     fun join(context: Context, token: String, onDone: (Result<Joined>) -> Unit) {
         if (!isGroupInviteToken(token)) { onDone(Result.Error("group_invite_invalid")); return }
-        val (code, key) = split(token)
         val app = context.applicationContext
+        hidden(token)?.let { (groupId, secret, key) ->
+            AppExecutor.io {
+                val active = groupId in HiddenGroups.joined(app) && HiddenGroups.endedReason(app, groupId) == null &&
+                    pl.sinusoide.sinuschat.util.GroupEnded.reason(app, groupId) == null
+                val ok = key != null && (active || HiddenGroups.join(app, groupId, key, secret))
+                if (ok && !active) pl.sinusoide.sinuschat.util.GroupSystemMessages.insert(app, groupId,
+                    pl.sinusoide.sinuschat.util.LocaleManager.wrap(app).getString(R.string.group_joined_you_sys),
+                    idSuffix = "joined_${System.currentTimeMillis()}")
+                val st = if (ok) HiddenGroups.cached(app, groupId) else null
+                val result: Result<Joined> = if (ok) Result.Ok(Joined(
+                    groupId = groupId,
+                    name = clean(st?.name()).ifEmpty { app.getString(R.string.type_community) },
+                    avatarColor = st?.info?.optString("color", "#5288C1") ?: "#5288C1",
+                    avatarUrl = st?.info?.optString("avatar")?.ifEmpty { null }
+                )) else Result.Error("group_invite_invalid")
+                AppExecutor.main {
+                    if (result is Result.Ok) {
+                        app.sendBroadcast(Intent("pl.sinusoide.sinuschat.REFRESH_CONVERSATIONS").setPackage(app.packageName))
+                    }
+                    onDone(result)
+                }
+            }
+            return
+        }
+        val (code, key) = split(token)
         AppExecutor.io {
             val (status, json) = post(app, "/api/group-invite/join", JSONObject().put("code", code))
             val groupId = json?.optString("groupId").orEmpty()

@@ -58,6 +58,8 @@ class NotificationSettingsActivity : AppCompatActivity() {
     private lateinit var optNoGoogle: View
     private lateinit var optFcm: View
     private lateinit var fcmDesc: TextView
+    private lateinit var optUp: View
+    private lateinit var upDesc: TextView
 
     private lateinit var stSystem: TextView
     private lateinit var stBackground: TextView
@@ -206,6 +208,14 @@ class NotificationSettingsActivity : AppCompatActivity() {
             }
             fcmDesc = fcmHolder[0]!!
             addView(optFcm)
+            addView(divider())
+            val upHolder = arrayOfNulls<TextView>(1)
+            optUp = modeRow(R.drawable.ic_link, cPurple, getString(R.string.notif_mode_up),
+                getString(R.string.notif_mode_up_desc), null, upHolder) {
+                chooseUnified()
+            }
+            upDesc = upHolder[0]!!
+            addView(optUp)
         })
 
         content.addView(sectionTitle(getString(R.string.notif_section_status)))
@@ -228,6 +238,12 @@ class NotificationSettingsActivity : AppCompatActivity() {
             addView(divider())
             addView(switchRow(R.drawable.ic_group, cPurple, R.string.notif_msg_groups, R.string.notif_msg_groups_desc,
                 NotificationPrefs.groupsEnabled(context)) { NotificationPrefs.setGroupsEnabled(context, it) })
+            addView(divider())
+            addView(switchRow(R.drawable.ic_info, cTeal, R.string.notif_chat_info, R.string.notif_chat_info_desc,
+                NotificationPrefs.chatInfoEnabled(context)) { NotificationPrefs.setChatInfoEnabled(context, it) })
+            addView(divider())
+            addView(switchRow(R.drawable.ic_heart, cPink, R.string.notif_reactions, R.string.notif_reactions_desc,
+                NotificationPrefs.reactionsEnabled(context)) { NotificationPrefs.setReactionsEnabled(context, it) })
             addView(divider())
             addView(switchRow(R.drawable.ic_notifications_off, cSecondary, R.string.notif_msg_ignore_requests,
                 R.string.notif_msg_ignore_requests_desc,
@@ -410,7 +426,11 @@ class NotificationSettingsActivity : AppCompatActivity() {
                 getString(R.string.notif_hero_quiet),
                 getString(R.string.notif_hero_quiet_desc, NotificationPrefs.formatMinutes(NotificationPrefs.quietTo(this))))
             else -> Quad(R.drawable.ic_notifications, cGreen, getString(R.string.notif_hero_ok),
-                getString(if (mode == PushMode.FCM) R.string.notif_hero_ok_desc_fcm else R.string.notif_hero_ok_desc_ng))
+                getString(when (mode) {
+                    PushMode.FCM -> R.string.notif_hero_ok_desc_fcm
+                    PushMode.UNIFIED -> R.string.notif_hero_ok_desc_up
+                    else -> R.string.notif_hero_ok_desc_ng
+                }))
         }
         heroIcon.setImageResource(icon)
         heroIcon.setColorFilter(color)
@@ -419,8 +439,12 @@ class NotificationSettingsActivity : AppCompatActivity() {
         }
         heroTitle.text = title
         heroDesc.text = desc
-        val pillColor = if (mode == PushMode.FCM) cOrange else cGreen
-        heroPill.text = getString(if (mode == PushMode.FCM) R.string.notif_mode_fcm else R.string.notif_mode_no_google)
+        val pillColor = when (mode) { PushMode.FCM -> cOrange; PushMode.UNIFIED -> cPurple; else -> cGreen }
+        heroPill.text = getString(when (mode) {
+            PushMode.FCM -> R.string.notif_mode_fcm
+            PushMode.UNIFIED -> R.string.notif_mode_up
+            else -> R.string.notif_mode_no_google
+        })
         heroPill.setTextColor(pillColor)
         heroPill.background = GradientDrawable().apply {
             cornerRadius = 14 * dp; setColor((pillColor and 0x00FFFFFF) or 0x24000000)
@@ -433,11 +457,54 @@ class NotificationSettingsActivity : AppCompatActivity() {
         styleOption(optFcm, mode == PushMode.FCM)
         val unavailable = fcmUnavailableReason()
         fcmDesc.text = when {
-            fcmBusy -> getString(R.string.notif_fcm_connecting)
+            fcmBusy && !upBusy -> getString(R.string.notif_fcm_connecting)
             unavailable != null && mode != PushMode.FCM -> unavailable
             else -> getString(R.string.notif_mode_fcm_desc)
         }
         optFcm.alpha = if (unavailable != null && mode != PushMode.FCM) 0.55f else 1f
+        styleOption(optUp, mode == PushMode.UNIFIED)
+        val hasUp = PushManager.hasDistributor(this)
+        upDesc.text = when {
+            fcmBusy && upBusy -> getString(R.string.notif_up_connecting)
+            mode == PushMode.UNIFIED -> PushManager.upDistributorName(this)
+                ?.let { getString(R.string.notif_up_using, it) } ?: getString(R.string.notif_mode_up_desc)
+            !hasUp -> getString(R.string.notif_up_no_distributor)
+            else -> getString(R.string.notif_mode_up_desc)
+        }
+        optUp.alpha = if (!hasUp && mode != PushMode.UNIFIED) 0.55f else 1f
+    }
+
+    private var upBusy = false
+
+    private fun askOpenDistributor() {
+        val pkg = PushManager.savedDistributor(this) ?: return
+        val name = PushManager.appLabel(this, pkg)
+        showSheet(R.drawable.ic_link, cPurple, getString(R.string.notif_up_open_title, name),
+            getString(R.string.notif_up_open_desc, name), getString(R.string.notif_up_open_btn, name), cPurple) {
+            packageManager.getLaunchIntentForPackage(pkg)?.let { safeStart(it) }
+        }
+    }
+
+    private fun chooseUnified() {
+        if (fcmBusy || NotificationPrefs.pushMode(this) == PushMode.UNIFIED) return
+        if (!PushManager.hasDistributor(this)) { PopupHelper.show(this, getString(R.string.notif_up_no_distributor)); return }
+        showSheet(R.drawable.ic_link, cPurple, getString(R.string.notif_up_confirm_title),
+            getString(R.string.notif_up_confirm_desc), getString(R.string.notif_up_confirm_btn), cPurple) {
+            fcmBusy = true; upBusy = true
+            refreshDelivery()
+            PushManager.enableUnified(this) { result ->
+                fcmBusy = false; upBusy = false
+                if (isFinishing) return@enableUnified
+                refreshAll()
+                when (result) {
+                    PushManager.Result.OK -> PopupHelper.showSuccess(this, getString(R.string.notif_up_on))
+                    PushManager.Result.NO_DISTRIBUTOR -> PopupHelper.showError(this, getString(R.string.notif_up_no_distributor))
+                    PushManager.Result.DISTRIBUTOR_STOPPED -> askOpenDistributor()
+                    PushManager.Result.SERVER_UNAVAILABLE -> PopupHelper.showError(this, getString(R.string.notif_up_no_server))
+                    else -> PopupHelper.showError(this, getString(R.string.notif_up_failed))
+                }
+            }
+        }
     }
 
     private fun fcmUnavailableReason(): String? = when {
@@ -449,11 +516,11 @@ class NotificationSettingsActivity : AppCompatActivity() {
 
     private fun refreshStatus() {
         setState(stSystem, notificationsAllowed(), R.string.notif_state_on, R.string.notif_state_off)
-        if (NotificationPrefs.pushMode(this) == PushMode.FCM && !backgroundUnrestricted())
+        if (NotificationPrefs.onDemand(this) && !backgroundUnrestricted())
             setState(stBackground, true, R.string.notif_state_not_needed, R.string.notif_state_restricted)
         else setState(stBackground, backgroundUnrestricted(), R.string.notif_state_unrestricted, R.string.notif_state_restricted)
         if (Build.VERSION.SDK_INT >= 34) setState(stFullScreen, fullScreenAllowed(), R.string.notif_state_allowed, R.string.notif_state_off)
-        if (NotificationPrefs.pushMode(this) == PushMode.FCM && !WebSocketManager.isConnected())
+        if (NotificationPrefs.onDemand(this) && !WebSocketManager.isConnected())
             setState(stServer, true, R.string.notif_state_on_demand, R.string.notif_state_disconnected)
         else setState(stServer, WebSocketManager.isConnected(), R.string.notif_state_connected, R.string.notif_state_disconnected)
     }
@@ -537,7 +604,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
                     PushManager.Result.NOT_BUILT -> PopupHelper.showError(this, getString(R.string.notif_fcm_not_built))
                     PushManager.Result.NO_PLAY_SERVICES -> PopupHelper.showError(this, getString(R.string.notif_fcm_no_play))
                     PushManager.Result.SERVER_UNAVAILABLE -> PopupHelper.showError(this, getString(R.string.notif_fcm_no_server))
-                    PushManager.Result.FAILED -> PopupHelper.showError(this, getString(R.string.notif_fcm_failed))
+                    else -> PopupHelper.showError(this, getString(R.string.notif_fcm_failed))
                 }
             }
         }

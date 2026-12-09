@@ -18,3 +18,8 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+-keep class org.bouncycastle.pqc.crypto.mlkem.** { *; }
+-keep class org.bouncycastle.pqc.crypto.mldsa.** { *; }
+-dontwarn org.bouncycastle.**
+-keep class org.conscrypt.** { *; }
+-dontwarn org.conscrypt.**

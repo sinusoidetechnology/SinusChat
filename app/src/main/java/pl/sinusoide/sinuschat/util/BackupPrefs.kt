@@ -154,6 +154,7 @@ object BackupPrefs {
     fun recoveryKeyCreatedMs(ctx: Context): Long = prefs(ctx).getLong(KEY_RECOVERY_AT, 0L)
 
     fun setRecoveryKey(ctx: Context, key: RecoveryKey, createdMs: Long = System.currentTimeMillis()): Boolean {
+        val old = try { recoveryKey(ctx) } catch (_: Throwable) { null }
         val sealed = pl.sinusoide.sinuschat.crypto.DbKeyManager.seal(SEAL_LABEL, key.toStorage().toByteArray(Charsets.US_ASCII))
         val ok = if (sealed != null) {
             val saved = prefs(ctx).edit().putString(KEY_RECOVERY_SEALED, sealed).commit()
@@ -169,6 +170,8 @@ object BackupPrefs {
                 .putLong(KEY_RECOVERY_AT, createdMs)
                 .apply()
             pl.sinusoide.sinuschat.crypto.DbKeyManager.syncUnlockCopiesAsync(ctx)
+            LoginLock.onKeyChanged(ctx)
+            pl.sinusoide.sinuschat.messenger.GroupVault.onKeyChanged(ctx, old)
         }
         return ok
     }

@@ -50,6 +50,10 @@ class AccountSettingsActivity : AppCompatActivity() {
         emailView.text = accountLine()
     }
 
+    private val toKeyLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) recreate()
+    }
+
     private val anon get() = pl.sinusoide.sinuschat.setup.AnonAccount.isCurrent(this)
 
     private fun accountLine(): String =
@@ -193,6 +197,11 @@ class AccountSettingsActivity : AppCompatActivity() {
             manage.addView(row(R.drawable.ic_mail, accent, getString(R.string.settings_change_email),
                 getString(R.string.settings_change_email_sub), primary, secondary) {
                 changeEmailLauncher.launch(Intent(this, ChangeEmailActivity::class.java))
+            })
+            manage.addView(divider(card))
+            manage.addView(row(R.drawable.ic_key, accent, getString(R.string.to_key_row_title),
+                getString(R.string.to_key_row_sub), primary, secondary) {
+                toKeyLauncher.launch(Intent(this, EmailToKeyActivity::class.java))
             })
             manage.addView(divider(card))
         }

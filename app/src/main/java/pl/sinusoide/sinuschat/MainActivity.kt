@@ -171,12 +171,16 @@ class MainActivity : AppCompatActivity() {
             handleIntent(intent)
             ensureNotificationPermission()
             ensureFullScreenCallPermission()
+            ensureBackgroundAllowed()
+            checkLoginRequest(intent.getBooleanExtra(pl.sinusoide.sinuschat.util.LoginLock.EXTRA_REQUEST, false))
             pl.sinusoide.sinuschat.push.PushManager.syncOnStart(this)
             val appCtx = applicationContext
             pl.sinusoide.sinuschat.util.AppExecutor.io {
                 pl.sinusoide.sinuschat.crypto.SignalProtocol.ensureKeysUploaded(appCtx)
                 pl.sinusoide.sinuschat.crypto.ProfileCrypto.ensureSynced(appCtx)
                 pl.sinusoide.sinuschat.util.BlockList.syncServer(appCtx)
+                pl.sinusoide.sinuschat.messenger.HiddenGroups.refreshColors(appCtx)
+                pl.sinusoide.sinuschat.messenger.GroupVault.sync(appCtx)
             }
         } catch (e: Throwable) {
             Log.e("MainActivity", "CRITICAL CRASH IN ONCREATE", e)
@@ -190,6 +194,35 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+        if (intent.getBooleanExtra(pl.sinusoide.sinuschat.util.LoginLock.EXTRA_REQUEST, false)) checkLoginRequest(true)
+    }
+
+    private fun checkLoginRequest(force: Boolean) {
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        if (!lock.available(this) || (!force && !lock.isOn(this))) return
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val at = lock.pendingRequest(this) ?: return@io
+            pl.sinusoide.sinuschat.util.AppExecutor.main { if (!isFinishing && !isDestroyed) showLoginRequest(at) }
+        }
+    }
+
+    private fun showLoginRequest(at: Long) {
+        val lock = pl.sinusoide.sinuschat.util.LoginLock
+        val ready = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            .format(java.util.Date(at + lock.days(this).coerceAtLeast(1) * 24 * 3600_000L))
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+            .setTitle(R.string.login_req_notif_title)
+            .setMessage(getString(R.string.login_req_dialog, ready))
+            .setPositiveButton(R.string.login_req_reject) { _, _ ->
+                pl.sinusoide.sinuschat.util.AppExecutor.io {
+                    val ok = lock.reject(this)
+                    pl.sinusoide.sinuschat.util.AppExecutor.main {
+                        if (!isFinishing) PopupHelper.show(this, getString(if (ok) R.string.login_req_rejected else R.string.login_req_reject_failed))
+                    }
+                }
+            }
+            .setNegativeButton(R.string.login_req_its_me, null)
+            .show()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -197,6 +230,9 @@ class MainActivity : AppCompatActivity() {
         if (!url.isNullOrEmpty()) {
             Log.d("MainActivity", "Received URL: $url")
         }
+        val inviteId = intent?.getStringExtra("group_invite") ?: return
+        intent.removeExtra("group_invite")
+        pl.sinusoide.sinuschat.messenger.GroupInvites.openSheet(this, inviteId)
     }
 
     private fun requestBatteryExemption() {
@@ -214,6 +250,20 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             android.util.Log.w("MainActivity", "battery exemption: ${e.message}")
         }
+    }
+
+    private fun ensureBackgroundAllowed() {
+        if (!MessageListenerService.onDemand(this)) return
+        if (!pl.sinusoide.sinuschat.util.BackgroundBlock.shouldAsk(this)) return
+        pl.sinusoide.sinuschat.util.BackgroundBlock.asked(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+            .setTitle(R.string.bg_blocked_title)
+            .setMessage(R.string.bg_blocked_message)
+            .setPositiveButton(R.string.bg_blocked_open) { _, _ ->
+                pl.sinusoide.sinuschat.util.BackgroundBlock.openSettings(this)
+            }
+            .setNegativeButton(R.string.fsi_perm_later, null)
+            .show()
     }
 
     private fun ensureFullScreenCallPermission() {

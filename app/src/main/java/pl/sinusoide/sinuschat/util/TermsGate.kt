@@ -28,6 +28,7 @@ object TermsGate {
 
     fun required(ctx: Context): Boolean {
         if (!SetupActivity.isSetupDone(ctx) || SetupActivity.wizardStep(ctx) != null) return false
+        if (SetupActivity.acceptedLatestPending(ctx)) return false
         val accepted = SetupActivity.acceptedTermsVersion(ctx) ?: return true
         return accepted < newest(ctx)
     }
@@ -44,6 +45,7 @@ object TermsGate {
             try {
                 val remote = fetch(app) ?: return@io
                 p.edit().putString(KEY_REMOTE, remote).putLong(KEY_LAST, System.currentTimeMillis()).apply()
+                SetupActivity.settleLatestTerms(app, remote)
                 if (required(app)) AppExecutor.main { onRequired() }
             } finally {
                 checking = false

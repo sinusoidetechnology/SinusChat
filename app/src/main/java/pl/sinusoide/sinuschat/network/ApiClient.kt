@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 object ApiClient {
 
-    const val BASE_URL = "https://api.sinusoide.pl"
+    const val BASE_URL = "https://" + pl.sinusoide.sinuschat.BuildConfig.API_HOST
     private const val PREFS   = "sinuschat_api"
     private const val KEY_JWT = "jwt_token"
     private const val KEY_AUTH_PROOF     = "auth_proof"
@@ -23,7 +23,7 @@ object ApiClient {
 
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    val http: OkHttpClient = OkHttpClient.Builder()
+    val http: OkHttpClient = PqTls.apply(OkHttpClient.Builder())
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -35,7 +35,7 @@ object ApiClient {
         if (!PrivacySettings.isTorEnabled(context)) return http
         val torPort = pl.sinusoide.sinuschat.tor.TorManager.socksPort
         torClient?.let { (port, client) -> if (port == torPort) return client }
-        val client = OkHttpClient.Builder()
+        val client = PqTls.apply(OkHttpClient.Builder())
             .connectTimeout(90, TimeUnit.SECONDS)
             .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(90, TimeUnit.SECONDS)
@@ -403,11 +403,13 @@ object ApiClient {
                     put("keyUpdatedAt", pl.sinusoide.sinuschat.crypto.E2EManager.getKeyCreatedAt(context))
                     put("deviceId",     pl.sinusoide.sinuschat.util.DeviceId.get(context))
                     getAuthProof(context)?.let { put("authProof", it) }
+                    pl.sinusoide.sinuschat.util.LoginLock.attach(context, this)
                 }
                 val result = post("/api/register", body, context)
                 val token  = result?.optString("token") ?: ""
                 if (token.isNotEmpty()) {
                     saveToken(context, token)
+                    result?.let { pl.sinusoide.sinuschat.util.LoginLock.adopt(context, it.optInt("loginLockDays", 0)) }
                     result?.optStringOrNull("ntfyTopic")?.let {
                         NtfyManager.saveTopic(context, it)
                     }
@@ -477,6 +479,19 @@ object ApiClient {
         pl.sinusoide.sinuschat.util.NetState.serverReached()
         try { resp.headers.getDate("Date")?.let { ServerTime.syncCoarse(it.time) } } catch (_: Exception) {}
     }
+
+    fun postWithCode(path: String, body: JSONObject, context: Context? = null): Pair<Int, String>? = try {
+        val req = Request.Builder()
+            .url("$BASE_URL$path")
+            .post(body.toString().toRequestBody(JSON_TYPE))
+            .apply { context?.let { header("Authorization", "Bearer ${getToken(it) ?: ""}") } }
+            .build()
+        val client = if (context != null) httpClient(context) else http
+        client.newCall(req).execute().use { resp ->
+            noteServerClock(resp)
+            resp.code to (resp.body?.string() ?: "")
+        }
+    } catch (e: Exception) { Log.e("ApiClient", "POST $path", e); null }
 
     fun getWithCode(path: String, context: Context): Pair<Int, String>? = try {
         val req = Request.Builder()

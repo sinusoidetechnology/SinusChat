@@ -121,13 +121,23 @@ object PcLinkHub {
         startPresencePoll()
         startProgressPoll()
         keepServerLink(ctx.applicationContext)
+        PcLinkThemes.register(ctx)
         worker.execute {
             val locked = isLocked()
             connection.send(LinkFrame.PhoneState(locked))
             if (!locked) {
                 ensureObserver()
                 connection.send(PcLinkProfile.frame(ctx.applicationContext))
+                connection.send(PcLinkProfile.privacy(ctx.applicationContext))
             }
+        }
+    }
+
+    fun onPrivacyChanged() {
+        val ctx = app ?: return
+        if (sessions.isEmpty()) return
+        worker.execute {
+            if (!isLocked()) broadcast(PcLinkProfile.privacy(ctx))
         }
     }
 
@@ -213,6 +223,16 @@ object PcLinkHub {
                 }
             }
             is LinkFrame.OpenOnPhone -> PcHandoff.request(ctx, frame.section)
+            is LinkFrame.PrivacySet -> worker.execute {
+                if (!isLocked() && !PcLinkProfile.applyPrivacy(ctx, frame.key, frame.on)) broadcast(PcLinkProfile.privacy(ctx))
+            }
+            is LinkFrame.CaptureAttempt -> worker.execute {
+                if (isLocked() || frame.conv.isEmpty() || GroupRepository.isGroup(frame.conv)) return@execute
+                val me = me(ctx)
+                val other = otherOf(frame.conv, me) ?: return@execute
+                if (pl.sinusoide.sinuschat.util.CaptureGuard.peerBlocks(ctx, other))
+                    pl.sinusoide.sinuschat.util.CaptureGuard.notifyAttempt(ctx, frame.conv, me, other, duringCall = false)
+            }
             is LinkFrame.TranslateSendChoice -> if (frame.cancel) {
                 pendingSends.remove(frame.id)?.conn?.send(LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_CANCELLED))
             } else resolvePending(frame.id, frame.translated)
@@ -288,6 +308,11 @@ object PcLinkHub {
             is LinkFrame.CallStart, is LinkFrame.CallAccept, is LinkFrame.CallSignal, is LinkFrame.CallEnd ->
                 if (isLocked() && frame is LinkFrame.CallStart) connection.send(LinkFrame.CallEnd(frame.call, LinkFrame.CALL_FAILED))
                 else PcLinkCalls.onFrame(ctx, connection, frame)
+            is LinkFrame.ChatThemeRequest, is LinkFrame.ChatThemeSet ->
+                if (isLocked()) {
+                    if (frame is LinkFrame.ChatThemeSet) PcLinkMedia.takeStaged(frame.imageReq, Long.MAX_VALUE)?.delete()
+                    connection.send(LinkFrame.PhoneState(true))
+                } else PcLinkThemes.onFrame(ctx, connection, frame)
             is LinkFrame.GroupRequest, is LinkFrame.GroupUpdate, is LinkFrame.GroupMemberAction, is LinkFrame.GroupLeave ->
                 if (isLocked()) connection.send(LinkFrame.PhoneState(true))
                 else {
@@ -627,8 +652,7 @@ object PcLinkHub {
             }
         }
         f.verified?.let { on ->
-            if (!on) pl.sinusoide.sinuschat.util.SecurityUtils.storeContactKey(ctx, other, "")
-            else peerKey(ctx, other)?.let { pl.sinusoide.sinuschat.util.SecurityUtils.storeContactKey(ctx, other, it) }
+            if (on) pl.sinusoide.sinuschat.util.SecurityUtils.currentSafetyKey(ctx, other)?.let { pl.sinusoide.sinuschat.util.SecurityUtils.setVerified(ctx, other, it) }
         }
         f.blocked?.let { on -> if (on) BlockList.block(ctx, other) else BlockList.unblock(ctx, other) }
         if (f.clearChat) MessageRepository.clearChatLocal(ctx, conv)
@@ -637,15 +661,10 @@ object PcLinkHub {
         }
     }
 
-    private fun peerKey(ctx: Context, hash: String): String? =
-        ApiClient.getObject("/api/user/$hash", ctx)?.optStringOrNull("e2e_public_key")
-
     private fun safetyNumber(ctx: Context, conv: String, me: String, other: String): LinkFrame.SafetyNumber {
-        val mine = peerKey(ctx, me) ?: return LinkFrame.SafetyNumber(conv, ok = false)
-        val theirs = peerKey(ctx, other) ?: return LinkFrame.SafetyNumber(conv, ok = false)
-        val rows = pl.sinusoide.sinuschat.util.SecurityUtils.generateSafetyNumber(mine, theirs)
-        val verified = pl.sinusoide.sinuschat.util.SecurityUtils.getStoredPublicKey(ctx, other) == theirs
-        return LinkFrame.SafetyNumber(conv, rows, verified)
+        val s = pl.sinusoide.sinuschat.util.SecurityUtils.loadSafety(ctx, me, other) ?: return LinkFrame.SafetyNumber(conv, ok = false)
+        val verified = pl.sinusoide.sinuschat.util.SecurityUtils.verifiedKey(ctx, other) == s.otherKey
+        return LinkFrame.SafetyNumber(conv, s.rows, verified)
     }
 
     private fun pushPinned(conv: String, conn: LinkConnection) {
@@ -1038,7 +1057,8 @@ object PcLinkHub {
                 lastSeen = if (cut) 0L else live?.lastSeen ?: localTime(serverSeen),
                 avatar = avatarToken(ctx, if (isGroup) id else peer),
                 pinnedAt = pins[id] ?: 0L,
-                blocked = !isGroup && BlockList.isBlocked(ctx, peer)
+                blocked = !isGroup && BlockList.isBlocked(ctx, peer),
+                secure = !isGroup && pl.sinusoide.sinuschat.util.CaptureGuard.peerBlocks(ctx, peer)
             )
         }
         val (top, rest) = out.sortedByDescending { it.lastAt }.partition { it.pinnedAt > 0L }

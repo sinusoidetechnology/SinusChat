@@ -359,6 +359,42 @@ object MessageNotifier {
 
     @Volatile var openBubble: String? = null
 
+    private fun quietFor(context: Context, convId: String): Boolean {
+        if (pl.sinusoide.sinuschat.messenger.MessageListenerService.currentlyOpenConversationId == convId) return true
+        val mute = context.getSharedPreferences("sinuschat_mute", Context.MODE_PRIVATE)
+        val until = try { mute.getLong("mute_$convId", 0L) } catch (_: ClassCastException) {
+            if (mute.getBoolean("mute_$convId", false)) Long.MAX_VALUE else 0L
+        }
+        if (until == Long.MAX_VALUE || until > System.currentTimeMillis()) return true
+        return !NotificationPrefs.allowMessage(context, convId)
+    }
+
+    fun showDecision(context: Context, convId: String, otherHash: String, text: String) {
+        if (quietFor(context, convId)) return
+        show(context, convId, otherHash, text)
+    }
+
+    fun showChatInfo(context: Context, convId: String, otherHash: String, text: String) {
+        if (convId.isEmpty() || text.isEmpty() || !NotificationPrefs.chatInfoEnabled(context) || quietFor(context, convId)) return
+        show(context, convId, otherHash, text, silent = true)
+    }
+
+    private val undeliveredAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun showUndelivered(context: Context, convId: String, otherHash: String, text: String) {
+        if (!NotificationPrefs.undeliveredNotice(context) || quietFor(context, convId)) return
+        val now = System.currentTimeMillis()
+        val last = undeliveredAt[convId] ?: 0L
+        if (now - last < 10 * 60_000L) return
+        undeliveredAt[convId] = now
+        show(context, convId, otherHash, text, silent = true)
+    }
+
+    fun showReaction(context: Context, convId: String, fromHash: String, emoji: String) {
+        if (fromHash.isEmpty() || emoji.isBlank() || !NotificationPrefs.reactionsEnabled(context) || quietFor(context, convId)) return
+        show(context, convId, fromHash, context.getString(R.string.notif_reaction_text, emoji.take(16)))
+    }
+
     fun dismiss(context: Context, convId: String) {
         if (convId.isEmpty()) return
         val id = convId.hashCode()
@@ -447,6 +483,35 @@ object MessageNotifier {
         } catch (e: SecurityException) { Log.w(TAG, "Notif denied", e) }
     }
 
+    fun showGroupInvite(context: Context, groupId: String, text: String) {
+        createChannel(context)
+        val pi = PendingIntent.getActivity(
+            context, ("invite$groupId").hashCode(),
+            Intent(context, MainActivity::class.java).putExtra("group_invite", groupId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, channelId(context))
+            .setSmallIcon(R.drawable.ic_stat_name)
+            .setContentTitle(context.getString(R.string.group_invite_notif_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setColor(0xFF5288C1.toInt())
+            .setSilent(NotificationPrefs.silentMessage(context))
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(("invite$groupId").hashCode(), notif)
+            NotificationSound.alert(context, false)
+        } catch (e: SecurityException) { Log.w(TAG, "Notif denied", e) }
+    }
+
+    fun dismissGroupInvite(context: Context, groupId: String) {
+        try { NotificationManagerCompat.from(context).cancel(("invite$groupId").hashCode()) } catch (_: Exception) {}
+    }
+
     fun showPendingSummary(context: Context, count: Int) {
         createChannel(context)
         val pi = PendingIntent.getActivity(
@@ -456,7 +521,8 @@ object MessageNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         if (!NotificationPrefs.messagesEnabled(context) && !NotificationPrefs.groupsEnabled(context)) return
-        val text = context.resources.getQuantityString(R.plurals.pending_messages_waiting, count, count)
+        val text = if (count > 0) context.resources.getQuantityString(R.plurals.pending_messages_waiting, count, count)
+            else context.getString(R.string.pending_messages_unknown)
         val notif = NotificationCompat.Builder(context, channelId(context))
             .setSmallIcon(R.drawable.ic_stat_name)
             .setContentTitle(context.getString(R.string.app_name))

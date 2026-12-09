@@ -40,12 +40,14 @@ object GroupCallHub {
     }
 
     fun send(type: String, groupId: String, extra: JSONObject? = null): Boolean {
+        if (pl.sinusoide.sinuschat.messenger.HiddenGroups.isHidden(groupId)) return HiddenCallRoom.send(type, groupId, extra)
         val msg = JSONObject(extra?.toString() ?: "{}").put("type", type).put("conversationId", groupId)
         return WebSocketManager.send(msg)
     }
 
     fun query(context: Context, groupId: String) {
         if (!groupId.startsWith("g_")) return
+        if (pl.sinusoide.sinuschat.messenger.HiddenGroups.isHidden(groupId)) { send("gcall_query", groupId); return }
         if (!WebSocketManager.isConnected()) WebSocketManager.connect(context.applicationContext)
         send("gcall_query", groupId)
     }

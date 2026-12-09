@@ -27,7 +27,8 @@ object DiagnosticsSummary {
         line(live || onDemand, if (onDemand && !live) "live connection (on demand, FCM)" else "live connection")
         line(NotificationManagerCompat.from(context).areNotificationsEnabled(), "notifications")
         val pm = context.getSystemService(android.os.PowerManager::class.java)
-        if (onDemand) line(true, "battery optimization (not needed with FCM)")
+        if (onDemand && BackgroundBlock.recent(context)) line(false, "background start blocked by system (autostart / battery saver)")
+        else if (onDemand) line(true, "battery optimization (not needed with FCM)")
         else line(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true, "battery optimization off")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val am = context.getSystemService(android.app.AlarmManager::class.java)
@@ -39,6 +40,29 @@ object DiagnosticsSummary {
             line(cm.restrictBackgroundStatus != android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED,
                 "background data allowed")
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            line(am?.isBackgroundRestricted != true, "background activity not restricted")
+            val bucket = context.getSystemService(android.app.usage.UsageStatsManager::class.java)?.appStandbyBucket ?: 0
+            val bucketName = when (bucket) {
+                5 -> "exempted"; 10 -> "active"; 20 -> "working_set"; 30 -> "frequent"
+                40 -> "rare"; 45 -> "restricted"; else -> bucket.toString()
+            }
+            line(bucket in 1..30, "standby bucket: $bucketName")
+        }
+        val msgChannel = try {
+            NotificationManagerCompat.from(context).getNotificationChannel(MessageNotifier.channelId(context))
+        } catch (_: Exception) { null }
+        if (msgChannel != null) line(msgChannel.importance != android.app.NotificationManager.IMPORTANCE_NONE, "message notification channel")
+        val maker = Build.MANUFACTURER.lowercase()
+        if (maker in setOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme", "oneplus")) {
+            sb.appendLine("[INFO] ${Build.MANUFACTURER}: autostart / app launch settings cannot be read by the app, check them by hand")
+        }
+        pm?.let { sb.appendLine("[INFO] power saver: ${onOff(it.isPowerSaveMode)}") }
+        fun at(ms: Long) = if (ms <= 0L) "never" else java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(ms))
+        sb.appendLine("[INFO] last push wake: ${at(DeliveryTrace.last(context, "wake"))} · last live connection: ${at(DeliveryTrace.last(context, "ws up"))}")
+        val receiptsWaiting = context.getSharedPreferences("sinuschat_receipts", Context.MODE_PRIVATE).all.size
+        sb.appendLine("[INFO] receipts waiting to resend: $receiptsWaiting · frames waiting for unlock: ${LockedInbox.size(context)}")
         val dbError = pl.sinusoide.sinuschat.crypto.DbKeyManager.getMigrationError(context)
         val dbEncrypted = pl.sinusoide.sinuschat.crypto.DbCrypto.isDbEncrypted(context) ||
             !pl.sinusoide.sinuschat.crypto.DbCrypto.dbExists(context)
@@ -51,6 +75,12 @@ object DiagnosticsSummary {
         AppExits.report(context).takeIf { it.isNotEmpty() }?.let {
             sb.appendLine()
             sb.appendLine("Recent app exits (Android):")
+            sb.appendLine(it)
+        }
+        val traceBudget = minOf(6000, (REPORT_LIMIT - sb.length) / 2).coerceAtLeast(1000)
+        DeliveryTrace.report(context, traceBudget).takeIf { it.isNotEmpty() }?.let {
+            sb.appendLine()
+            sb.appendLine("Delivery trace (last 48 h; ids are the first 6 characters of random message ids):")
             sb.appendLine(it)
         }
         LinkLog.report(context, (REPORT_LIMIT - sb.length - 64).coerceAtLeast(1000)).takeIf { it.isNotEmpty() }?.let {

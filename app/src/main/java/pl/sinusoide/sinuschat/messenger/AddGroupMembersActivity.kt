@@ -230,16 +230,25 @@ class AddGroupMembersActivity : AppCompatActivity() {
         justToggled = null
     }
 
+    private var adding = false
+
     private fun addSelected() {
-        if (selected.isEmpty()) return
+        if (selected.isEmpty() || adding) return
+        adding = true
         val hashes = selected.keys.toList()
         var done = 0; var ok = 0
         for (hash in hashes) {
             GroupRepository.addMember(this, groupId, hash) { success ->
                 done++; if (success) ok++
                 if (done == hashes.size) {
-                    PopupHelper.showSuccess(this, getString(R.string.added_count_format, ok))
-                    setResult(RESULT_OK); finish()
+                    if (isFinishing || isDestroyed) return@addMember
+                    if (ok > 0) {
+                        PopupHelper.showSuccess(this, getString(R.string.added_count_format, ok))
+                        setResult(RESULT_OK); finish()
+                    } else {
+                        adding = false
+                        PopupHelper.showError(this, GroupRepository.failMessage(this))
+                    }
                 }
             }
         }

@@ -85,6 +85,14 @@ class VerifyCodeFragment : Fragment() {
         view.post { if (isAdded && view.hasWindowFocus()) checkClipboard() }
 
         if (reverify && savedInstanceState == null && email.isNotEmpty()) resendCode()
+        if (arguments?.getBoolean("resume", false) == true && savedInstanceState == null && email.isNotEmpty()) {
+            arguments?.putBoolean("resume", false)
+            if (pl.sinusoide.sinuschat.network.ApiClient.getAuthProof(requireContext()) != null) {
+                verified = true
+                btnVerify.isEnabled = false
+                view.post { if (isAdded) afterVerified() }
+            } else resendCode()
+        }
 
         listOf(view.findViewById<View>(R.id.verify_title), infoText, edit, codeInput, btnVerify, btnResend)
             .forEachIndexed { i, v ->
@@ -230,22 +238,28 @@ class VerifyCodeFragment : Fragment() {
             }
             return
         }
-        val pending = SetupActivity.pendingRegistration(requireContext())
-        if (pending != null) {
-            progress.visibility = View.VISIBLE
-            val app = requireContext().applicationContext
-            pl.sinusoide.sinuschat.util.AppExecutor.io {
-                val r = AccountRegistration.register(app, pending.email, pending.displayName)
-                pl.sinusoide.sinuschat.util.AppExecutor.main {
-                    if (!isAdded) return@main
-                    progress.visibility = View.GONE
-                    if (r is AccountRegistration.Result.Ok) {
-                        SetupActivity.clearPendingRegistration(app)
-                        pl.sinusoide.sinuschat.util.ProfileSync.pullMissing(app)
-                        (activity as? SetupActivity)?.finishSetup()
-                    } else showError(getString(R.string.error_server_connect))
-                }
+        lockCheck(false)
+    }
+
+    private fun lockCheck(startWait: Boolean) {
+        val app = requireContext().applicationContext
+        if (AnonAccount.isAnonId(email)) { proceedAfterVerified(); return }
+        progress.visibility = View.VISIBLE
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val r = pl.sinusoide.sinuschat.util.LoginLock.check(app, SetupActivity.accountHashOf(email), startWait)
+            pl.sinusoide.sinuschat.util.AppExecutor.main {
+                if (!isAdded) return@main
+                progress.visibility = View.GONE
+                if (r is AccountRegistration.Result.Locked) {
+                    (activity as? SetupActivity)?.showLoginLocked(r, email) { wait -> if (isAdded) lockCheck(wait) }
+                } else proceedAfterVerified()
             }
+        }
+    }
+
+    private fun proceedAfterVerified() {
+        if (SetupActivity.pendingRegistration(requireContext()) != null) {
+            registerPending(false)
             return
         }
         if (SetupActivity.restoreWanted(requireContext())) {
@@ -258,11 +272,35 @@ class VerifyCodeFragment : Fragment() {
         (activity as? SetupActivity)?.navigateTo(fragment)
     }
 
+    private fun registerPending(startWait: Boolean) {
+        val pending = SetupActivity.pendingRegistration(requireContext()) ?: return
+        progress.visibility = View.VISIBLE
+        val app = requireContext().applicationContext
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val r = AccountRegistration.register(app, pending.email, pending.displayName, startWait = startWait)
+            pl.sinusoide.sinuschat.util.AppExecutor.main {
+                if (!isAdded) return@main
+                progress.visibility = View.GONE
+                when (r) {
+                    is AccountRegistration.Result.Ok -> {
+                        SetupActivity.clearPendingRegistration(app)
+                        pl.sinusoide.sinuschat.util.ProfileSync.pullMissing(app)
+                        (activity as? SetupActivity)?.finishSetup()
+                    }
+                    is AccountRegistration.Result.Locked ->
+                        (activity as? SetupActivity)?.showLoginLocked(r, email) { wait -> if (isAdded) registerPending(wait) }
+                    else -> showError(getString(R.string.error_server_connect))
+                }
+            }
+        }
+    }
+
     private fun resendCode() {
         Thread {
             try {
                 val (_, text) = post("$AUTH_URL?action=send",
-                    "action=send&email=${java.net.URLEncoder.encode(email, "UTF-8")}",
+                    "action=send&email=${java.net.URLEncoder.encode(email, "UTF-8")}" +
+                        "&lang=" + (pl.sinusoide.sinuschat.SinusApp.appContext?.let { pl.sinusoide.sinuschat.util.LocaleManager.getEffective(it) } ?: "pl"),
                     "application/x-www-form-urlencoded", 15_000, 20_000)
                 val json = JSONObject(text)
                 activity?.runOnUiThread {

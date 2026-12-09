@@ -9,7 +9,8 @@ object NotificationPrefs {
 
     enum class PushMode(val key: String) {
         NO_GOOGLE("no_google"),
-        FCM("fcm");
+        FCM("fcm"),
+        UNIFIED("unifiedpush");
 
         companion object {
             fun from(key: String?) = entries.firstOrNull { it.key == key } ?: NO_GOOGLE
@@ -31,6 +32,7 @@ object NotificationPrefs {
     private fun setBool(ctx: Context, key: String, v: Boolean) = prefs(ctx).edit().putBoolean(key, v).apply()
 
     fun pushMode(ctx: Context) = PushMode.from(prefs(ctx).getString("push_mode", null))
+    fun onDemand(ctx: Context) = pushMode(ctx) != PushMode.NO_GOOGLE
     fun setPushMode(ctx: Context, mode: PushMode) {
         prefs(ctx).edit().putString("push_mode", mode.key).commit()
     }
@@ -71,6 +73,12 @@ object NotificationPrefs {
     fun updateNotices(ctx: Context) = bool(ctx, "update_notices", true)
     fun setUpdateNotices(ctx: Context, v: Boolean) = setBool(ctx, "update_notices", v)
     fun setMissedCallsEnabled(ctx: Context, v: Boolean) = setBool(ctx, "missed_calls", v)
+
+    fun chatInfoEnabled(ctx: Context) = bool(ctx, "chat_info", true)
+    fun setChatInfoEnabled(ctx: Context, v: Boolean) = setBool(ctx, "chat_info", v)
+
+    fun reactionsEnabled(ctx: Context) = bool(ctx, "reactions", true)
+    fun setReactionsEnabled(ctx: Context, v: Boolean) = setBool(ctx, "reactions", v)
 
     fun groupAddedEnabled(ctx: Context) = bool(ctx, "group_added", true)
     fun setGroupAddedEnabled(ctx: Context, v: Boolean) = setBool(ctx, "group_added", v)
