@@ -21,13 +21,14 @@ class LinkHandshakeTest {
     private fun <T> withServer(
         authorize: (Int, ByteArray) -> LinkAuthorization,
         tokens: List<ByteArray> = emptyList(),
+        psks: List<ByteArray> = emptyList(),
         client: (Socket) -> T
     ): Pair<Result<LinkChannel>, Result<T>> {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
             val serverSide = CompletableFuture<Result<LinkChannel>>()
             thread {
                 server.accept().use { s ->
-                    val r = runCatching { LinkHandshake.accept(s, phone, { tokens }, authorize) }
+                    val r = runCatching { LinkHandshake.accept(s, phone, { tokens }, { psks }, authorize) }
                     serverSide.complete(r)
                     r.getOrNull()?.let { ch -> runCatching { ch.write(ch.read() ?: LinkFrame.Bye("none")) } }
                 }
@@ -56,13 +57,37 @@ class LinkHandshakeTest {
         assertEquals(LinkFrame.Hello("PC", "test"), echo)
     }
 
+    private val psk = LinkCrypto.randomBytes(LinkHandshake.PSK_BYTES)
+
+    @Test
+    fun pairingAgreesOnResumePsk() {
+        val code = PairingCode.create(pc.publicBytes)
+        val (server, client) = withServer({ _, _ -> LinkAuthorization.Accept(code.token) }, listOf(code.token)) { s ->
+            LinkHandshake.connect(s, pc, LinkMode.Pair(code.token)).resumePsk
+        }
+        val a = assertNotNull(server.getOrThrow().resumePsk)
+        val b = assertNotNull(client.getOrThrow())
+        assertContentEquals(a, b)
+        assertEquals(LinkHandshake.PSK_BYTES, a.size)
+        assertTrue(!a.contentEquals(code.token))
+    }
+
+    @Test
+    fun resumeWithWrongPskFails() {
+        val (server, client) = withServer({ _, _ -> LinkAuthorization.Accept(psk) }, psks = listOf(psk)) { s ->
+            LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes, LinkCrypto.randomBytes(LinkHandshake.PSK_BYTES)))
+        }
+        assertTrue(server.isFailure)
+        assertFailsWith<java.io.IOException> { client.getOrThrow() }
+    }
+
     @Test
     fun resumeWithKnownKeys() {
         val (server, client) = withServer({ mode, key ->
-            if (mode == LinkHandshake.MODE_RESUME && LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(ByteArray(0))
+            if (mode == LinkHandshake.MODE_RESUME && LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(psk)
             else LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
-        }) { s ->
-            val ch = LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes))
+        }, psks = listOf(psk)) { s ->
+            val ch = LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes, psk))
             ch.write(LinkFrame.Ping(7))
             ch.read()
         }
@@ -74,9 +99,9 @@ class LinkHandshakeTest {
     fun unknownPcIsRejected() {
         val stranger = LinkIdentity.generate()
         val (server, client) = withServer({ _, key ->
-            if (LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(ByteArray(0))
+            if (LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(psk)
             else LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
-        }) { s -> LinkHandshake.connect(s, stranger, LinkMode.Resume(phone.publicBytes)) }
+        }, psks = listOf(psk)) { s -> LinkHandshake.connect(s, stranger, LinkMode.Resume(phone.publicBytes, psk)) }
         assertTrue(server.isFailure)
         val e = assertFailsWith<LinkRejected> { client.getOrThrow() }
         assertEquals(LinkHandshake.REJECT_UNKNOWN_DEVICE, e.code)
@@ -86,7 +111,7 @@ class LinkHandshakeTest {
     fun wrongPairingTokenFails() {
         val code = PairingCode.create(pc.publicBytes)
         val (server, client) = withServer({ _, _ -> LinkAuthorization.Accept(code.token) }, listOf(code.token)) { s ->
-            LinkHandshake.connect(s, pc, LinkMode.Pair(LinkCrypto.randomBytes(16)))
+            LinkHandshake.connect(s, pc, LinkMode.Pair(LinkCrypto.randomBytes(LinkHandshake.PSK_BYTES)))
         }
         val e = assertFailsWith<LinkRejected> { client.getOrThrow() }
         assertEquals(LinkHandshake.REJECT_NOT_PAIRING, e.code)
@@ -96,8 +121,8 @@ class LinkHandshakeTest {
     @Test
     fun impostorPhoneFailsResume() {
         val impostor = LinkIdentity.generate()
-        val (_, client) = withServer({ _, _ -> LinkAuthorization.Accept(ByteArray(0)) }) { s ->
-            LinkHandshake.connect(s, pc, LinkMode.Resume(impostor.publicBytes))
+        val (_, client) = withServer({ _, _ -> LinkAuthorization.Accept(psk) }, psks = listOf(psk)) { s ->
+            LinkHandshake.connect(s, pc, LinkMode.Resume(impostor.publicBytes, psk))
         }
         assertFailsWith<java.io.IOException> { client.getOrThrow() }
     }

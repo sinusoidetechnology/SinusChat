@@ -22,7 +22,8 @@ data class ChatSummary(
     val lastSeen: Long = 0L,
     val avatar: String = "",
     val pinnedAt: Long = 0L,
-    val blocked: Boolean = false
+    val blocked: Boolean = false,
+    val secure: Boolean = false
 )
 
 @Serializable
@@ -298,7 +299,9 @@ sealed class LinkFrame {
         val name: String,
         val avatar: String = "",
         val color: String = "",
-        val theme: String = ""
+        val theme: String = "",
+        val antiView: Boolean = false,
+        val captureBlock: Boolean = false
     ) : LinkFrame()
 
     @Serializable
@@ -384,6 +387,25 @@ sealed class LinkFrame {
     @Serializable
     @SerialName("open_on_phone")
     data class OpenOnPhone(val section: String) : LinkFrame()
+
+    @Serializable
+    @SerialName("privacy_state")
+    data class PrivacyState(
+        val readOff: Boolean = false,
+        val typingOff: Boolean = false,
+        val activityOff: Boolean = false,
+        val hideLast: Boolean = false,
+        val notifReply: Boolean = true,
+        val discreet: Boolean = false
+    ) : LinkFrame()
+
+    @Serializable
+    @SerialName("privacy_set")
+    data class PrivacySet(val key: String, val on: Boolean) : LinkFrame()
+
+    @Serializable
+    @SerialName("capture_attempt")
+    data class CaptureAttempt(val conv: String) : LinkFrame()
 
     @Serializable
     @SerialName("chat_action")
@@ -478,7 +500,8 @@ sealed class LinkFrame {
         val ice: List<IceServer>,
         val relayOnly: Boolean = false,
         val offer: String? = null,
-        val ringback: Boolean = true
+        val ringback: Boolean = true,
+        val frameKey: String? = null
     ) : LinkFrame()
 
     @Serializable
@@ -504,6 +527,36 @@ sealed class LinkFrame {
     @Serializable
     @SerialName("group_get")
     data class GroupRequest(val conv: String) : LinkFrame()
+
+    @Serializable
+    @SerialName("theme_get")
+    data class ChatThemeRequest(val conv: String) : LinkFrame()
+
+    @Serializable
+    @SerialName("theme")
+    data class ChatThemeInfo(
+        val conv: String,
+        val id: String = "",
+        val stamp: Long = 0L,
+        val direct: Boolean = false,
+        val canGroup: Boolean = false,
+        val incoming: String = "",
+        val outgoing: String = ""
+    ) : LinkFrame()
+
+    @Serializable
+    @SerialName("theme_set")
+    data class ChatThemeSet(
+        val conv: String,
+        val req: String,
+        val id: String = "",
+        val scope: String = THEME_LOCAL,
+        val imageReq: String = ""
+    ) : LinkFrame()
+
+    @Serializable
+    @SerialName("theme_result")
+    data class ChatThemeResult(val conv: String, val req: String, val ok: Boolean, val scope: String = "") : LinkFrame()
 
     @Serializable
     @SerialName("group")
@@ -623,6 +676,13 @@ sealed class LinkFrame {
         const val MEDIA_VOICE = "voice"
         const val MEDIA_AVATAR = "avatar"
         const val MEDIA_VIEW_ONCE = "view_once"
+        const val MEDIA_THEME = "theme"
+        const val THEME_LOCAL = "local"
+        const val THEME_BOTH = "both"
+        const val THEME_GROUP = "group"
+        const val THEME_ACCEPT = "accept"
+        const val THEME_DECLINE = "decline"
+        const val THEME_IMAGE_MAX_BYTES = 20L * 1024 * 1024
         const val SEND_PREPARING = -1f
         const val ERROR_OPENED = "opened"
 
@@ -636,6 +696,12 @@ sealed class LinkFrame {
         const val MUTE_FOREVER = Long.MAX_VALUE
         const val SECTION_ACCOUNT = "account"
         const val SECTION_PRIVACY = "privacy"
+        const val PRIV_READ = "read"
+        const val PRIV_TYPING = "typing"
+        const val PRIV_ACTIVITY = "activity"
+        const val PRIV_HIDE_LAST = "hide_last"
+        const val PRIV_NOTIF_REPLY = "notif_reply"
+        const val PRIV_DISCREET = "discreet"
         const val SECTION_INTERNET = "internet"
         const val SECTION_BACKUP = "backup"
         const val SECTION_REPORT_DESKTOP = "report_desktop"

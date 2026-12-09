@@ -10,7 +10,8 @@ class LinkChannel internal constructor(
     sendKey: ByteArray,
     receiveKey: ByteArray,
     val peerKey: ByteArray,
-    val mode: Int
+    val mode: Int,
+    val resumePsk: ByteArray? = null
 ) {
     private val sendCipher = LinkCrypto.FrameCipher(sendKey)
     private val receiveCipher = LinkCrypto.FrameCipher(receiveKey)

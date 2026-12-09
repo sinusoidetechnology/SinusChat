@@ -2,11 +2,11 @@ package pl.sinusoide.sinuschat.link
 
 object LinkProximity {
     const val COMPANY_ID = 0xFFFF
-    const val VERSION: Byte = 1
-    const val SLOT_MS = 10 * 60_000L
+    const val VERSION: Byte = 2
+    const val SLOT_MS = 60_000L
     const val TOKEN_BYTES = 10
     const val PAYLOAD_BYTES = 1 + TOKEN_BYTES
-    private val INFO = "sinuschat-link-v2 proximity".toByteArray()
+    private val INFO = "sinuschat-link-v3 proximity".toByteArray()
 
     fun key(own: LinkIdentity, peer: ByteArray): ByteArray {
         val shared = LinkCrypto.ecdh(own.privateKey, LinkCrypto.decodePublic(peer))

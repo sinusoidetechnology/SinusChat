@@ -73,6 +73,7 @@ class LinkPrivacyTest {
 
     private fun session(
         tokens: List<ByteArray>,
+        psks: List<ByteArray>,
         authorize: (Int, ByteArray) -> LinkAuthorization,
         client: (Socket) -> LinkChannel
     ): ByteArray {
@@ -81,7 +82,7 @@ class LinkPrivacyTest {
             thread(isDaemon = true) {
                 phoneServer.accept().use { s ->
                     runCatching {
-                        val ch = LinkHandshake.accept(s, phone, { tokens }, authorize)
+                        val ch = LinkHandshake.accept(s, phone, { tokens }, { psks }, authorize)
                         ch.write(ch.read() ?: LinkFrame.Bye("none"))
                     }
                     done.complete(Unit)
@@ -102,28 +103,20 @@ class LinkPrivacyTest {
     @Test
     fun identitiesNeverTravelInClear() {
         val code = PairingCode.create(pc.publicBytes)
-        val pairing = session(listOf(code.token), { mode, key ->
+        val pairing = session(listOf(code.token), emptyList(), { mode, key ->
             if (mode == LinkHandshake.MODE_PAIR && LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(code.token)
             else LinkAuthorization.Reject(LinkHandshake.REJECT_NOT_PAIRING)
         }) { s -> LinkHandshake.connect(s, pc, LinkMode.Pair(code.token)) }
         assertHidden(pairing, pc)
         assertHidden(pairing, phone)
 
-        val resume = session(emptyList(), { mode, key ->
-            if (mode == LinkHandshake.MODE_RESUME && LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(ByteArray(0))
+        val psk = LinkCrypto.randomBytes(LinkHandshake.PSK_BYTES)
+        val resume = session(emptyList(), listOf(psk), { mode, key ->
+            if (mode == LinkHandshake.MODE_RESUME && LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(psk)
             else LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
-        }) { s -> LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes)) }
+        }) { s -> LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes, psk)) }
         assertHidden(resume, pc)
         assertHidden(resume, phone)
-    }
-
-    @Test
-    fun legacyPcStillConnects() {
-        val wire = session(emptyList(), { _, key ->
-            if (LinkCrypto.equal(key, pc.publicBytes)) LinkAuthorization.Accept(ByteArray(0))
-            else LinkAuthorization.Reject(LinkHandshake.REJECT_UNKNOWN_DEVICE)
-        }) { s -> LinkHandshake.connect(s, pc, LinkMode.Resume(phone.publicBytes), legacy = true) }
-        assertTrue(wire.indexOf(pc.publicBytes) >= 0)
     }
 
     @Test

@@ -8,7 +8,7 @@ class PairingCode(val pcKey: ByteArray, val token: ByteArray) {
         LinkProtocol.PAIRING_PREFIX + b64.encodeToString(pcKey) + ":" + b64.encodeToString(token)
 
     companion object {
-        private const val TOKEN_BYTES = 16
+        private const val TOKEN_BYTES = LinkHandshake.PSK_BYTES
         private val b64 = Base64.getUrlEncoder().withoutPadding()
         private val b64d = Base64.getUrlDecoder()
 
