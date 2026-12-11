@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
@@ -31,7 +30,6 @@ import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.ContactCache
-import pl.sinusoide.sinuschat.util.FileUploader
 import pl.sinusoide.sinuschat.util.PopupHelper
 import java.io.File
 import java.text.SimpleDateFormat
@@ -822,13 +820,12 @@ class MediaGalleryActivity : AppCompatActivity() {
         }
         android.util.Log.d("MediaGallery", "loadMediaBytes: brak lokalnie, próbuję serwera dla msgId=${m.id}")
         if (m.fileId != null && m.fileKey != null) {
-            FileUploader.downloadAndDecryptAsync(this, m.fileId, m.fileKey) { bytes ->
-                if (bytes != null) {
-                    AppExecutor.io {
-                        pl.sinusoide.sinuschat.util.MediaManager.saveMedia(this, m.conversationId, m.id, name, bytes)
-                    }
+            AttachmentDownloader.fetch(this, m) { f ->
+                if (f == null) { onResult(null); return@fetch }
+                AppExecutor.io {
+                    val bytes = try { f.readBytes() } catch (_: Exception) { null }
+                    AppExecutor.main { onResult(bytes) }
                 }
-                onResult(bytes)
             }
         } else {
             onResult(null)
@@ -885,45 +882,21 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
 
     private fun openDocumentConfirmed(m: MessageEntity) {
-        val fileId = m.fileId ?: return
-        val fileKey = m.fileKey ?: return
-        PopupHelper.show(this, getString(R.string.opening))
-        FileUploader.downloadAndDecryptAsync(this, fileId, fileKey) { bytes ->
-            if (bytes != null) {
-                val name = m.attachmentName ?: "dokument"
-                val opened = openWithApp(bytes, name)
-                if (!opened) {
-                    downloadDocument(m)
-                    PopupHelper.show(this, getString(R.string.no_app_for_file))
-                }
-            }
-        }
-    }
-
-    private fun downloadDocument(m: MessageEntity) {
         if (m.fileId == null || m.fileKey == null) return
-        PopupHelper.show(this, getString(R.string.downloading))
-        FileUploader.downloadAndDecryptAsync(this, m.fileId, m.fileKey) { bytes ->
-            if (bytes == null) return@downloadAndDecryptAsync
-            try {
-                val fileName = m.attachmentName ?: "plik"
-                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val file = File(downloads, fileName)
-                file.writeBytes(bytes)
-
-                PopupHelper.showSuccess(this, getString(R.string.downloaded_filename, fileName))
-
-                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-                val mimeType = contentResolver.getType(uri) ?: guessMimeType(fileName)
-
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mimeType)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        PopupHelper.show(this, getString(R.string.opening))
+        AttachmentDownloader.fetch(this, m) { f ->
+            if (isFinishing || isDestroyed) return@fetch
+            if (f == null) { PopupHelper.showError(this, getString(R.string.file_unavailable)); return@fetch }
+            docsAdapter.notifyDataSetChanged()
+            AppExecutor.io {
+                val bytes = try { f.readBytes() } catch (_: Exception) { null }
+                AppExecutor.main {
+                    if (!isFinishing && !isDestroyed && bytes != null &&
+                        !openWithApp(bytes, m.attachmentName ?: "dokument")) {
+                        saveToDevice(m)
+                        PopupHelper.show(this, getString(R.string.no_app_for_file))
+                    }
                 }
-
-                startActivity(Intent.createChooser(intent, getString(R.string.open_word)))
-            } catch (e: Exception) {
-                android.util.Log.e("MediaGallery", "Error saving/opening: ${e.message}")
             }
         }
     }

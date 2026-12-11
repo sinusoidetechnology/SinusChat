@@ -24,8 +24,6 @@
     <string name="pclink_fg_title_watch">Connected to a watch</string>
     <string name="pclink_fg_waiting">Waiting for the device to reconnect…</string>
     <string name="pclink_fg_disconnect">Disconnect</string>
-    <string name="pclink_address">This phone\'s address: %1$s</string>
-    <string name="pclink_address_hint">Type it on the computer if it can\'t find the phone by itself.</string>
     <string name="pclink_battery_title">Running in the background</string>
     <string name="pclink_battery_desc">Let SinusChat run without battery restrictions so the computer can connect even while the phone\'s screen is off.</string>
     <string name="pclink_battery_allow">Allow</string>
@@ -63,4 +61,12 @@
     <string name="pclink_lan_allow">Allow</string>
     <string name="prox_test_distance">Distance: about %1$s m</string>
     <string name="prox_test_signal">Phone signal: %1$d dBm</string>
+    <string name="pclink_header_connect">Connect to computer</string>
+    <string name="pclink_header_connected">Connected to computer</string>
+    <string name="pclink_connecting_title">Connecting to computer…</string>
+    <string name="pclink_connecting_desc">Open SinusChat Desktop on your computer. Your phone and computer need to be on the same Wi-Fi network.</string>
+    <string name="pclink_connected_title">Connected</string>
+    <string name="pclink_connect_failed_title">Couldn\'t connect</string>
+    <string name="pclink_connect_failed_desc">Check that SinusChat Desktop is running and both devices are on the same Wi-Fi network.</string>
+    <string name="pclink_connect_retry">Try again</string>
 </resources>

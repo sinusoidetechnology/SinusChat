@@ -23,6 +23,15 @@ object MediaGone {
         })
     }
 
+    fun clear(context: Context, messageId: String) {
+        if (!isGone(context, messageId)) return
+        val p = prefs(context)
+        val set = HashSet(p.getStringSet(KEY, null).orEmpty())
+        if (set.remove(messageId)) p.edit().putStringSet(KEY, set).apply()
+    }
+
+    fun recent(sentAtMs: Long): Boolean = System.currentTimeMillis() - sentAtMs < 24 * 3_600_000L
+
     fun mark(context: Context, messageId: String) {
         if (messageId.isEmpty()) return
         val p = prefs(context)

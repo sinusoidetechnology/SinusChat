@@ -35,6 +35,7 @@ object NotificationPrefs {
     fun onDemand(ctx: Context) = pushMode(ctx) != PushMode.NO_GOOGLE
     fun setPushMode(ctx: Context, mode: PushMode) {
         prefs(ctx).edit().putString("push_mode", mode.key).commit()
+        pl.sinusoide.sinuschat.push.NetReturn.sync(ctx)
     }
 
     fun messagesEnabled(ctx: Context) = bool(ctx, "msg_enabled", true)

@@ -16,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
                     pl.sinusoide.sinuschat.util.UpdateChecker.removeLegacyNotification(ctx)
                     pl.sinusoide.sinuschat.util.MessageNotifier.restoreUnread(ctx, delayMs = 2_500L)
                 }
+                pl.sinusoide.sinuschat.push.NetReturn.sync(ctx)
                 if (SetupActivity.isSetupDone(ctx) &&
                     SetupActivity.getUserPhoneHash(ctx).isNotEmpty() &&
                     !MessageListenerService.onDemand(ctx)

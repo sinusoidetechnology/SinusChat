@@ -62,7 +62,10 @@ object PcLinkServer {
 
     fun init(ctx: Context) {
         val c = ctx.applicationContext
-        if (app == null) app = c
+        if (app == null) {
+            app = c
+            paused = state(c).getBoolean(KEY_PAUSED, false)
+        }
         registerWifiCallback(c)
         watchHotspot(c)
         refresh()
@@ -131,17 +134,16 @@ object PcLinkServer {
         return PcLinkStore.pcs(ctx).filter { it.key in open }
     }
 
-    fun listenAddress(): String? {
-        val ss = server ?: return null
-        val addr = boundAddress ?: return null
-        if (ss.isClosed || paused) return null
-        return "${addr.hostAddress}:${ss.localPort}"
-    }
-
     @Volatile var paused = false
         private set
 
+    private const val KEY_PAUSED = "paused"
+
+    private fun state(ctx: Context) = ctx.getSharedPreferences("pclink_state", Context.MODE_PRIVATE)
+
     fun pause() {
+        paused = true
+        app?.let { state(it).edit().putBoolean(KEY_PAUSED, true).apply() }
         control.execute {
             paused = true
             app?.let { PcProximity.refresh(it) }
@@ -155,6 +157,7 @@ object PcLinkServer {
     fun resume() {
         if (!paused) return
         paused = false
+        app?.let { state(it).edit().putBoolean(KEY_PAUSED, false).apply() }
         refresh()
         app?.let { PcProximity.refresh(it) }
         notifyChanged()

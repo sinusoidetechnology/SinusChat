@@ -74,6 +74,19 @@ class MessageListenerService : Service() {
             } catch (e: Exception) { Log.w(TAG, "pollNow: ${e.message}") }
         }
 
+        fun pollByAlarm(ctx: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val am = ctx.getSystemService(android.app.AlarmManager::class.java) ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) return false
+            val pi = android.app.PendingIntent.getForegroundService(ctx, 48,
+                Intent(ctx, MessageListenerService::class.java).setAction(ACTION_POLL_NOW),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+            return try {
+                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 500L, pi)
+                true
+            } catch (e: Exception) { Log.w(TAG, "pollByAlarm: ${e.message}"); false }
+        }
+
         fun modeChanged(ctx: Context) {
             try {
                 launch(ctx, Intent(ctx, MessageListenerService::class.java).setAction(ACTION_MODE_CHANGED))

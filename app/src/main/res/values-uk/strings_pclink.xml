@@ -24,8 +24,6 @@
     <string name="pclink_fg_title_watch">Під’єднано до годинника</string>
     <string name="pclink_fg_waiting">Чекаю на повторне під’єднання пристрою…</string>
     <string name="pclink_fg_disconnect">Від’єднати</string>
-    <string name="pclink_address">Адреса цього телефону: %1$s</string>
-    <string name="pclink_address_hint">Введіть її на комп’ютері, якщо він не знайде телефон сам.</string>
     <string name="pclink_battery_title">Робота у фоновому режимі</string>
     <string name="pclink_battery_desc">Дозвольте SinusChat працювати без обмежень батареї, щоб комп’ютер міг під’єднуватися навіть тоді, коли екран телефону вимкнено.</string>
     <string name="pclink_battery_allow">Дозволити</string>
@@ -63,4 +61,12 @@
     <string name="pclink_lan_allow">Дозволити</string>
     <string name="prox_test_distance">Відстань: приблизно %1$s м</string>
     <string name="prox_test_signal">Сигнал телефона: %1$d dBm</string>
+    <string name="pclink_header_connect">Під’єднатися до комп’ютера</string>
+    <string name="pclink_header_connected">Під’єднано до комп’ютера</string>
+    <string name="pclink_connecting_title">Під’єднання до комп’ютера…</string>
+    <string name="pclink_connecting_desc">Відкрийте SinusChat Desktop на комп’ютері. Телефон і комп’ютер мають бути в одній мережі Wi-Fi.</string>
+    <string name="pclink_connected_title">Під’єднано</string>
+    <string name="pclink_connect_failed_title">Не вдалося під’єднатися</string>
+    <string name="pclink_connect_failed_desc">Перевірте, чи запущено SinusChat Desktop і чи обидва пристрої в одній мережі Wi-Fi.</string>
+    <string name="pclink_connect_retry">Спробувати ще раз</string>
 </resources>

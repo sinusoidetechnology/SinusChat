@@ -27,6 +27,9 @@ class PcLinkService : Service() {
         @Volatile var running = false
             private set
 
+        @Volatile private var instance: PcLinkService? = null
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
         @Volatile var startBlocked = false
             private set
 
@@ -36,7 +39,15 @@ class PcLinkService : Service() {
 
         fun update(ctx: Context) {
             val app = ctx.applicationContext
-            if (!wanted(app) && !running) return
+            if (instance != null) {
+                main.post { instance?.reconcile() ?: startIfWanted(app) }
+                return
+            }
+            startIfWanted(app)
+        }
+
+        private fun startIfWanted(app: Context) {
+            if (!wanted(app)) return
             val intent = Intent(app, PcLinkService::class.java).setAction(ACTION_REFRESH)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent)
@@ -54,23 +65,27 @@ class PcLinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        instance = this
         createChannel()
     }
 
+    private var foreground = false
+    private var stopping = false
+    private var lastStart = 0
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
+        stopping = false
+        if (intent?.action == ACTION_DISCONNECT) PcLinkServer.pause()
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
             } else {
                 startForeground(NOTIF_ID, build())
             }
+            foreground = true
         } catch (e: Exception) {
             Log.w(TAG, "startForeground: ${e.message}")
-            shutdown()
-            return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_DISCONNECT) {
-            PcLinkServer.pause()
             shutdown()
             return START_NOT_STICKY
         }
@@ -80,12 +95,30 @@ class PcLinkService : Service() {
 
     override fun onDestroy() {
         running = false
+        foreground = false
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
+    private fun reconcile() {
+        if (stopping) {
+            if (wanted(this)) startIfWanted(applicationContext)
+            return
+        }
+        if (!foreground) return
+        if (!wanted(this)) { shutdown(); return }
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, build())
+        } catch (e: Exception) {
+            Log.w(TAG, "notify: ${e.message}")
+        }
+    }
+
     private fun shutdown() {
+        stopping = true
+        foreground = false
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (!stopSelfResult(lastStart)) stopping = false
     }
 
     private fun createChannel() {

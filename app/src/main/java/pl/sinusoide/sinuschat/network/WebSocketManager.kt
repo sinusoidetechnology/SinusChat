@@ -309,6 +309,10 @@ object WebSocketManager {
                         mainHandler.removeCallbacks(netCheckRunnable)
                         mainHandler.postDelayed(netCheckRunnable, 3_000L)
                     }
+
+                    override fun onLost(network: Network) {
+                        mainHandler.postDelayed({ pl.sinusoide.sinuschat.push.NetReturn.sync(ctx) }, 1_500L)
+                    }
                 }
             )
             netCallbackRegistered = true

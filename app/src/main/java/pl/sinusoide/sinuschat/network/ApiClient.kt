@@ -258,6 +258,14 @@ object ApiClient {
         }
     }
 
+    fun probeStatus(context: Context, url: String, headers: Map<String, String>): Int? = try {
+        val req = Request.Builder().url(url)
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("Range", "bytes=0-0")
+            .build()
+        downloadClient(context).newCall(req).execute().use { it.code }
+    } catch (e: Exception) { null }
+
     fun getRangedToFile(context: Context, url: String, headers: Map<String, String>, target: java.io.File,
                         onBytes: ((Long, Long) -> Unit)? = null): Int? = try {
         target.delete()

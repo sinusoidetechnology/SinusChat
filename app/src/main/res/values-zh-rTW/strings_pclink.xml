@@ -24,8 +24,6 @@
     <string name="pclink_fg_title_watch">已連線到手錶</string>
     <string name="pclink_fg_waiting">正在等待裝置重新連線…</string>
     <string name="pclink_fg_disconnect">中斷連線</string>
-    <string name="pclink_address">這支手機的位址：%1$s</string>
-    <string name="pclink_address_hint">如果電腦自己找不到手機，請在電腦上輸入這個位址。</string>
     <string name="pclink_battery_title">背景執行</string>
     <string name="pclink_battery_desc">允許 SinusChat 不受電池限制執行，讓手機螢幕關閉時電腦也能連線。</string>
     <string name="pclink_battery_allow">允許</string>
@@ -63,4 +61,12 @@
     <string name="pclink_lan_allow">允許</string>
     <string name="prox_test_distance">距離：約 %1$s 公尺</string>
     <string name="prox_test_signal">手機訊號：%1$d dBm</string>
+    <string name="pclink_header_connect">連線到電腦</string>
+    <string name="pclink_header_connected">已連線到電腦</string>
+    <string name="pclink_connecting_title">正在連線到電腦…</string>
+    <string name="pclink_connecting_desc">請在電腦上開啟 SinusChat Desktop。手機和電腦需要連到同一個 Wi-Fi 網路。</string>
+    <string name="pclink_connected_title">已連線</string>
+    <string name="pclink_connect_failed_title">無法連線</string>
+    <string name="pclink_connect_failed_desc">請確認 SinusChat Desktop 正在執行，且兩部裝置連到同一個 Wi-Fi 網路。</string>
+    <string name="pclink_connect_retry">再試一次</string>
 </resources>

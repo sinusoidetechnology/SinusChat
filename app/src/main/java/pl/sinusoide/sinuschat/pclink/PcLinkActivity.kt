@@ -43,8 +43,6 @@ class PcLinkActivity : AppCompatActivity() {
     private lateinit var wifiWarning: TextView
     private lateinit var waitingRow: LinearLayout
     private lateinit var addButton: TextView
-    private lateinit var addressBox: LinearLayout
-    private lateinit var addressText: TextView
     private lateinit var batteryCard: LinearLayout
     private lateinit var lanCard: LinearLayout
     private val lanLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -257,23 +255,6 @@ class PcLinkActivity : AppCompatActivity() {
             textSize = 14f; setTextColor(cPrimary)
         })
         hero.addView(waitingRow)
-        addressBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, (16 * dp).toInt(), 0, 0)
-            visibility = View.GONE
-        }
-        addressText = TextView(this).apply {
-            textSize = 14f; setTextColor(cPrimary); gravity = Gravity.CENTER
-            setTextIsSelectable(true)
-        }
-        addressBox.addView(addressText)
-        addressBox.addView(TextView(this).apply {
-            text = getString(R.string.pclink_address_hint)
-            textSize = 12f; setTextColor(cSecondary); gravity = Gravity.CENTER
-            setPadding(0, (2 * dp).toInt(), 0, 0)
-        })
-        hero.addView(addressBox, LinearLayout.LayoutParams(-1, -2))
         return hero
     }
 
@@ -375,9 +356,6 @@ class PcLinkActivity : AppCompatActivity() {
     private fun refresh() {
         if (isFinishing || isDestroyed) return
         wifiWarning.visibility = if (PcLinkServer.isOnWifi()) View.GONE else View.VISIBLE
-        val address = PcLinkServer.listenAddress()
-        addressBox.visibility = if (address != null) View.VISIBLE else View.GONE
-        if (address != null) addressText.text = getString(R.string.pclink_address, address)
         val needsBattery = PcLinkStore.pcs(this).isNotEmpty() && !ignoringBattery()
         batteryCard.visibility = if (needsBattery) View.VISIBLE else View.GONE
         lanCard.visibility = if (LocalNetworkAccess.blocked(this)) View.VISIBLE else View.GONE

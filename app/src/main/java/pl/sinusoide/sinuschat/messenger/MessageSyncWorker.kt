@@ -31,12 +31,15 @@ class MessageSyncWorker(
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val lastUnread = prefs.getInt(KEY_LAST_UNREAD, 0)
         prefs.edit().putInt(KEY_LAST_UNREAD, unread).apply()
-        if (unread <= lastUnread) return Result.success()
+        if (unread <= 0) return Result.success()
 
         if (onDemand) {
-            LinkLog.add(ctx, "fcm", "wiadomości czekały bez pusha: $unread")
+            LinkLog.add(ctx, "sync", "wiadomości czekały bez pusha: $unread")
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(ctx, "sync waiting=$unread")
             if (MessageListenerService.startChecked(ctx)) return Result.success()
+            if (MessageListenerService.pollByAlarm(ctx)) return Result.success()
         }
+        if (unread <= lastUnread) return Result.success()
         MessageNotifier.showPendingSummary(ctx, unread - lastUnread)
         return Result.success()
     }

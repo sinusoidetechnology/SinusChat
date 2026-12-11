@@ -48,6 +48,7 @@ class SinusApp : Application() {
         pl.sinusoide.sinuschat.util.Translations.attach(this)
 
         pl.sinusoide.sinuschat.push.PushManager.initIfFcm(this)
+        if (SetupActivity.isSetupDone(this)) pl.sinusoide.sinuschat.push.NetReturn.sync(this)
 
         UserStatusManager.init(
             SetupActivity.getUserPhoneHash(this), this)
@@ -66,13 +67,13 @@ class SinusApp : Application() {
                     (svc.onDemand(app) || !svc.isRunning)) {
                     svc.start(app)
                 }
-                pl.sinusoide.sinuschat.pclink.PcLinkServer.resume()
                 pl.sinusoide.sinuschat.pclink.PcLinkService.update(app)
             }
             override fun onStop(owner: LifecycleOwner) {
                 isForeground = false
                 UserStatusManager.onBackground(this@SinusApp)
                 LockManager.onAppBackground()
+                pl.sinusoide.sinuschat.push.NetReturn.sync(this@SinusApp)
             }
         })
 

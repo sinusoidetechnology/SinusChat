@@ -57,10 +57,11 @@ object AttachmentDownloader {
         onChanged?.invoke(msg.conversationId)
         pool.execute {
             var file: File? = null
+            var missing = false
             try {
                 val ok = FileUploader.downloadDecryptToFile(app, fileId, key, local,
                     onProgress = { p -> st.progress = p },
-                    onMissing = { pl.sinusoide.sinuschat.util.MediaGone.mark(app, msg.id) },
+                    onMissing = { missing = true },
                     onBytes = { done, total -> pl.sinusoide.sinuschat.util.TransferStats.update(msg.id, done, total) })
                 if (ok && local.exists() && local.length() > 0) {
                     file = local
@@ -69,6 +70,9 @@ object AttachmentDownloader {
             } catch (e: Exception) {
                 Log.e(TAG, "Pobieranie ${msg.id.take(8)}: ${e.message}")
             }
+            if (file != null) pl.sinusoide.sinuschat.util.MediaGone.clear(app, msg.id)
+            else if (missing && (!pl.sinusoide.sinuschat.util.MediaGone.recent(msg.timestampMs) ||
+                    FileUploader.confirmMissing(app, fileId, key))) pl.sinusoide.sinuschat.util.MediaGone.mark(app, msg.id)
             pl.sinusoide.sinuschat.util.TransferStats.end(msg.id)
             if (file == null) failedAt[msg.id] = System.currentTimeMillis() else failedAt.remove(msg.id)
             val callbacks = synchronized(states) {

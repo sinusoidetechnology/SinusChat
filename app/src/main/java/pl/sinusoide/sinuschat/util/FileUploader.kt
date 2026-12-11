@@ -476,6 +476,18 @@ object FileUploader {
     private fun downloadAuth(fileKey: String): String =
         pl.sinusoide.sinuschat.crypto.E2EManager.sha256("dl:$fileKey")
 
+    fun confirmMissing(context: Context, fileId: String, fileKey: String): Boolean {
+        if (!FILE_ID.matches(fileId)) return false
+        val hdrs = authHeaders(context, mapOf("X-File-Auth" to downloadAuth(fileKey), "X-Download-Ack" to "1"))
+        repeat(2) { attempt ->
+            Thread.sleep(1500L * (attempt + 1))
+            val code = pl.sinusoide.sinuschat.network.ApiClient.probeStatus(context, "$FILES_API/attachments/$fileId", hdrs)
+            if (code == 206 || code == 200) return false
+            if (code != 404 && code != 410) return false
+        }
+        return true
+    }
+
     private fun ackDownload(context: Context, fileId: String, fileKey: String) {
         for (attempt in 1..3) {
             val ok = try {

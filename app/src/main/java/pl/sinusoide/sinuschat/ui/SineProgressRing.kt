@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -30,7 +31,10 @@ class SineProgressRing(context: Context) : View(context) {
     private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    private val trackPath = Path()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val path = Path()
@@ -56,10 +60,6 @@ class SineProgressRing(context: Context) : View(context) {
             fill.color = disc
             canvas.drawCircle(cx, cy, size / 2f, fill)
         }
-        track.color = (color and 0x00FFFFFF) or 0x38000000
-        track.strokeWidth = stroke * 0.6f
-        canvas.drawCircle(cx, cy, r, track)
-
         val p = progress()
         val startAngle: Float
         val sweep: Float
@@ -77,6 +77,19 @@ class SineProgressRing(context: Context) : View(context) {
 
         val waves = 9f
         val phase = t * 7f
+        trackPath.reset()
+        for (i in 0..120) {
+            val rad = (i / 120f * 2f * PI).toFloat()
+            val rr = r + amp * sin(rad * waves - phase)
+            val x = cx + rr * cos(rad)
+            val y = cy + rr * sin(rad)
+            if (i == 0) trackPath.moveTo(x, y) else trackPath.lineTo(x, y)
+        }
+        trackPath.close()
+        track.color = (color and 0x00FFFFFF) or 0x38000000
+        track.strokeWidth = stroke * 0.6f
+        canvas.drawPath(trackPath, track)
+
         val steps = max(28, (sweep / 3f).toInt())
         path.reset()
         for (i in 0..steps) {

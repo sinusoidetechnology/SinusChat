@@ -24,8 +24,6 @@
     <string name="pclink_fg_title_watch">Připojeno k hodinkám</string>
     <string name="pclink_fg_waiting">Čekám na opětovné připojení zařízení…</string>
     <string name="pclink_fg_disconnect">Odpojit</string>
-    <string name="pclink_address">Adresa tohoto telefonu: %1$s</string>
-    <string name="pclink_address_hint">Zadejte ji v počítači, pokud telefon nenajde sám.</string>
     <string name="pclink_battery_title">Běh na pozadí</string>
     <string name="pclink_battery_desc">Povolte SinusChatu běžet bez omezení baterie, aby se počítač mohl připojit i při zhasnuté obrazovce telefonu.</string>
     <string name="pclink_battery_allow">Povolit</string>
@@ -63,4 +61,12 @@
     <string name="pclink_lan_allow">Povolit</string>
     <string name="prox_test_distance">Vzdálenost: asi %1$s m</string>
     <string name="prox_test_signal">Signál telefonu: %1$d dBm</string>
+    <string name="pclink_header_connect">Připojit k počítači</string>
+    <string name="pclink_header_connected">Připojeno k počítači</string>
+    <string name="pclink_connecting_title">Připojování k počítači…</string>
+    <string name="pclink_connecting_desc">Otevřete SinusChat Desktop v počítači. Telefon a počítač musí být ve stejné síti Wi-Fi.</string>
+    <string name="pclink_connected_title">Připojeno</string>
+    <string name="pclink_connect_failed_title">Nepodařilo se připojit</string>
+    <string name="pclink_connect_failed_desc">Zkontrolujte, že SinusChat Desktop běží a obě zařízení jsou ve stejné síti Wi-Fi.</string>
+    <string name="pclink_connect_retry">Zkusit znovu</string>
 </resources>

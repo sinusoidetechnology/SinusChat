@@ -1274,7 +1274,14 @@ class MessageAdapter(
         }
 
     private fun explainGone(ctx: android.content.Context, item: MessageEntity) {
-        (ctx as? android.app.Activity)?.let { pl.sinusoide.sinuschat.util.PopupHelper.show(it, pl.sinusoide.sinuschat.util.MediaGone.text(ctx, item.timestampMs)) }
+        val activity = ctx as? android.app.Activity
+        val show = { activity?.let { pl.sinusoide.sinuschat.util.PopupHelper.show(it, pl.sinusoide.sinuschat.util.MediaGone.text(ctx, item.timestampMs)) } }
+        if (!pl.sinusoide.sinuschat.util.MediaGone.recent(item.timestampMs)) { show(); return }
+        if (AttachmentDownloader.isActive(item.id)) return
+        pl.sinusoide.sinuschat.util.MediaGone.clear(ctx, item.id)
+        AttachmentDownloader.fetch(ctx, item) { file ->
+            if (file == null && activity?.isFinishing == false && pl.sinusoide.sinuschat.util.MediaGone.isGone(ctx, item.id)) show()
+        }
     }
 
     private fun showGoneOverlay(holder: VH, item: MessageEntity) {

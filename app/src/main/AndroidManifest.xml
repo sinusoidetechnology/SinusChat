@@ -90,6 +90,10 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".push.NetReturnReceiver"
+            android:exported="false" />
+
         <service
             android:name=".push.UpService"
             android:exported="false">

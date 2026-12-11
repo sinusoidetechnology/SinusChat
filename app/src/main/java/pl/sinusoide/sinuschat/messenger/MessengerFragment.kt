@@ -264,6 +264,8 @@ class MessengerFragment : Fragment() {
         if (isOnline) loadConversations()
         refreshHandler.removeCallbacks(refreshRunnable)
         refreshHandler.postDelayed(refreshRunnable, 30_000L)
+        pl.sinusoide.sinuschat.pclink.PcLinkServer.addListener(pcListener)
+        refreshPcButton()
         try {
             requireContext().registerReceiver(
                 refreshReceiver,
@@ -278,6 +280,7 @@ class MessengerFragment : Fragment() {
         conversationMenu?.dismiss()
         conversationMenu = null
         super.onPause()
+        pl.sinusoide.sinuschat.pclink.PcLinkServer.removeListener(pcListener)
         refreshHandler.removeCallbacks(refreshRunnable)
         try { requireContext().unregisterReceiver(refreshReceiver) } catch (_: Exception) {}
     }
@@ -519,6 +522,8 @@ class MessengerFragment : Fragment() {
 
     private var searchField: android.widget.EditText? = null
     private var searchButton: android.widget.ImageView? = null
+    private var pcButton: android.widget.ImageView? = null
+    private val pcListener: () -> Unit = { refreshPcButton() }
     private var searchPill: View? = null
     private var searchBackBtn: android.widget.ImageView? = null
     private var searchNone: View? = null
@@ -535,6 +540,17 @@ class MessengerFragment : Fragment() {
         val dim = pl.sinusoide.sinuschat.ui.ThemeUi.textSecondary(ctx)
         val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(ctx)
         val flow = pl.sinusoide.sinuschat.util.ThemeManager.isFlow(ctx)
+
+        val pc = android.widget.ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_pc)
+            val p = (11 * d).toInt(); setPadding(p, p, p, p)
+            background = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.bg_menu_ripple)
+            visibility = View.GONE
+            setOnClickListener { onPcTap() }
+        }
+        header.addView(pc, android.widget.LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
+        pcButton = pc
+        refreshPcButton()
 
         val btn = android.widget.ImageView(ctx).apply {
             setImageResource(R.drawable.ic_search)
@@ -655,6 +671,31 @@ class MessengerFragment : Fragment() {
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, searchBack)
     }
 
+    private fun refreshPcButton() {
+        val btn = pcButton ?: return
+        val ctx = context ?: return
+        val devices = runCatching { pl.sinusoide.sinuschat.pclink.PcLinkStore.pcs(ctx) }.getOrDefault(emptyList())
+        if (devices.isEmpty()) {
+            btn.visibility = View.GONE
+            return
+        }
+        val connected = pl.sinusoide.sinuschat.pclink.PcLinkServer.connectedCount() > 0
+        btn.setImageResource(if (devices.all { it.isWatch }) R.drawable.ic_watch else R.drawable.ic_pc)
+        btn.setColorFilter(if (connected) pl.sinusoide.sinuschat.ui.ThemeUi.accent(ctx)
+            else pl.sinusoide.sinuschat.ui.ThemeUi.textSecondary(ctx))
+        btn.contentDescription = getString(if (connected) R.string.pclink_header_connected else R.string.pclink_header_connect)
+        btn.visibility = View.VISIBLE
+    }
+
+    private fun onPcTap() {
+        val act = activity ?: return
+        if (pl.sinusoide.sinuschat.pclink.PcLinkServer.connectedCount() > 0) {
+            startActivity(Intent(act, pl.sinusoide.sinuschat.pclink.PcLinkActivity::class.java))
+        } else {
+            pl.sinusoide.sinuschat.pclink.PcConnectSheet.show(act)
+        }
+    }
+
     private fun pivotX(pill: View, icon: View): Int {
         val a = IntArray(2); val b = IntArray(2)
         icon.getLocationInWindow(a); pill.getLocationInWindow(b)
@@ -672,6 +713,7 @@ class MessengerFragment : Fragment() {
 
         tvTitle.animate().alpha(0f).translationX(-16 * d).setStartDelay(0).setDuration(170).start()
         icon.animate().alpha(0f).setStartDelay(0).setDuration(150).start()
+        pcButton?.animate()?.alpha(0f)?.setStartDelay(0)?.setDuration(150)?.start()
         fab.hide()
         pill.animate().cancel()
         pill.scaleX = 1f; pill.scaleY = 1f
@@ -745,6 +787,7 @@ class MessengerFragment : Fragment() {
             pill.scaleX = 1f; pill.scaleY = 1f; pill.alpha = 1f
             tvTitle.animate().cancel(); tvTitle.alpha = 1f; tvTitle.translationX = 0f
             icon.animate().cancel(); icon.alpha = 1f
+            pcButton?.let { it.animate().cancel(); it.alpha = 1f }
             finish()
             return
         }
@@ -778,6 +821,7 @@ class MessengerFragment : Fragment() {
         }
         tvTitle.animate().alpha(1f).translationX(0f).setStartDelay(120).setDuration(220).start()
         icon.animate().alpha(1f).setStartDelay(160).setDuration(200).start()
+        pcButton?.animate()?.alpha(1f)?.setStartDelay(140)?.setDuration(200)?.start()
         pill.postDelayed({ finish() }, duration + 40L)
     }
 
