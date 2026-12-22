@@ -27,12 +27,13 @@ object ChatThemeSheet {
         otherName: String,
         pickPhoto: ((Uri) -> Unit) -> Unit,
         groupCanSet: Boolean = false,
+        bluetooth: Boolean = false,
         onChanged: () -> Unit,
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val ctx = activity
         val dp = ctx.resources.displayMetrics.density
-        val direct = !conversationId.startsWith("g_") && otherHash.isNotEmpty()
+        val direct = !bluetooth && !conversationId.startsWith("g_") && otherHash.isNotEmpty()
         val current = ChatTheme.effective(ctx, conversationId)
         var dialog: com.google.android.material.bottomsheet.BottomSheetDialog? = null
 
@@ -72,7 +73,7 @@ object ChatThemeSheet {
                 if (!draft.renameTo(dst)) { draft.copyTo(dst, overwrite = true); draft.delete() }
             }
             ChatTheme.setLocal(ctx, conversationId, id)
-            pl.sinusoide.sinuschat.pclink.PcLinkThemes.changed(ctx, conversationId)
+            if (!bluetooth) pl.sinusoide.sinuschat.pclink.PcLinkThemes.changed(ctx, conversationId)
             onChanged()
         }
 
@@ -121,6 +122,7 @@ object ChatThemeSheet {
         }
 
         tile(ChatTheme.NONE) { choose(ChatTheme.NONE, null) }
+        if (bluetooth) tile(ChatTheme.BLUETOOTH) { choose(ChatTheme.BLUETOOTH, null) }
         for (id in ChatTheme.BUILT_IN) tile(id) { choose(id, null) }
         tile(ChatTheme.CUSTOM) {
             dialog?.dismiss()
@@ -203,7 +205,12 @@ object ChatThemeSheet {
             }
             else -> ChatTheme.load {
                 val bmp = ChatTheme.bitmap(ctx, id, file, 360)
-                AppExecutor.main { if (bmp != null && !activity.isDestroyed) img.setImageBitmap(bmp) }
+                AppExecutor.main {
+                    if (bmp != null && !activity.isDestroyed) {
+                        img.colorFilter = ChatTheme.print(ctx, id)
+                        img.setImageBitmap(bmp)
+                    }
+                }
             }
         }
         return frame

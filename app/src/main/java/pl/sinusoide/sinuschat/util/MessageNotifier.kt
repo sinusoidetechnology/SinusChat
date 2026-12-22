@@ -98,6 +98,7 @@ object MessageNotifier {
     private fun previewOf(context: Context, m: pl.sinusoide.sinuschat.data.MessageEntity) = when (m.type) {
         "attachment" -> context.getString(R.string.attachment_prefix)
         pl.sinusoide.sinuschat.data.MessageEntity.TYPE_VOICE -> context.getString(R.string.voice_message)
+        pl.sinusoide.sinuschat.data.MessageEntity.TYPE_ACCOUNT -> context.getString(R.string.acct_title)
         else -> m.text
     }
 
@@ -442,6 +443,7 @@ object MessageNotifier {
             val preview = when (m.type) {
                 "attachment" -> context.getString(R.string.attachment_prefix)
                 pl.sinusoide.sinuschat.data.MessageEntity.TYPE_VOICE -> context.getString(R.string.voice_message)
+                pl.sinusoide.sinuschat.data.MessageEntity.TYPE_ACCOUNT -> context.getString(R.string.acct_title)
                 else -> m.text
             }
             show(context, convId, m.senderHash, preview, silent = true, messageId = m.id)

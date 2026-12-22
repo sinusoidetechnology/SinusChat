@@ -44,6 +44,9 @@
     <plurals name="forward_voices">
         <item quantity="other">%d 則語音訊息</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="other">%d 個帳號</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="other">%d 則訊息</item>
     </plurals>

@@ -17,7 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -29,7 +29,7 @@ class GroupInviteSheet(
     private val onChanged: (Boolean) -> Unit = {}
 ) {
     private val dp = activity.resources.displayMetrics.density
-    private val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+    private val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
 
     private var cPrimary = 0; private var cSecondary = 0; private var cCard = 0; private var cAccent = 0
     private val cGreen = 0xFF2ECC71.toInt()
@@ -221,7 +221,7 @@ class GroupInviteSheet(
     }
 
     private fun confirm(reset: Boolean) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(activity, R.style.Theme_SinusChat_Dialog)
             .setTitle(activity.getString(if (reset) R.string.group_invite_reset_q else R.string.group_invite_revoke_q))
             .setMessage(activity.getString(if (reset) R.string.group_invite_reset_desc else R.string.group_invite_revoke_desc))
             .setPositiveButton(activity.getString(if (reset) R.string.group_invite_reset else R.string.group_invite_revoke)) { _, _ ->

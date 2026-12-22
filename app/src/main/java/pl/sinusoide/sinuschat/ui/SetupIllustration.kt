@@ -27,6 +27,7 @@ class SetupIllustration @JvmOverloads constructor(
     private var startNs = 0L
     private var ink = Color.WHITE
     private var accent = ThemeUi.accent(context)
+    private val paper = PaperUi.active(context)
 
     private val duration = 1150f
     private val ease = PathInterpolator(0.17f, 0.84f, 0.26f, 1f)
@@ -85,7 +86,7 @@ class SetupIllustration @JvmOverloads constructor(
         canvas.scale(0.94f + 0.06f * t, 0.94f + 0.06f * t, cx, cy)
 
         val ha = span(raw, 0f, 0.35f)
-        if (ha > 0f) {
+        if (ha > 0f && !paper) {
             halo.shader = RadialGradient(cx, cy, r * 0.95f,
                 intArrayOf(alpha(accent, 0.22f * ha), alpha(accent, 0.07f * ha), Color.TRANSPARENT),
                 floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)

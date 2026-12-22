@@ -12,6 +12,7 @@ object ReplyLabel {
         return when {
             item.text.startsWith("geo:") || (name ?: "").startsWith("location_") -> ctx.getString(R.string.location)
             item.type == MessageEntity.TYPE_VOICE -> ctx.getString(R.string.voice_message)
+            item.type == MessageEntity.TYPE_ACCOUNT -> ctx.getString(R.string.acct_title)
             name == null -> null
             MediaManager.isImage(name) -> ctx.getString(R.string.photo)
             MediaManager.isVideo(name) -> ctx.getString(R.string.video)

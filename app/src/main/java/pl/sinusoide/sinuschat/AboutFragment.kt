@@ -169,8 +169,8 @@ class AboutFragment : Fragment() {
         headerTitleRow = titleRow
         headerSearchIcon = searchIcon
         pl.sinusoide.sinuschat.ui.PillWarmUp.prime(pill) { searchOpen }
-        if (!overlay) outer.addView(header)
         if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.styleTitleBar(header)
+        if (!overlay) outer.addView(header)
         ViewCompat.setOnApplyWindowInsetsListener(header) { v, insets ->
             v.setPadding(0, insets.getInsets(WindowInsetsCompat.Type.systemBars()).top, 0, 0)
             insets
@@ -575,8 +575,7 @@ class AboutFragment : Fragment() {
             addView(divider())
             addView(settingsRow(R.drawable.ic_document, cSecondary, getString(R.string.docs_title),
                 getString(R.string.docs_sub)) {
-                val lang = if (pl.sinusoide.sinuschat.util.LocaleManager.getEffective(requireContext()) == "pl") "pl" else "en"
-                pl.sinusoide.sinuschat.util.SafeEngine.openLink(requireActivity(), "${AppConfig.DOCS_URL}?lang=$lang")
+                DocumentsActivity.open(requireContext())
             })
         })
 
@@ -647,7 +646,9 @@ class AboutFragment : Fragment() {
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_HORIZONTAL
-            background = android.graphics.drawable.GradientDrawable(
+            background = if (pl.sinusoide.sinuschat.util.ThemeManager.isPaper(ctx))
+                pl.sinusoide.sinuschat.ui.ThemeUi.rounded(ctx, cCard, 22f)
+            else android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(tint(cAccent, 0x2E), cCard)).apply { cornerRadius = 22 * dp }
             setPadding((20 * dp).toInt(), (24 * dp).toInt(), (20 * dp).toInt(), (20 * dp).toInt())
@@ -745,11 +746,18 @@ class AboutFragment : Fragment() {
             isClickable = true
             setOnClickListener { onClick() }
             addView(ImageView(ctx).apply {
-                setImageResource(icon); setColorFilter(color)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 12 * dp; setColor(tint(color, 0x24))
+                val aero = if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx))
+                    pl.sinusoide.sinuschat.ui.RetroUi.icon(ctx, icon, color) else null
+                if (aero != null) {
+                    setImageDrawable(aero)
+                    val p = (6 * dp).toInt(); setPadding(p, p, p, p)
+                } else {
+                    setImageResource(icon); setColorFilter(color)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 12 * dp; setColor(tint(color, 0x24))
+                    }
+                    val p = (9 * dp).toInt(); setPadding(p, p, p, p)
                 }
-                val p = (9 * dp).toInt(); setPadding(p, p, p, p)
             }, LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt()).apply { marginEnd = (14 * dp).toInt() })
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -906,7 +914,7 @@ class AboutFragment : Fragment() {
         val minLen = 2
         val maxLen = 32
 
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet_Input)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet_Input)
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL

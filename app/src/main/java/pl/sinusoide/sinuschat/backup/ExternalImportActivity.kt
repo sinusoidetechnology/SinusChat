@@ -14,7 +14,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.BackupActivity
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.setup.SetupActivity
@@ -54,7 +54,7 @@ class ExternalImportActivity : AppCompatActivity() {
     } catch (_: Exception) { pkg }
 
     private fun stage(uri: Uri, from: String?) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         sheet.setCancelable(false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

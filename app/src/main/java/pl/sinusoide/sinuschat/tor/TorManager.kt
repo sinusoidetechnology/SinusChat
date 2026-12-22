@@ -33,6 +33,7 @@ object TorManager {
     @Volatile private var startedInProcess = false
     @Volatile private var endedInProcess = false
     @Volatile private var torActive = false
+    @Volatile private var paused = false
 
     private var appContext: Context? = null
     private var receiverRegistered = false
@@ -42,6 +43,47 @@ object TorManager {
     private var pendingReconcile: Runnable? = null
 
     private const val DEBOUNCE_MS = 1200L
+    private const val NET_SETTLE_MS = 1500L
+
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    private var lastNetwork: android.net.Network? = null
+    private var networkLost = false
+    private val netKick = Runnable {
+        if (running && !viaOrbot && torActive && !paused) TorCircuits.restartNetwork()
+    }
+
+    private fun watchNetwork(app: Context) {
+        if (netCallback != null) return
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                val changed = (lastNetwork != null && lastNetwork != network) || networkLost
+                lastNetwork = network
+                networkLost = false
+                if (changed) {
+                    mainHandler.removeCallbacks(netKick)
+                    mainHandler.postDelayed(netKick, NET_SETTLE_MS)
+                }
+            }
+
+            override fun onLost(network: android.net.Network) {
+                if (lastNetwork == network) { lastNetwork = null; networkLost = true }
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb, mainHandler)
+            netCallback = cb
+        } catch (t: Throwable) { Log.w("TorManager", "Obserwacja sieci: ${t.message}") }
+    }
+
+    private fun unwatchNetwork(app: Context) {
+        val cb = netCallback ?: return
+        netCallback = null
+        lastNetwork = null
+        networkLost = false
+        mainHandler.removeCallbacks(netKick)
+        runCatching { app.getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+    }
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -60,6 +102,7 @@ object TorManager {
                     if (!torActive && !running) return
                     torActive = false
                     endedInProcess = true
+                    paused = false
                     TorCircuits.detach()
                     isReady = false
                     running = false
@@ -157,24 +200,62 @@ object TorManager {
                     if (orbot) useOrbot(app) else startEmbedded(app)
                 }
             }, "tor-orbot-check").start()
+        } else if (desiredOn && running && !starting && paused) {
+            resumeEmbedded(app)
         } else if (desiredOn && running && !starting && !isReady && viaOrbot) {
             fireReady()
         } else if (desiredOn && running && !starting && !isReady) {
             waitReady()
         } else if (!desiredOn && running && !starting && viaOrbot) {
             stopOrbot()
-        } else if (!desiredOn && running && !starting) {
-            running = false
-            endedInProcess = true
-            TorCircuits.detach()
-            if (receiverRegistered) {
-                runCatching { app.unregisterReceiver(statusReceiver) }
-                receiverRegistered = false
-            }
-            runCatching { app.stopService(Intent(app, SinusTorService::class.java)) }
+        } else if (!desiredOn && running && !starting && !paused) {
+            pauseEmbedded(app)
         } else if (!desiredOn && starting) {
             Log.d("TorManager", "stop w trakcie rozruchu — odłożone do STATUS_ON")
         }
+    }
+
+    private fun pauseEmbedded(app: Context) {
+        paused = true
+        unwatchNetwork(app)
+        TorCircuits.setNetwork(false) { ok ->
+            if (ok) {
+                Log.i("TorManager", "Tor uśpiony, sieć wyłączona")
+            } else if (!desiredOn && paused) {
+                paused = false
+                stopEmbedded(app)
+            } else {
+                paused = false
+                scheduleReconcile()
+            }
+        }
+    }
+
+    private fun resumeEmbedded(app: Context) {
+        paused = false
+        watchNetwork(app)
+        TorCircuits.setNetwork(true) { ok ->
+            if (!desiredOn) { scheduleReconcile(); return@setNetwork }
+            if (ok) {
+                Log.i("TorManager", "Tor wybudzony bez restartu")
+                waitReady()
+            } else {
+                stopEmbedded(app)
+                startEmbedded(app)
+            }
+        }
+    }
+
+    private fun stopEmbedded(app: Context) {
+        running = false
+        endedInProcess = true
+        TorCircuits.detach()
+        unwatchNetwork(app)
+        if (receiverRegistered) {
+            runCatching { app.unregisterReceiver(statusReceiver) }
+            receiverRegistered = false
+        }
+        runCatching { app.stopService(Intent(app, SinusTorService::class.java)) }
     }
 
     private fun useOrbot(app: Context) {
@@ -235,6 +316,7 @@ object TorManager {
             )
             receiverRegistered = true
         }
+        watchNetwork(app)
         starting = true
         try {
             pl.sinusoide.sinuschat.util.SafeMode.begin(app, pl.sinusoide.sinuschat.util.SafeMode.Part.TOR)

@@ -56,6 +56,7 @@ object GroupCallRing {
     fun start(context: Context, state: GroupCallHub.State, durationMs: Long) {
         if (CallActivity.activeConversationId != null) return
         val app = context.applicationContext
+        if (pl.sinusoide.sinuschat.decoy.Decoy.isHidden(app, state.groupId)) return
         CallNotifier.createChannel(app)
         ringing[state.groupId] = state
         val silent = pl.sinusoide.sinuschat.util.NotificationPrefs.silentCall(app)

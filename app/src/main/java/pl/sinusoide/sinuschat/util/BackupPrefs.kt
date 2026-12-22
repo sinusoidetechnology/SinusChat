@@ -122,6 +122,7 @@ object BackupPrefs {
     }
 
     fun recoveryKey(ctx: Context): RecoveryKey? {
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isDecoySession()) return null
         val p = prefs(ctx)
         p.getString(KEY_RECOVERY_SEALED, null)?.let { sealed ->
             if (pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) return null
@@ -154,6 +155,7 @@ object BackupPrefs {
     fun recoveryKeyCreatedMs(ctx: Context): Long = prefs(ctx).getLong(KEY_RECOVERY_AT, 0L)
 
     fun setRecoveryKey(ctx: Context, key: RecoveryKey, createdMs: Long = System.currentTimeMillis()): Boolean {
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isDecoySession()) return false
         val old = try { recoveryKey(ctx) } catch (_: Throwable) { null }
         val sealed = pl.sinusoide.sinuschat.crypto.DbKeyManager.seal(SEAL_LABEL, key.toStorage().toByteArray(Charsets.US_ASCII))
         val ok = if (sealed != null) {

@@ -348,7 +348,7 @@ class AccountSettingsActivity : AppCompatActivity() {
         val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(this)
         val primary = pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(this)
         val secondary = pl.sinusoide.sinuschat.ui.ThemeUi.textSecondary(this)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_autodelete, accent,
             getString(R.string.auto_delete_title), getString(R.string.auto_delete_desc))
 
@@ -420,7 +420,7 @@ class AccountSettingsActivity : AppCompatActivity() {
     private fun showAutoDeleteCustom() {
         val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(this)
         val primary = pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(this)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_autodelete, accent,
             getString(R.string.auto_delete_custom), getString(R.string.auto_delete_custom_desc))
 

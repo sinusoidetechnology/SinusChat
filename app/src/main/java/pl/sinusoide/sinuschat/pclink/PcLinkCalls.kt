@@ -54,6 +54,9 @@ object PcLinkCalls {
 
     fun busy(): Boolean = current?.accepted == true
 
+    fun ringing(conv: String): Boolean = current?.let { it.conv == conv && !it.accepted } == true ||
+        (PcLinkServer.connectedCount() > 0 && !PcLinkHub.phoneLocked())
+
     fun onIncoming(ctx: Context, conv: String, peer: String, name: String, video: Boolean, offer: String) {
         if (offer.isEmpty() || PcLinkServer.connectedCount() == 0 || PcLinkHub.phoneLocked()) return
         if (PrivacySettings.isCallTorEnabled(ctx)) return
@@ -119,7 +122,8 @@ object PcLinkCalls {
     private fun accept(ctx: Context, conn: LinkConnection, id: String) {
         val call = current?.takeIf { it.id == id && !it.caller }
         if (call == null) { conn.send(LinkFrame.CallEnd(id, LinkFrame.CALL_PEER_HUNG_UP)); return }
-        if (call.accepted || CallActivity.activeConversationId == call.conv) {
+        if (call.accepted || CallActivity.activeConversationId == call.conv ||
+            pl.sinusoide.sinuschat.call.CallPreview.liveConv == call.conv) {
             conn.send(LinkFrame.CallEnd(id, LinkFrame.CALL_ON_PHONE)); return
         }
         call.accepted = true

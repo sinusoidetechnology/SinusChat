@@ -85,8 +85,11 @@ class ThemeSettingsActivity : AppCompatActivity() {
         setContentView(outer)
     }
 
+    private var switching = false
+
     private fun selectTheme(key: String) {
-        if (ThemeManager.getCurrent(this) == key) return
+        if (switching || ThemeManager.getCurrent(this) == key) return
+        switching = true
         ThemeManager.setCurrent(this, key)
         recreate()
     }

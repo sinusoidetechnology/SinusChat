@@ -43,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val KEY_TAB = "sc_main_tab"
         var isAppInForeground = false
     }
 
@@ -105,9 +106,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             ThemeManager.applyTheme(this)
+            ThemeManager.syncSplash(this)
             appliedThemeKey = ThemeManager.getCurrent(this)
             enableEdgeToEdge(navigationBarStyle = androidx.activity.SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
-            super.onCreate(savedInstanceState)
+            restoredTab = savedInstanceState?.getInt(KEY_TAB, -1) ?: -1
+            super.onCreate(null)
 
             if (!SetupActivity.isSetupDone(this) || SetupActivity.wizardStep(this) != null) {
                 startActivity(Intent(this, SetupActivity::class.java).apply {
@@ -210,7 +213,7 @@ class MainActivity : AppCompatActivity() {
         val lock = pl.sinusoide.sinuschat.util.LoginLock
         val ready = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
             .format(java.util.Date(at + lock.days(this).coerceAtLeast(1) * 24 * 3600_000L))
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.login_req_notif_title)
             .setMessage(getString(R.string.login_req_dialog, ready))
             .setPositiveButton(R.string.login_req_reject) { _, _ ->
@@ -256,7 +259,7 @@ class MainActivity : AppCompatActivity() {
         if (!MessageListenerService.onDemand(this)) return
         if (!pl.sinusoide.sinuschat.util.BackgroundBlock.shouldAsk(this)) return
         pl.sinusoide.sinuschat.util.BackgroundBlock.asked(this)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.bg_blocked_title)
             .setMessage(R.string.bg_blocked_message)
             .setPositiveButton(R.string.bg_blocked_open) { _, _ ->
@@ -274,7 +277,7 @@ class MainActivity : AppCompatActivity() {
         val last = prefs.getLong("fsi_asked_ms", 0L)
         if (System.currentTimeMillis() - last < 3L * 24 * 3600_000) return
         prefs.edit().putLong("fsi_asked_ms", System.currentTimeMillis()).apply()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.fsi_perm_title)
             .setMessage(R.string.fsi_perm_message)
             .setPositiveButton(R.string.fsi_perm_open) { _, _ ->
@@ -332,17 +335,13 @@ class MainActivity : AppCompatActivity() {
         viewPager = findViewById(R.id.view_pager)
         bottomNav = findViewById(R.id.bottom_nav)
         if (ThemeManager.isFlow(this)) findViewById<android.view.View>(R.id.main_nav_spacer).background = null
-        if (ThemeManager.isRetro(this)) {
-            bottomNav.background = pl.sinusoide.sinuschat.ui.RetroUi.bottomBar(this)
-            findViewById<android.view.View>(R.id.main_nav_spacer).setBackgroundColor(pl.sinusoide.sinuschat.ui.RetroUi.CHROME)
-            pl.sinusoide.sinuschat.ui.RetroUi.darkStatusIcons(this)
-        }
+        if (ThemeManager.isRetro(this)) findViewById<android.view.View>(R.id.main_nav_spacer)
+            .setBackgroundColor(pl.sinusoide.sinuschat.ui.RetroUi.TASKBAR_LOW)
         viewPager.adapter = ViewPagerAdapter(this)
         viewPager.isUserInputEnabled = false
 
-        val retroTabs = ThemeManager.isRetro(this)
         bottomNav.onTabSelected = { index ->
-            viewPager.setCurrentItem(index, !retroTabs)
+            viewPager.setCurrentItem(index, true)
         }
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -351,6 +350,13 @@ class MainActivity : AppCompatActivity() {
                 if (position == CALLS_TAB) markCallsSeen()
             }
         })
+        pl.sinusoide.sinuschat.ui.DesktopMode.addListener(desktopListener)
+        applyDesktop()
+        val count = viewPager.adapter?.itemCount ?: 0
+        if (restoredTab in 1 until count && !pl.sinusoide.sinuschat.ui.DesktopMode.enabled) {
+            viewPager.setCurrentItem(restoredTab, false)
+            bottomNav.setSelected(restoredTab)
+        }
 
         pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this).callDao().observeAll().observe(this) { calls ->
             latestCalls = calls
@@ -365,12 +371,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var appliedThemeKey: String? = null
+    private var restoredTab = -1
+    private val desktopListener: () -> Unit = { runOnUiThread { applyDesktop() } }
+
+    private fun applyDesktop() {
+        if (!::viewPager.isInitialized || isDestroyed) return
+        val on = pl.sinusoide.sinuschat.ui.DesktopMode.enabled
+        bottomNav.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE
+        if (on && viewPager.currentItem != 0) viewPager.setCurrentItem(0, false)
+    }
+
+    override fun onDestroy() {
+        pl.sinusoide.sinuschat.ui.DesktopMode.removeListener(desktopListener)
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::viewPager.isInitialized) outState.putInt(KEY_TAB, viewPager.currentItem)
+    }
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {}
 
 
     private fun maybeAskForBackup() {
         if (!pl.sinusoide.sinuschat.util.BackupRunner.shouldAskOnOpen(this)) return
         pl.sinusoide.sinuschat.util.BackupPrefs.markAsked(this)
-        androidx.appcompat.app.AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.backup_ask_title))
             .setMessage(getString(R.string.backup_ask_text))
             .setPositiveButton(getString(R.string.backup_ask_go)) { _, _ ->
@@ -388,6 +415,7 @@ class MainActivity : AppCompatActivity() {
             recreate()
             return
         }
+        pl.sinusoide.sinuschat.ui.DesktopMode.check(this)
         isAppInForeground = true
         if (pl.sinusoide.sinuschat.util.AutoDelete.isExpired(this))
             pl.sinusoide.sinuschat.util.AppExecutor.io { pl.sinusoide.sinuschat.util.AutoDelete.check(this) }

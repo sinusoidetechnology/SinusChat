@@ -10,15 +10,16 @@ object ConversationCache {
 
     fun save(context: Context, arr: JSONArray) {
         try {
+            val shown = pl.sinusoide.sinuschat.decoy.Decoy.filter(context, arr) ?: arr
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY, arr.toString()).apply()
+                .edit().putString(KEY, shown.toString()).apply()
         } catch (_: Exception) {}
     }
 
     fun load(context: Context): JSONArray? = try {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY, null)
-            ?.let { JSONArray(it) }
+            ?.let { pl.sinusoide.sinuschat.decoy.Decoy.filter(context, JSONArray(it)) }
     } catch (_: Exception) { null }
 
     fun clear(context: Context) {

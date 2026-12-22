@@ -20,6 +20,7 @@ object AccountWiper {
         try {
             pl.sinusoide.sinuschat.data.SinusChatDatabase.reset()
             app.deleteDatabase("sinuschat_messages.db")
+            pl.sinusoide.sinuschat.decoy.Decoy.wipe(app)
             SignalStore.wipe(app)
 
             val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
@@ -29,6 +30,7 @@ object AccountWiper {
                 f.delete()
             }
             SecurePrefs.forgetAll()
+            LastPreviews.clear()
 
             File(app.filesDir, "media").deleteRecursively()
             File(app.filesDir, "my_avatar.jpg").delete()

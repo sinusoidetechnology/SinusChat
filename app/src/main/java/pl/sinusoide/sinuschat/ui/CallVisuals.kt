@@ -29,6 +29,7 @@ import kotlin.math.sin
 class PulseAvatarView(context: Context, private val palette: LockPalette) : FrameLayout(context) {
 
     private val accent = palette.accent
+    private val paper = pl.sinusoide.sinuschat.util.ThemeManager.isPaper(context)
 
     private val d = resources.displayMetrics.density
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -91,7 +92,7 @@ class PulseAvatarView(context: Context, private val palette: LockPalette) : Fram
         glowPaint.shader = RadialGradient(cx, cy, glowR,
             intArrayOf(Color.argb((110 + 40 * breathe).toInt(), Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT),
             floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, glowR, glowPaint)
+        if (!paper) canvas.drawCircle(cx, cy, glowR, glowPaint)
         super.onDraw(canvas)
         if (visibleNow && !A11y.reducedMotion(context)) postInvalidateDelayed(33)
     }
@@ -121,6 +122,8 @@ class CallButtonView(
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private var icon: Drawable? = ContextCompat.getDrawable(context, iconRes)?.mutate()
+    private val paper = pl.sinusoide.sinuschat.util.ThemeManager.isPaper(context)
+    private val hollow = paper && solidColor != null && Color.green(solidColor) > Color.red(solidColor)
     private var press = 0f
     private var activeMix = 0f
     private var pressAnim: ValueAnimator? = null
@@ -175,14 +178,18 @@ class CallButtonView(
         val cx = width / 2f; val cy = height / 2f
         val r = min(width, height) / 2f - 3 * d
         val glowColor = solidColor ?: (if (palette.dark) Color.WHITE else palette.accent)
-        if (solidColor != null || press > 0.01f) {
+        if (!paper && (solidColor != null || press > 0.01f)) {
             val a = if (solidColor != null) 0.35f + 0.3f * press else 0.18f * press
             glow.shader = RadialGradient(cx, cy, r * 1.45f,
                 intArrayOf(Color.argb((255 * a).toInt(), Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor)), Color.TRANSPARENT),
                 floatArrayOf(0.6f, 1f), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r * 1.45f, glow)
         }
-        if (solidColor != null) {
+        if (solidColor != null && paper) {
+            fill.shader = null
+            fill.color = if (hollow) Color.WHITE else PaperUi.INK
+            canvas.drawCircle(cx, cy, r, fill)
+        } else if (solidColor != null) {
             fill.shader = LinearGradient(0f, cy - r, 0f, cy + r,
                 lighten(solidColor, 0.12f), darken(solidColor, 0.12f), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r, fill)
@@ -196,6 +203,11 @@ class CallButtonView(
         if (solidColor == null) {
             rim.shader = LinearGradient(0f, cy - r, 0f, cy + r, palette.rimTop, palette.rimBottom, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
+        } else if (paper) {
+            rim.shader = null
+            rim.strokeWidth = 2f * d
+            rim.color = if (palette.dark) Color.WHITE else PaperUi.INK
+            canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
         } else if (palette.flow) {
             rim.shader = LinearGradient(0f, cy - r, 0f, cy + r, 0x47FFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
@@ -203,7 +215,7 @@ class CallButtonView(
 
         icon?.let {
             val s = r * 0.9f
-            it.setTint(if (solidColor == null) blend(palette.text, if (palette.flow) 0xFF101820.toInt() else palette.onOrb, activeMix) else Color.WHITE)
+            it.setTint(if (solidColor == null) blend(palette.text, if (palette.flow) 0xFF101820.toInt() else palette.onOrb, activeMix) else if (hollow) PaperUi.INK else Color.WHITE)
             it.setBounds((cx - s / 2).toInt(), (cy - s / 2).toInt(), (cx + s / 2).toInt(), (cy + s / 2).toInt())
             it.draw(canvas)
         }
@@ -239,13 +251,16 @@ class ArcAnswerView(
     context: Context,
     private val palette: LockPalette,
     private val onAnswer: () -> Unit,
-    private val onDecline: () -> Unit
+    private val onDecline: () -> Unit,
+    private val video: Boolean = false
 ) : View(context) {
 
     private val accent = palette.accent
     private val d = resources.displayMetrics.density
-    private val green = 0xFF2FBF71.toInt()
-    private val red = 0xFFE5484D.toInt()
+    private val paper = pl.sinusoide.sinuschat.util.ThemeManager.isPaper(context)
+    private val soft = if (paper) 0f else 1f
+    private val green = if (paper) palette.orb else 0xFF2FBF71.toInt()
+    private val red = if (paper) palette.orb else 0xFFE5484D.toInt()
     private val dark = palette.onOrb
 
     private val maxDeg = 105f
@@ -271,8 +286,12 @@ class ArcAnswerView(
     }
     private val handset = ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_answer)?.mutate()
     private val hangup = ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_end)?.mutate()
-    private val answerIcon = ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_answer)?.mutate()
-    private val declineIcon = ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_end)?.mutate()
+    private val camOn = if (video) ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_video_on)?.mutate() else null
+    private val camOff = if (video) ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_call_video_off)?.mutate() else null
+    private val answerIcon = ContextCompat.getDrawable(context,
+        if (video) pl.sinusoide.sinuschat.R.drawable.ic_call_video_on else pl.sinusoide.sinuschat.R.drawable.ic_call_answer)?.mutate()
+    private val declineIcon = ContextCompat.getDrawable(context,
+        if (video) pl.sinusoide.sinuschat.R.drawable.ic_call_video_off else pl.sinusoide.sinuschat.R.drawable.ic_call_end)?.mutate()
     private val answerText = context.getString(pl.sinusoide.sinuschat.R.string.answer)
     private val declineText = context.getString(pl.sinusoide.sinuschat.R.string.decline)
     private val hintText = context.getString(pl.sinusoide.sinuschat.R.string.call_slide_hint)
@@ -388,7 +407,7 @@ class ArcAnswerView(
             val r = endR * (1f + 0.14f * hot)
             val gr = r * (1.9f + 0.25f * breath)
             glow.shader = RadialGradient(x, y, gr,
-                intArrayOf(withAlpha(c, 0.18f + 0.55f * hot + 0.08f * breath), Color.TRANSPARENT),
+                intArrayOf(withAlpha(c, (0.18f + 0.55f * hot + 0.08f * breath) * soft), Color.TRANSPARENT),
                 floatArrayOf(0.35f, 1f), Shader.TileMode.CLAMP)
             canvas.drawCircle(x, y, gr, glow)
             solid.shader = null
@@ -425,7 +444,7 @@ class ArcAnswerView(
         val glowColor = blend(accent, sideColor, p)
         val gR = orbR * orbScale * (1.85f + 0.2f * breath)
         glow.shader = RadialGradient(ox, oy, gR,
-            intArrayOf(withAlpha(glowColor, (0.38f + 0.2f * breath + 0.25f * grab) * orbAlpha), Color.TRANSPARENT),
+            intArrayOf(withAlpha(glowColor, (0.38f + 0.2f * breath + 0.25f * grab) * orbAlpha * soft), Color.TRANSPARENT),
             floatArrayOf(0.5f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(ox, oy, gR, glow)
 
@@ -446,17 +465,33 @@ class ArcAnswerView(
         }
         val iconTint = blend(dark, Color.WHITE, ((p - 0.22f) / 0.3f).coerceIn(0f, 1f))
         val iconSize = oR * 1.08f * (1f + 0.1f * p)
-        val hangMix = if (side < 0) ((p - 0.4f) / 0.45f).coerceIn(0f, 1f) else 0f
         val rot = if (side > 0) -30f * p else 135f * p
-        handset?.let {
-            it.setTint(iconTint)
-            it.alpha = (255 * (1f - hangMix) * orbAlpha).toInt()
-            drawRotated(canvas, it, ox, oy, iconSize, rot + wiggle)
-        }
-        if (hangMix > 0f) hangup?.let {
-            it.setTint(iconTint)
-            it.alpha = (255 * hangMix * orbAlpha).toInt()
-            drawRotated(canvas, it, ox, oy, iconSize * 1.05f, rot - 135f)
+        if (video) {
+            val out = ((p - 0.22f) / 0.2f).coerceIn(0f, 1f)
+            val inRaw = ((p - 0.42f) / 0.26f).coerceIn(0f, 1f)
+            val k = 1f - (1f - inRaw) * (1f - inRaw) * (1f - inRaw)
+            if (out < 1f) handset?.let {
+                it.setTint(iconTint)
+                it.alpha = (255 * (1f - out) * orbAlpha).toInt()
+                drawRotated(canvas, it, ox, oy, iconSize * (1f - 0.3f * out), rot + wiggle)
+            }
+            if (k > 0f) (if (side > 0) camOn else camOff)?.let {
+                it.setTint(Color.WHITE)
+                it.alpha = (255 * k * orbAlpha).toInt()
+                drawRotated(canvas, it, ox, oy, iconSize * (0.7f + 0.3f * k), 0f)
+            }
+        } else {
+            val hangMix = if (side < 0) ((p - 0.4f) / 0.45f).coerceIn(0f, 1f) else 0f
+            handset?.let {
+                it.setTint(iconTint)
+                it.alpha = (255 * (1f - hangMix) * orbAlpha).toInt()
+                drawRotated(canvas, it, ox, oy, iconSize, rot + wiggle)
+            }
+            if (hangMix > 0f) hangup?.let {
+                it.setTint(iconTint)
+                it.alpha = (255 * hangMix * orbAlpha).toInt()
+                drawRotated(canvas, it, ox, oy, iconSize * 1.05f, rot - 135f)
+            }
         }
 
         if (burst >= 0f) {
@@ -489,7 +524,7 @@ class ArcAnswerView(
         if (alpha <= 0.01f) return
         val gr = core * 4.2f
         glow.shader = RadialGradient(x, y, gr,
-            intArrayOf(withAlpha(color, 0.75f * alpha), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(withAlpha(color, 0.75f * alpha * soft), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, gr, glow)
         solid.shader = null
         solid.color = withAlpha(palette.sparkCore, alpha)

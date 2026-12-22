@@ -30,6 +30,7 @@ class BellIconView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
 
     init {
         val res = R.drawable.ic_notifications
@@ -66,7 +67,7 @@ class BellIconView @JvmOverloads constructor(
         if (startNs == 0L) startNs = System.nanoTime()
         val ms = (System.nanoTime() - startNs) / 1_000_000f
 
-        glow.alpha = (255 * (ms / 500f).coerceIn(0f, 1f)).toInt()
+        glow.alpha = (glowMax * (ms / 500f).coerceIn(0f, 1f)).toInt()
         canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
 
         paint.color = ink

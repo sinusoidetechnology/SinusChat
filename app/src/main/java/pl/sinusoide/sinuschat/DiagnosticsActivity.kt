@@ -411,7 +411,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         content.addView(sectionTitle(getString(R.string.diag_section_info)))
         content.addView(card().apply {
             addView(infoRow(R.drawable.ic_dolphin, getString(R.string.diag_version),
-                getString(R.string.diag_version_codename, appVersion(), AppConfig.CODENAME)).apply {
+                getString(R.string.diag_version_codename, appVersion(), AppConfig.CODENAME), selectable = false).apply {
                 isClickable = true
                 background = androidx.core.content.ContextCompat.getDrawable(this@DiagnosticsActivity, R.drawable.bg_menu_ripple)
                 setOnClickListener { onVersionTap() }
@@ -432,7 +432,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         versionTaps++
         if (versionTaps >= 5) {
             versionTaps = 0
-            pl.sinusoide.sinuschat.ui.DolphinEasterEgg.show(this, appVersion())
+            pl.sinusoide.sinuschat.ui.DolphinEasterEgg.show(this)
         } else if (versionTaps > 2) {
             android.widget.Toast.makeText(this, (5 - versionTaps).toString(), android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -575,7 +575,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
     }
 
-    private fun infoRow(icon: Int, title: String, value: String) = LinearLayout(this).apply {
+    private fun infoRow(icon: Int, title: String, value: String, selectable: Boolean = true) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding((14 * dp).toInt(), (12 * dp).toInt(), (16 * dp).toInt(), (12 * dp).toInt())
@@ -588,7 +588,7 @@ class DiagnosticsActivity : AppCompatActivity() {
             addView(TextView(this@DiagnosticsActivity).apply {
                 text = value; textSize = 12.5f; setTextColor(cSecondary)
                 setPadding(0, (2 * dp).toInt(), 0, 0)
-                setTextIsSelectable(true)
+                setTextIsSelectable(selectable)
             })
         }, LinearLayout.LayoutParams(0, -2, 1f))
     }

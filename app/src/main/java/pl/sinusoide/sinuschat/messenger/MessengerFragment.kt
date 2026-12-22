@@ -40,6 +40,10 @@ import pl.sinusoide.sinuschat.util.PrivacySettings
 
 class MessengerFragment : Fragment() {
 
+    private companion object {
+        val PHOTO_EXTS = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif")
+    }
+
     private lateinit var recycler: RecyclerView
     private lateinit var emptyView: View
     private lateinit var tvTitle: TextView
@@ -110,6 +114,52 @@ class MessengerFragment : Fragment() {
         if (::adapter.isInitialized) adapter.notifyDataSetChanged()
     }
 
+    private val expiryTick = Runnable {
+        val ctx = context ?: return@Runnable
+        AppExecutor.io {
+            if (!dbLocked(ctx)) pl.sinusoide.sinuschat.util.DisappearingMessages.sweepExpired(ctx)
+            AppExecutor.main { refreshPreviews() }
+        }
+    }
+
+    private val expiryWatcher: () -> Unit = { armExpiry() }
+
+    private fun dbLocked(ctx: Context) = DbKeyManager.isEnabled(ctx) && DbKeyManager.cachedKey() == null
+
+    private fun armExpiry() {
+        val ctx = context ?: return
+        AppExecutor.local {
+            if (!dbLocked(ctx)) scheduleExpiry(SinusChatDatabase.getInstance(ctx).messageDao().nextExpiry(System.currentTimeMillis()))
+        }
+    }
+
+    private fun scheduleExpiry(next: Long?) {
+        AppExecutor.main {
+            refreshHandler.removeCallbacks(expiryTick)
+            if (next != null && isResumed) {
+                refreshHandler.postDelayed(expiryTick, (next - System.currentTimeMillis()).coerceAtLeast(0L) + 100L)
+            }
+        }
+    }
+
+    private fun refreshPreviews() {
+        val ctx = context ?: return
+        if (!::adapter.isInitialized) return
+        val shown = adapter.allConversations
+        if (shown.isEmpty()) return
+        AppExecutor.local {
+            val fresh = enrichWithPreviewsSync(ctx, shown).associateBy { it.id }
+            AppExecutor.main {
+                if (!isAdded) return@main
+                adapter.submitList(adapter.allConversations.map { cur ->
+                    fresh[cur.id]?.let {
+                        cur.copy(lastMessage = it.lastMessage, lastVanished = it.lastVanished, lastUntil = it.lastUntil)
+                    } ?: cur
+                })
+            }
+        }
+    }
+
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = object : Runnable {
         override fun run() {
@@ -126,12 +176,12 @@ class MessengerFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         val header = view.findViewById<View>(R.id.messenger_header)
-        if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(requireContext()))
-            pl.sinusoide.sinuschat.ui.RetroUi.styleTitleBar(header)
         ViewCompat.setOnApplyWindowInsetsListener(header) { v, insets ->
             v.updatePadding(top = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top)
             insets
         }
+        if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(requireContext()))
+            pl.sinusoide.sinuschat.ui.RetroUi.styleTitleBar(header)
 
 
         recycler      = view.findViewById(R.id.conversations_recycler)
@@ -181,19 +231,6 @@ class MessengerFragment : Fragment() {
         )
         adapter.pins = { context?.let { pl.sinusoide.sinuschat.util.ChatPins.all(it) } ?: emptyMap() }
         recycler.layoutManager = LinearLayoutManager(requireContext())
-        if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(requireContext())) {
-            adapter.retro = true
-            val d = resources.displayMetrics.density
-            recycler.background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pl.sinusoide.sinuschat.ui.RetroUi.PANEL)
-                setStroke(d.toInt().coerceAtLeast(1), pl.sinusoide.sinuschat.ui.RetroUi.FRAME)
-            }
-            (recycler.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
-                it.setMargins((6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), 0)
-                recycler.layoutParams = it
-            }
-            recycler.setPadding(0, 0, 0, recycler.paddingBottom)
-        }
         recycler.adapter = adapter
         listLens = pl.sinusoide.sinuschat.ui.FlowLens.attach(recycler, emptyList())
         adapter.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() {
@@ -207,6 +244,7 @@ class MessengerFragment : Fragment() {
 
         fab.setOnClickListener { startActivity(Intent(requireContext(), AddHubActivity::class.java)) }
         setupSearch(view.findViewById(R.id.messenger_header), view as android.widget.FrameLayout)
+        pl.sinusoide.sinuschat.ui.DesktopMode.addListener(desktopListener)
 
         val d = resources.displayMetrics.density
         val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(requireContext())
@@ -260,6 +298,8 @@ class MessengerFragment : Fragment() {
         super.onResume()
         openingChat = false
         if (::adapter.isInitialized) adapter.notifyDataSetChanged()
+        pl.sinusoide.sinuschat.util.DisappearingMessages.watch(expiryWatcher)
+        refreshPreviews()
         refreshNet()
         if (isOnline) loadConversations()
         refreshHandler.removeCallbacks(refreshRunnable)
@@ -281,11 +321,14 @@ class MessengerFragment : Fragment() {
         conversationMenu = null
         super.onPause()
         pl.sinusoide.sinuschat.pclink.PcLinkServer.removeListener(pcListener)
+        pl.sinusoide.sinuschat.util.DisappearingMessages.unwatch(expiryWatcher)
+        refreshHandler.removeCallbacks(expiryTick)
         refreshHandler.removeCallbacks(refreshRunnable)
         try { requireContext().unregisterReceiver(refreshReceiver) } catch (_: Exception) {}
     }
 
     override fun onDestroyView() {
+        pl.sinusoide.sinuschat.ui.DesktopMode.removeListener(desktopListener)
         super.onDestroyView()
         refreshHandler.removeCallbacksAndMessages(null)
         try { connectivityManager.unregisterNetworkCallback(networkCallback) } catch (_: Exception) {}
@@ -315,7 +358,8 @@ class MessengerFragment : Fragment() {
         AppExecutor.local {
             if (serverListShown) return@local
             val arr = try {
-                GroupInvites.appendRows(ctx, pl.sinusoide.sinuschat.util.LocalChats.offline(ctx, me, pl.sinusoide.sinuschat.util.ConversationCache.load(ctx)))
+                pl.sinusoide.sinuschat.decoy.Decoy.filter(ctx, GroupInvites.appendRows(ctx,
+                    pl.sinusoide.sinuschat.util.LocalChats.offline(ctx, me, pl.sinusoide.sinuschat.util.ConversationCache.load(ctx))))!!
             } catch (_: Exception) { return@local }
             if (!isAdded) return@local
             val items = enrichWithPreviewsSync(ctx, parseConversations(ctx, arr, applyAcks = false))
@@ -354,21 +398,20 @@ class MessengerFragment : Fragment() {
             if (!isGroup && freshAvatar != null && freshAvatar.startsWith("http")) ContactCache.saveAvatarUrl(ctx, otherHash, freshAvatar)
             if (isGroup) ContactCache.saveAvatarUrl(ctx, convId, freshAvatar)
             val avatarUrl = if (isGroup) freshAvatar else ContactCache.getAvatarUrl(ctx, otherHash)
-                ?: freshAvatar?.takeIf { !pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(it) }
+                ?: freshAvatar?.takeIf { !pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(it) && !BlockList.isBlocked(ctx, otherHash) }
 
             val lastMsgAt = j.optLong("last_message_at", 0)
             val isMuted = MuteSettings.isMuted(ctx, convId)
             val isInvite = j.optBoolean("invite", false)
             
-            val cachedText = ctx.getSharedPreferences("sinuschat_last_msg_cache", Context.MODE_PRIVATE)
-                .getString("msg_$convId", "") ?: ""
+            val seen = pl.sinusoide.sinuschat.util.LastPreviews.get(convId)
 
             conversations.add(
                 ConversationItem(
                     id            = convId,
                     otherUserHash = otherHash,
                     otherUserName = displayName,
-                    lastMessage   = cachedText,
+                    lastMessage   = seen?.text.orEmpty(),
                     lastMessageAt = Timestamp(lastMsgAt / 1000, 0),
                     unreadCount   = j.optInt("unread_count", 0),
                     avatarUrl     = avatarUrl,
@@ -376,7 +419,9 @@ class MessengerFragment : Fragment() {
                     groupColor    = groupColor,
                     isMuted       = isMuted,
                     isOnline      = j.optBoolean("is_online", false),
-                    isInvite      = isInvite
+                    isInvite      = isInvite,
+                    lastVanished  = seen?.vanished == true,
+                    lastUntil     = seen?.until
                 )
             )
             if (applyAcks && !isGroup && !pl.sinusoide.sinuschat.util.BlockList.isBlockedByThem(ctx, otherHash)) {
@@ -403,7 +448,8 @@ class MessengerFragment : Fragment() {
             pl.sinusoide.sinuschat.util.ConversationCache.save(ctx, arr)
             pl.sinusoide.sinuschat.crypto.ProfileCrypto.pushPending(ctx)
             MessageListenerService.syncPeerKeys(ctx, arr)
-            val conversations = parseConversations(ctx, GroupInvites.appendRows(ctx, arr), applyAcks = true)
+            val conversations = parseConversations(ctx,
+                pl.sinusoide.sinuschat.decoy.Decoy.filter(ctx, GroupInvites.appendRows(ctx, arr))!!, applyAcks = true)
             MessageRepository.markAckRepairDone(ctx)
             
             val enriched = enrichWithPreviewsSync(ctx, conversations)
@@ -422,43 +468,35 @@ class MessengerFragment : Fragment() {
     }
 
     private fun enrichWithPreviewsSync(ctx: Context, list: List<ConversationItem>): List<ConversationItem> {
-        if (DbKeyManager.isEnabled(ctx) && DbKeyManager.cachedKey() == null) return list
-        
-        val db = SinusChatDatabase.getInstance(ctx)
-        val photoExts = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif")
-        val fastCache = ctx.getSharedPreferences("sinuschat_last_msg_cache", Context.MODE_PRIVATE).edit()
-        
-        val enrichedList = list.map { conv ->
+        if (dbLocked(ctx)) return list
+        val dao = SinusChatDatabase.getInstance(ctx).messageDao()
+        val now = System.currentTimeMillis()
+        val enriched = list.map { conv ->
             if (conv.isInvite) {
                 val p = GroupInvites.get(ctx, conv.id)
                 return@map conv.copy(lastMessage = if (p == null) "" else
                     getString(R.string.group_invite_preview, GroupInvites.inviterName(ctx, p)))
             }
-            val last = db.messageDao().getLastMessage(conv.id)
-            if (last == null) {
-                fastCache.remove("msg_${conv.id}")
-                return@map conv.copy(lastMessage = "") 
-            }
-            val text = when {
-                last.type == MessageEntity.TYPE_ATTACHMENT -> {
-                    val name = last.attachmentName ?: ""
-                    val isPhoto = photoExts.any { name.lowercase().endsWith(it) } || 
-                                 name.contains("SinusChat_") || name.contains("location_")
-                    if (isPhoto) getString(R.string.photo_cd) else name.ifEmpty { getString(R.string.attachment) }
-                }
-                last.type == MessageEntity.TYPE_VOICE -> getString(R.string.voice_message)
-                last.text.isNotEmpty() -> last.text
-                else -> ""
-            }
-            if (text.isNotEmpty()) {
-                fastCache.putString("msg_${conv.id}", text)
-                conv.copy(lastMessage = text)
-            } else {
-                conv.copy(lastMessage = "")
-            }
+            val last = dao.getLastMessage(conv.id, now)
+            val vanished = last == null && pl.sinusoide.sinuschat.util.DisappearingMessages.isEnabled(ctx, conv.id)
+            val text = last?.let { previewText(it) }.orEmpty()
+            pl.sinusoide.sinuschat.util.LastPreviews.put(conv.id, text, vanished, last?.expiresAtMs)
+            conv.copy(lastMessage = text, lastVanished = vanished, lastUntil = last?.expiresAtMs)
         }
-        fastCache.apply()
-        return enrichedList
+        scheduleExpiry(dao.nextExpiry(now))
+        return enriched
+    }
+
+    private fun previewText(last: MessageEntity): String = when (last.type) {
+        MessageEntity.TYPE_ATTACHMENT -> {
+            val name = last.attachmentName ?: ""
+            val isPhoto = PHOTO_EXTS.any { name.lowercase().endsWith(it) } ||
+                name.contains("SinusChat_") || name.contains("location_")
+            if (isPhoto) getString(R.string.photo_cd) else name.ifEmpty { getString(R.string.attachment) }
+        }
+        MessageEntity.TYPE_VOICE -> getString(R.string.voice_message)
+        MessageEntity.TYPE_ACCOUNT -> getString(R.string.acct_title)
+        else -> last.text
     }
 
     private var bannerKind: Int? = null
@@ -523,6 +561,14 @@ class MessengerFragment : Fragment() {
     private var searchField: android.widget.EditText? = null
     private var searchButton: android.widget.ImageView? = null
     private var pcButton: android.widget.ImageView? = null
+    private var desktopButtons: List<android.widget.ImageView> = emptyList()
+    private val desktopListener: () -> Unit = { view?.post { refreshDesktop() } }
+
+    private fun refreshDesktop() {
+        val on = pl.sinusoide.sinuschat.ui.DesktopMode.enabled
+        desktopButtons.forEach { it.visibility = if (on) View.VISIBLE else View.GONE }
+        if (::adapter.isInitialized) adapter.notifyDataSetChanged()
+    }
     private val pcListener: () -> Unit = { refreshPcButton() }
     private var searchPill: View? = null
     private var searchBackBtn: android.widget.ImageView? = null
@@ -562,6 +608,27 @@ class MessengerFragment : Fragment() {
         }
         header.addView(btn, android.widget.LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
         searchButton = btn
+
+        val desk = mutableListOf<android.widget.ImageView>()
+        fun deskAction(icon: Int, label: String, pane: String) {
+            val v = android.widget.ImageView(ctx).apply {
+                setImageResource(icon)
+                setColorFilter(fg)
+                val p = (10 * d).toInt(); setPadding(p, p, p, p)
+                background = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.bg_menu_ripple)
+                contentDescription = label
+                tooltipText = label
+                setOnClickListener { pl.sinusoide.sinuschat.DesktopPaneActivity.open(ctx, pane) }
+            }
+            header.addView(v, android.widget.LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
+            desk += v
+        }
+        deskAction(R.drawable.ic_call_answer, getString(R.string.calls_title), pl.sinusoide.sinuschat.DesktopPaneActivity.PANE_CALLS)
+        if (pl.sinusoide.sinuschat.util.ExperimentalFeatures.isAiEnabled(ctx))
+            deskAction(R.drawable.ic_sinia, "Sinia", pl.sinusoide.sinuschat.DesktopPaneActivity.PANE_SINIA)
+        deskAction(R.drawable.ic_settings, getString(R.string.settings), pl.sinusoide.sinuschat.DesktopPaneActivity.PANE_SETTINGS)
+        desktopButtons = desk
+        refreshDesktop()
 
         val clear = android.widget.ImageView(ctx).apply {
             setImageResource(R.drawable.ic_close); setColorFilter(dim)
@@ -1083,5 +1150,7 @@ data class ConversationItem(
     val isMuted: Boolean = false,
     val isOnline: Boolean = false,
     val isPinned: Boolean = false,
-    val isInvite: Boolean = false
+    val isInvite: Boolean = false,
+    val lastVanished: Boolean = false,
+    val lastUntil: Long? = null
 )

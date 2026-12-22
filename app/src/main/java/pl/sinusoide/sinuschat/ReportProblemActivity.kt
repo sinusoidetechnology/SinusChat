@@ -22,7 +22,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -713,8 +713,8 @@ class ReportProblemActivity : AppCompatActivity() {
         }
     }
 
-    private fun showDiagWaiting(label: String = getString(R.string.report_diag_waiting)): Pair<BottomSheetDialog, TextView> {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+    private fun showDiagWaiting(label: String = getString(R.string.report_diag_waiting)): Pair<PaperSheetDialog, TextView> {
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         sheet.setCancelable(false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -763,7 +763,7 @@ class ReportProblemActivity : AppCompatActivity() {
     }
 
     private fun showDiagnosticsText(summary: String) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((22 * dp).toInt(), (12 * dp).toInt(), (22 * dp).toInt(), (22 * dp).toInt())
@@ -792,7 +792,7 @@ class ReportProblemActivity : AppCompatActivity() {
     }
 
     private fun showSentSheet(id: Int) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

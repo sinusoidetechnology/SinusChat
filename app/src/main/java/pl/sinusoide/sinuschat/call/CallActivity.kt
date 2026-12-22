@@ -284,6 +284,7 @@ class CallActivity : AppCompatActivity() {
         }
         try { remoteTrack?.removeSink(remoteWatch) } catch (_: Exception) {}
         rtcManager?.close()
+        if (!isCaller) CallPreview.stop(conversationId)
         WebSocketManager.onCallEvent = null
         if (!callEnded) {
             android.util.Log.d("CallFlow", "onDestroy wysyła call_end (userHangup=$userHangup, wasConnected=$wasConnected)")
@@ -372,6 +373,7 @@ class CallActivity : AppCompatActivity() {
         if (!WebSocketManager.isConnected()) WebSocketManager.connect(applicationContext)
         mainHandler.postDelayed(netWatch, 1000)
         if (!isCaller) mainHandler.postDelayed(answerTimeout, ANSWER_TIMEOUT_MS)
+        if (!isCaller) CallPreview.take(conversationId)?.let { if (adoptPreview(it)) return }
         AppExecutor.io {
             try {
                 val app = applicationContext
@@ -432,29 +434,10 @@ class CallActivity : AppCompatActivity() {
                         rtcManager = WebRTCManager(
                             context = this,
                             isVideoCall = isVideo,
-                            onIceCandidate = { c ->
-                                sendSignal("call_ice", JSONObject()
-                                    .put("sdpMid", c.sdpMid)
-                                    .put("sdpMLineIndex", c.sdpMLineIndex)
-                                    .put("candidate", c.sdp))
-                            },
+                            onIceCandidate = { c -> onLocalIce(c) },
                             onIceConnectionChange = { state -> AppExecutor.main { handleIce(state) } },
-                            onRemoteVideoTrack = { track ->
-                                AppExecutor.main {
-                                    if (!isFinishing && !isDestroyed) {
-                                        remoteTrack = track
-                                        remoteStalled = true
-                                        track.addSink(remoteWatch)
-                                        routeVideo()
-                                    }
-                                }
-                            },
-                            onError = { err ->
-                                AppExecutor.main {
-                                    tvStatus.text = getString(R.string.error) + " WebRTC: $err"
-                                    android.util.Log.e("CallActivity", "WebRTC error: $err")
-                                }
-                            }
+                            onRemoteVideoTrack = { track -> onRemoteTrack(track) },
+                            onError = { err -> onRtcError(err) }
                         )
                         initRenderers()
                         rtcManager?.initialize(iceServers)
@@ -467,6 +450,7 @@ class CallActivity : AppCompatActivity() {
                                     .put("sdpType", sdp.type.canonicalForm())
                                     .put("sdpDescription", sdp.description)
                                     .put("isVideo", isVideo)
+                                    .apply { if (isVideo) put("pv", true) }
                                     .apply { frameKey?.let { put(CallFrameKeys.FIELD_KEY, CallFrameKeys.encode(it)) } })
                                 startOutgoingRingtone()
                                 mainHandler.removeCallbacks(ringTimeout)
@@ -503,6 +487,79 @@ class CallActivity : AppCompatActivity() {
                     PopupHelper.showError(this, getString(R.string.error) + ": ${e.message}")
                 }
             }
+        }
+    }
+
+    private fun onLocalIce(c: org.webrtc.IceCandidate) {
+        sendSignal("call_ice", JSONObject()
+            .put("sdpMid", c.sdpMid)
+            .put("sdpMLineIndex", c.sdpMLineIndex)
+            .put("candidate", c.sdp))
+    }
+
+    private fun onRemoteTrack(track: VideoTrack) {
+        AppExecutor.main {
+            if (!isFinishing && !isDestroyed) {
+                remoteTrack = track
+                remoteStalled = true
+                track.addSink(remoteWatch)
+                routeVideo()
+            }
+        }
+    }
+
+    private fun onRtcError(err: String) {
+        AppExecutor.main {
+            tvStatus.text = getString(R.string.error) + " WebRTC: $err"
+            android.util.Log.e("CallActivity", "WebRTC error: $err")
+        }
+    }
+
+    private fun adoptPreview(s: CallPreview.Session): Boolean {
+        val rtc = s.rtc ?: return false
+        val key = s.frameKey ?: return false
+        CallFrameKeys.take(conversationId)
+        callChannel = s.channel
+        rtc.onIceCandidate = { c -> onLocalIce(c) }
+        rtc.onIceConnectionChange = { state -> AppExecutor.main { handleIce(state) } }
+        rtc.onRemoteVideoTrack = { track -> onRemoteTrack(track) }
+        rtc.onError = { err -> onRtcError(err) }
+        rtcManager = rtc
+        frameKey = key
+        initRenderers()
+        rtc.goLive()
+        remoteDescSet = true
+        applyPending()
+        s.remoteTrack?.let { onRemoteTrack(it) }
+        if (isVideo) routeVideo()
+        sendSignal("call_accept", JSONObject())
+        handleIce(s.ice)
+        return true
+    }
+
+    private var peerPreview = false
+    private var iceState: PeerConnection.IceConnectionState? = null
+
+    private fun showPreviewChip() {
+        val chip = routeChip ?: return
+        val dp = resources.displayMetrics.density
+        chip.text = getString(R.string.call_preview_seen)
+        chip.setTextColor(0xE6FFFFFF.toInt())
+        val iconPx = (15 * dp).toInt()
+        val ic = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_call_video_on)?.mutate()?.apply {
+            setBounds(0, 0, iconPx, iconPx)
+            setTint(0xE6FFFFFF.toInt())
+        }
+        chip.setCompoundDrawablesRelative(ic, null, null, null)
+        chip.compoundDrawablePadding = (6 * dp).toInt()
+        chip.background = GradientDrawable().apply {
+            cornerRadius = 12 * dp
+            setColor(0x26000000)
+            setStroke((1 * dp).toInt().coerceAtLeast(1), 0x33FFFFFF)
+        }
+        if (chip.visibility != View.VISIBLE) {
+            chip.alpha = 0f; chip.visibility = View.VISIBLE
+            chip.animate().alpha(1f).setDuration(250).start()
         }
     }
 
@@ -810,6 +867,17 @@ class CallActivity : AppCompatActivity() {
     }
 
     private fun handleIce(state: PeerConnection.IceConnectionState) {
+        iceState = state
+        if (peerPreview) {
+            when (state) {
+                PeerConnection.IceConnectionState.CONNECTED,
+                PeerConnection.IceConnectionState.COMPLETED -> mainHandler.removeCallbacks(relayCheck)
+                PeerConnection.IceConnectionState.FAILED,
+                PeerConnection.IceConnectionState.CLOSED -> { peerPreview = false; handleIce(state) }
+                else -> {}
+            }
+            return
+        }
         when (state) {
             PeerConnection.IceConnectionState.CHECKING -> {
                 mainHandler.removeCallbacks(relayCheck)
@@ -865,9 +933,15 @@ class CallActivity : AppCompatActivity() {
 
     private fun handleSignal(msg: JSONObject) {
         when (msg.optString("type")) {
-            "call_answer" -> if (isCaller) {
-                answered = true
-                mainHandler.removeCallbacks(ringTimeout)
+            "call_answer" -> if (isCaller && !answered && !peerPreview) {
+                if (msg.optBoolean("pv", false) && isVideo) {
+                    peerPreview = true
+                    rtcManager?.holdMic(true)
+                    showPreviewChip()
+                } else {
+                    answered = true
+                    mainHandler.removeCallbacks(ringTimeout)
+                }
                 rtcManager?.setRemoteDescription(SessionDescription(
                     SessionDescription.Type.fromCanonicalForm(msg.optString("sdpType", "answer")),
                     msg.optString("sdpDescription")))
@@ -875,6 +949,14 @@ class CallActivity : AppCompatActivity() {
                 val key = frameKey
                 if (key == null || !msg.optBoolean(CallFrameKeys.FIELD_ACK, false) ||
                     rtcManager?.enableFrameEncryption(key) != true) failPq()
+            }
+            "call_accept" -> if (isCaller && peerPreview) {
+                peerPreview = false
+                answered = true
+                mainHandler.removeCallbacks(ringTimeout)
+                rtcManager?.holdMic(false)
+                routeChip?.visibility = View.GONE
+                iceState?.let { handleIce(it) }
             }
             "call_ice" -> {
                 val c = IceCandidate(msg.optString("sdpMid"), msg.optInt("sdpMLineIndex"), msg.optString("candidate"))

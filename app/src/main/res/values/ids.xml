@@ -1,10 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="flow_glass_keep" type="id" />
+    <item name="retro_shape_root" type="id" />
+    <item name="retro_shape_bg" type="id" />
+    <item name="retro_caption" type="id" />
+    <item name="paper_print" type="id" />
+    <item name="paper_shape" type="id" />
+    <item name="paper_shape_bg" type="id" />
+    <item name="paper_watch" type="id" />
+    <item name="paper_colour" type="id" />
+    <item name="paper_keep" type="id" />
+    <item name="paper_icon" type="id" />
     <item name="antyview_prior" type="id" />
     <item name="flow_glass_seen" type="id" />
-    <item name="retro_shape_root" type="id" />
     <item name="a11y_root" type="id" />
+    <item name="pc_input" type="id" />
+    <item name="desktop_pane_container" type="id" />
     <item name="a11y_row" type="id" />
     <item name="a11y_logged" type="id" />
     <item name="voice_transcript" type="id" />
@@ -12,7 +23,6 @@
     <item name="a11y_fixed" type="id" />
     <item name="album_tile" type="id" />
     <item name="album_loaded" type="id" />
-    <item name="retro_shape_bg" type="id" />
     <item name="insets_watch" type="id" />
     <item name="flow_check" type="id" />
     <item name="last_seen_options" type="id" />

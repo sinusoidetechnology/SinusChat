@@ -22,17 +22,37 @@ object DiagnosticsSummary {
 
         val svc = pl.sinusoide.sinuschat.messenger.MessageListenerService
         val onDemand = svc.onDemand(context)
-        line(svc.isRunning || onDemand, if (onDemand) "background service (on demand, FCM)" else "background service")
+        val mode = NotificationPrefs.pushMode(context)
+        val modeName = when (mode) {
+            NotificationPrefs.PushMode.FCM -> "FCM"
+            NotificationPrefs.PushMode.UNIFIED -> "UnifiedPush"
+            NotificationPrefs.PushMode.NO_GOOGLE -> "own service"
+        }
+        sb.appendLine("[INFO] push mode: $modeName")
+        if (mode == NotificationPrefs.PushMode.UNIFIED) {
+            val pm0 = context.packageManager
+            val saved = pl.sinusoide.sinuschat.push.PushManager.savedDistributor(context)
+            val ack = pl.sinusoide.sinuschat.push.PushManager.upDistributorName(context)
+            line(ack != null, "UnifiedPush distributor: ${ack ?: saved ?: "none"}")
+            if (saved != null) {
+                val stopped = try { pm0.getApplicationInfo(saved, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0 } catch (_: Exception) { false }
+                if (stopped) line(false, "distributor app is force-stopped, open it once")
+                val dpm = context.getSystemService(android.os.PowerManager::class.java)
+                val exempt = dpm?.isIgnoringBatteryOptimizations(saved)
+                if (exempt != null) sb.appendLine("[INFO] distributor battery optimization: ${if (exempt) "off" else "on (pushes may come late while the phone sleeps)"}")
+            }
+        }
+        line(svc.isRunning || onDemand, if (onDemand) "background service (on demand, $modeName)" else "background service")
         val live = pl.sinusoide.sinuschat.network.WebSocketManager.isConnected()
-        line(live || onDemand, if (onDemand && !live) "live connection (on demand, FCM)" else "live connection")
+        line(live || onDemand, if (onDemand && !live) "live connection (on demand, $modeName)" else "live connection")
         line(NotificationManagerCompat.from(context).areNotificationsEnabled(), "notifications")
         val pm = context.getSystemService(android.os.PowerManager::class.java)
         if (onDemand && BackgroundBlock.recent(context)) line(false, "background start blocked by system (autostart / battery saver)")
-        else if (onDemand) line(true, "battery optimization (not needed with FCM)")
+        else if (onDemand) line(true, "battery optimization (not needed with $modeName)")
         else line(pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true, "battery optimization off")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val am = context.getSystemService(android.app.AlarmManager::class.java)
-            if (onDemand) line(true, "exact alarms (not needed with FCM)")
+            if (onDemand) line(true, "exact alarms (not needed with $modeName)")
             else line(am?.canScheduleExactAlarms() ?: true, "exact alarms")
         }
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -63,6 +83,10 @@ object DiagnosticsSummary {
         sb.appendLine("[INFO] last push wake: ${at(DeliveryTrace.last(context, "wake"))} · last live connection: ${at(DeliveryTrace.last(context, "ws up"))}")
         val receiptsWaiting = context.getSharedPreferences("sinuschat_receipts", Context.MODE_PRIVATE).all.size
         sb.appendLine("[INFO] receipts waiting to resend: $receiptsWaiting · frames waiting for unlock: ${LockedInbox.size(context)}")
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(context)) {
+            val unlocked = pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() != null
+            sb.appendLine("[INFO] database PIN: on, ${if (unlocked) "unlocked" else "locked (messages and receipts wait until the PIN is entered)"}")
+        }
         val dbError = pl.sinusoide.sinuschat.crypto.DbKeyManager.getMigrationError(context)
         val dbEncrypted = pl.sinusoide.sinuschat.crypto.DbCrypto.isDbEncrypted(context) ||
             !pl.sinusoide.sinuschat.crypto.DbCrypto.dbExists(context)

@@ -27,22 +27,29 @@ object RetroShape {
 
     fun install(activity: Activity) {
         if (!ThemeManager.isRetro(activity)) return
-        activity.window?.peekDecorView()?.let { attach(it) }
+        activity.window?.peekDecorView()?.let { attach(it, true) }
     }
 
     fun dialog(dialog: Dialog) {
         if (!ThemeManager.isRetro(dialog.context)) return
-        dialog.window?.decorView?.let { attach(it) }
+        dialog.window?.decorView?.let { attach(it, false) }
     }
 
-    private fun attach(root: View) {
+    private fun attach(root: View, captions: Boolean) {
         if (root.getTag(R.id.retro_shape_root) == true) return
         root.setTag(R.id.retro_shape_root, true)
         val radius = RADIUS_DP * root.resources.displayMetrics.density
         var pending = true
         val layout = ViewTreeObserver.OnGlobalLayoutListener { pending = true }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
-            if (pending) { pending = false; walk(root, radius) }
+            if (pending && ThemeManager.isRetro(root.context)) {
+                pending = false
+                backLabels = if (captions) setOf(root.resources.getString(R.string.back),
+                    root.resources.getString(R.string.action_back)) else emptySet()
+                walk(root, radius)
+                if (captions) captionCandidates.forEach { caption(it, root) }
+                captionCandidates.clear()
+            }
             true
         }
         root.viewTreeObserver.addOnGlobalLayoutListener(layout)
@@ -64,7 +71,28 @@ object RetroShape {
         return name.contains("avatar") || name.contains("photo")
     }
 
+    private var backLabels: Set<String> = emptySet()
+    private val captionCandidates = mutableListOf<View>()
+
+    private fun caption(back: View, decor: View) {
+        val bar = back.parent as? ViewGroup ?: return
+        if (bar.getTag(R.id.retro_caption) != null) return
+        val bg = bar.background
+        if (bg != null && bg !is android.graphics.drawable.ColorDrawable) return
+        if (bar.width < decor.width * 0.9f) return
+        val loc = IntArray(2)
+        bar.getLocationInWindow(loc)
+        val top = decor.rootWindowInsets?.let {
+            androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(it)
+                .getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+        } ?: 0
+        if (loc[1] > top + 1) return
+        RetroUi.styleTitleBar(bar)
+    }
+
     private fun walk(v: View, radius: Float) {
+        if (backLabels.isNotEmpty() && v is android.widget.ImageView &&
+            v.contentDescription?.toString() in backLabels) captionCandidates.add(v)
         if (!isPicture(v)) {
             val bg = v.background
             if (bg != null && v.getTag(R.id.retro_shape_bg) !== bg) {
@@ -112,7 +140,7 @@ object RetroShape {
             setSize((RetroCheckDrawable.SIZE / 2f * density).toInt(), (RetroCheckDrawable.SIZE * density).toInt())
         }
         v.trackDrawable = RetroCheckDrawable(density)
-        v.switchMinWidth = 0
+        v.switchMinWidth = (RetroCheckDrawable.SIZE * density).toInt()
         v.showText = false
         v.requestLayout()
         v.invalidate()

@@ -22,7 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.network.WebSocketManager
@@ -611,7 +611,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
     }
 
     private fun showPreviewSheet() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding((16 * dp).toInt(), (12 * dp).toInt(), (16 * dp).toInt(), (20 * dp).toInt())
@@ -736,7 +736,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
     private fun safeStart(intent: Intent): Boolean = try { startActivity(intent); true } catch (_: Exception) { false }
 
     private fun showSheet(icon: Int, color: Int, title: String, desc: String, button: String, buttonColor: Int, onConfirm: () -> Unit) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

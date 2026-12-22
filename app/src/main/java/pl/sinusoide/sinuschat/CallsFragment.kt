@@ -30,7 +30,8 @@ class CallsFragment : Fragment() {
 
     private var cBg = 0; private var cSurface = 0; private var cCard = 0
     private var cPrimary = 0; private var cSecondary = 0; private var cAccent = 0
-    private val cRed = 0xFFE5484D.toInt()
+    private var cRed = 0xFFE5484D.toInt()
+    private var retro = false
     private val cGreen = 0xFF3FB97A.toInt()
     private val cOrange = 0xFFE89A3C.toInt()
 
@@ -56,6 +57,8 @@ class CallsFragment : Fragment() {
         cPrimary = attr(R.attr.sinuschat_text_primary, android.graphics.Color.WHITE)
         cSecondary = attr(R.attr.sinuschat_text_secondary, 0xFF7F91A4.toInt())
         cAccent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(ctx)
+        retro = pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx)
+        cRed = if (retro) 0xFFFFA8A8.toInt() else 0xFFE5484D.toInt()
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -365,8 +368,9 @@ class CallsFragment : Fragment() {
         })
 
         val callBtn = android.widget.ImageView(ctx).apply {
-            setImageResource(if (call.isVideo) R.drawable.ic_call_video_on else R.drawable.ic_call_answer)
-            setColorFilter(cAccent)
+            val iconRes = if (call.isVideo) R.drawable.ic_call_video_on else R.drawable.ic_call_answer
+            val aero = if (retro) pl.sinusoide.sinuschat.ui.RetroUi.icon(ctx, iconRes, 0xFF3DB14B.toInt()) else null
+            if (aero != null) setImageDrawable(aero) else { setImageResource(iconRes); setColorFilter(cAccent) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor((cAccent and 0x00FFFFFF) or 0x24000000)
@@ -398,7 +402,7 @@ class CallsFragment : Fragment() {
         val d = dp
         val red = 0xFFE5484D.toInt()
         val secondary = pl.sinusoide.sinuschat.ui.ThemeUi.textSecondary(ctx)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         var confirmed = false
 
         val root = LinearLayout(ctx).apply {

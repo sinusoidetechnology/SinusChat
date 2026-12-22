@@ -495,7 +495,7 @@ class StorageSettingsActivity : AppCompatActivity() {
     }
 
     private fun confirmClearCache(bytes: Long) {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

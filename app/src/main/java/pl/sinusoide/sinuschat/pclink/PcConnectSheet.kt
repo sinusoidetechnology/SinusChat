@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.pclink
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,7 +12,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.ui.FlowGlass
 import pl.sinusoide.sinuschat.ui.LinkSyncView
@@ -26,7 +27,7 @@ object PcConnectSheet {
         if (activity.isFinishing || activity.isDestroyed) return
         val ctx = activity
         val dp = ctx.resources.displayMetrics.density
-        val sheet = BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val handler = Handler(Looper.getMainLooper())
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -87,8 +88,22 @@ object PcConnectSheet {
             pc.name.ifBlank { ctx.getString(if (pc.isWatch) R.string.pclink_default_watch else R.string.pclink_default_name) }
         }
 
+        var needsAccess = false
+        fun showBlocked() {
+            needsAccess = true
+            handler.removeCallbacksAndMessages(null)
+            sync.fail()
+            say(ctx.getString(R.string.pclink_lan_title), ctx.getString(R.string.pclink_lan_desc))
+            retry.text = ctx.getString(R.string.pclink_lan_allow)
+            retry.visibility = View.VISIBLE
+        }
+
         val failed = Runnable {
             if (done || PcLinkServer.connectedCount() > 0) return@Runnable
+            if (LocalNetworkAccess.blocked(ctx)) {
+                showBlocked()
+                return@Runnable
+            }
             sync.fail()
             say(ctx.getString(R.string.pclink_connect_failed_title),
                 ctx.getString(if (PcLinkServer.isOnWifi()) R.string.pclink_connect_failed_desc else R.string.pclink_no_wifi))
@@ -107,7 +122,14 @@ object PcConnectSheet {
 
         fun connect() {
             handler.removeCallbacks(failed)
+            needsAccess = false
+            if (LocalNetworkAccess.applies()) PcLinkServer.retryLocalNetwork()
+            if (LocalNetworkAccess.blocked(ctx)) {
+                showBlocked()
+                return
+            }
             retry.visibility = View.GONE
+            retry.text = ctx.getString(R.string.pclink_connect_retry)
             sync.connecting()
             say(ctx.getString(R.string.pclink_connecting_title), ctx.getString(R.string.pclink_connecting_desc))
             PcLinkServer.resume()
@@ -116,8 +138,18 @@ object PcConnectSheet {
             handler.postDelayed(failed, TIMEOUT_MS)
         }
 
-        val listener: () -> Unit = { if (!done && PcLinkServer.connectedCount() > 0) connected() }
-        retry.setOnClickListener { connect() }
+        val listener: () -> Unit = {
+            if (!done) {
+                if (PcLinkServer.connectedCount() > 0) connected()
+                else if (!needsAccess && LocalNetworkAccess.blocked(ctx)) showBlocked()
+            }
+        }
+        retry.setOnClickListener {
+            if (needsAccess) {
+                ctx.startActivity(Intent(ctx, PcLinkActivity::class.java).putExtra(PcLinkActivity.EXTRA_ASK_LAN, true))
+                sheet.dismiss()
+            } else connect()
+        }
         PcLinkServer.addListener(listener)
         sheet.setOnDismissListener {
             PcLinkServer.removeListener(listener)

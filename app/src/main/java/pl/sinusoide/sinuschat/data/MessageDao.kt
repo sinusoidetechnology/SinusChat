@@ -13,6 +13,10 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(message: MessageEntity)
 
+    @Query("SELECT id FROM messages WHERE conversationId = :conversationId AND senderHash = :senderHash " +
+        "AND text = :text AND id != :id AND timestampMs BETWEEN :from AND :to LIMIT 1")
+    fun findSameText(conversationId: String, senderHash: String, text: String, id: String, from: Long, to: Long): String?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertAll(messages: List<MessageEntity>)
 
@@ -110,17 +114,20 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE expiresAtMs IS NOT NULL AND expiresAtMs <= :now")
     fun getExpiredMessages(now: Long): List<MessageEntity>
 
+    @Query("SELECT MIN(expiresAtMs) FROM messages WHERE expiresAtMs > :now")
+    fun nextExpiry(now: Long): Long?
+
     @Query("UPDATE messages SET expiresAtMs = :expireAt " +
            "WHERE conversationId = :conversationId AND senderHash != :myHash " +
            "AND timestampMs >= :sinceMs " +
            "AND expiresAtMs IS NULL AND isSystemMessage = 0")
-    fun setExpiryForIncoming(conversationId: String, myHash: String, sinceMs: Long, expireAt: Long)
+    fun setExpiryForIncoming(conversationId: String, myHash: String, sinceMs: Long, expireAt: Long): Int
 
     @Query("UPDATE messages SET expiresAtMs = :expireAt " +
            "WHERE conversationId = :conversationId AND senderHash = :myHash " +
            "AND timestampMs >= :sinceMs AND timestampMs <= :uptoMs " +
            "AND expiresAtMs IS NULL AND isSystemMessage = 0")
-    fun setExpiryForReadOutgoing(conversationId: String, myHash: String, sinceMs: Long, uptoMs: Long, expireAt: Long)
+    fun setExpiryForReadOutgoing(conversationId: String, myHash: String, sinceMs: Long, uptoMs: Long, expireAt: Long): Int
 
     @Query("SELECT DISTINCT senderHash FROM messages WHERE isSystemMessage = 0 " +
            "AND senderHash != '' AND conversationId NOT LIKE 'g!_%' ESCAPE '!'")
@@ -155,8 +162,12 @@ interface MessageDao {
     @Query("UPDATE messages SET senderHash = :newHash WHERE senderHash = :oldHash")
     fun renameSender(oldHash: String, newHash: String)
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestampMs DESC LIMIT 1")
-    fun getLastMessage(conversationId: String): MessageEntity?
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId " +
+           "AND (expiresAtMs IS NULL OR expiresAtMs > :now) ORDER BY timestampMs DESC LIMIT 1")
+    fun getLastMessage(conversationId: String, now: Long): MessageEntity?
+
+    @Query("SELECT MAX(timestampMs) FROM messages WHERE conversationId = :conversationId")
+    fun getLastTimestamp(conversationId: String): Long?
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestampMs DESC LIMIT :limit")
     fun getLatest(conversationId: String, limit: Int): List<MessageEntity>

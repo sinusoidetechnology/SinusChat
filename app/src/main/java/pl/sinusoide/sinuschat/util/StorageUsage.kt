@@ -13,17 +13,20 @@ object StorageUsage {
 
     private fun mediaRoot(context: Context) = File(context.filesDir, "media")
 
+    private fun shown(context: Context, dir: File) = !pl.sinusoide.sinuschat.decoy.Decoy.hidesMediaDir(context, dir.name)
+
     fun totalBytes(context: Context): Long {
         val root = mediaRoot(context)
         if (!root.exists()) return 0L
-        return root.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        return root.listFiles { f -> f.isDirectory && shown(context, f) }.orEmpty()
+            .sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
     }
 
     fun filesLargerThan(context: Context, thresholdBytes: Long = 5L * 1024 * 1024): List<LargeFile> {
         val root = mediaRoot(context)
         if (!root.exists()) return emptyList()
         val out = mutableListOf<LargeFile>()
-        root.listFiles { f -> f.isDirectory }?.forEach { dir ->
+        root.listFiles { f -> f.isDirectory && shown(context, f) }?.forEach { dir ->
             dir.walkTopDown().filter { it.isFile && it.length() >= thresholdBytes }.forEach {
                 out.add(LargeFile(dir.name, it, it.length()))
             }
@@ -65,7 +68,7 @@ object StorageUsage {
         val kindBytes = LongArray(Kind.values().size)
         val kindCount = IntArray(Kind.values().size)
         val convs = mutableListOf<ConvDetail>()
-        root.listFiles { f -> f.isDirectory }?.forEach { dir ->
+        root.listFiles { f -> f.isDirectory && shown(context, f) }?.forEach { dir ->
             var bytes = 0L; var count = 0
             dir.listFiles()?.forEach { f ->
                 if (!f.isFile || f.name == ".nomedia") return@forEach

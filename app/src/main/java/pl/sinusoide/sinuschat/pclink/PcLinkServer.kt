@@ -35,6 +35,7 @@ object PcLinkServer {
     private const val MAX_PENDING_SOCKETS = 8
     private const val BEACON_ROTATE_MS = 15 * 60_000L
     private const val HOTSPOT_POLL_MS = 20_000L
+    private const val NSD_RETRY_MS = 10_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val control = Executors.newSingleThreadExecutor()
@@ -145,7 +146,7 @@ object PcLinkServer {
         paused = true
         app?.let { state(it).edit().putBoolean(KEY_PAUSED, true).apply() }
         control.execute {
-            paused = true
+            if (!paused) return@execute
             app?.let { PcProximity.refresh(it) }
             connections.values.forEach { it.close(LinkFrame.BYE_PAUSED) }
             connections.clear()
@@ -277,7 +278,8 @@ object PcLinkServer {
         val conn = LinkConnection(socket, channel, connectionListener)
         connections.put(key, conn)?.close(LinkFrame.BYE_CLOSING)
         conn.start()
-        conn.send(LinkFrame.Hello(phoneName(ctx), "SinusChat Android ${BuildConfig.VERSION_NAME}"))
+        conn.send(LinkFrame.Hello(phoneName(ctx), "SinusChat Android ${BuildConfig.VERSION_NAME}",
+            features = listOf(LinkFrame.FEATURE_ACCOUNT)))
         PcLinkHub.onConnected(ctx, conn)
         Log.d(TAG, "komputer połączony ${channel.peerId}")
         notifyChanged()
@@ -339,7 +341,12 @@ object PcLinkServer {
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) { Log.d(TAG, "NSD: ${info.serviceName}") }
-            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) { Log.w(TAG, "NSD błąd $code") }
+            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) {
+                Log.w(TAG, "NSD błąd $code")
+                if (nsdListener === this) nsdListener = null
+                main.removeCallbacks(rotateBeacon)
+                main.postDelayed(rotateBeacon, NSD_RETRY_MS)
+            }
             override fun onServiceUnregistered(info: NsdServiceInfo) {}
             override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) {}
         }

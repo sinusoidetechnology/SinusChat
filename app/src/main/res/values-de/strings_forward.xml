@@ -46,6 +46,10 @@
         <item quantity="one">eine Sprachnachricht</item>
         <item quantity="other">%d Sprachnachrichten</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="one">ein Konto</item>
+        <item quantity="other">%d Konten</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="one">eine Nachricht</item>
         <item quantity="other">%d Nachrichten</item>

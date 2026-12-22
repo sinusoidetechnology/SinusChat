@@ -43,6 +43,8 @@ class IncomingCallActivity : AppCompatActivity() {
         CallNotifier.cancel(this, stopRinging = false)
 
         readIntent(intent)
+        if (isVideo && preview && !CallNotifier.isCancelled(conversationId) && !intent.getBooleanExtra("autoAnswer", false))
+            previewOn = CallPreview.start(this, conversationId, fromHash, offerSDP)
         buildUI()
 
         val filter = android.content.IntentFilter(ACTION_CALL_CANCELLED)
@@ -75,6 +77,7 @@ class IncomingCallActivity : AppCompatActivity() {
         override fun onReceive(c: android.content.Context?, i: Intent?) {
             val convId = i?.getStringExtra("conversationId")
             if (convId == null || convId == conversationId) {
+                CallPreview.stop(conversationId)
                 stopRinging()
                 CallNotifier.cancel(this@IncomingCallActivity)
                 finish()
@@ -95,6 +98,49 @@ class IncomingCallActivity : AppCompatActivity() {
         fromName = i.getStringExtra("fromName") ?: fromName
         isVideo = i.getBooleanExtra("isVideo", isVideo)
         offerSDP = i.getStringExtra("offerSDP") ?: offerSDP
+        preview = i.getBooleanExtra("preview", preview)
+    }
+
+    private var preview = false
+    private var previewOn = false
+    private var handedOver = false
+    private var built: IncomingCallScreen.Built? = null
+    @Volatile private var previewRenderer: TextureVideoRenderer? = null
+    private var previewTrack: org.webrtc.VideoTrack? = null
+    @Volatile private var previewShown = false
+    @Volatile private var previewFrames = 0
+
+    private val previewSink = org.webrtc.VideoSink { frame ->
+        previewRenderer?.onFrame(frame)
+        if (!previewShown && previewFrames++ % 5 == 0 && !BlackFrames.isBlack(frame)) {
+            previewShown = true
+            handler.post { if (!isFinishing) built?.reveal?.run() }
+        }
+    }
+
+    private val viewer = object : CallPreview.Viewer {
+        override fun onTrack(track: org.webrtc.VideoTrack, egl: org.webrtc.EglBase.Context) {
+            val r = previewRenderer ?: return
+            r.init(egl)
+            if (previewTrack === track) return
+            previewTrack?.let { runCatching { it.removeSink(previewSink) } }
+            previewTrack = track
+            track.addSink(previewSink)
+        }
+
+        override fun onClosed() {
+            detachPreview()
+            previewShown = false
+            built?.conceal?.run()
+        }
+    }
+
+    private fun detachPreview() {
+        previewTrack?.let { runCatching { it.removeSink(previewSink) } }
+        previewTrack = null
+        val r = previewRenderer
+        previewRenderer = null
+        r?.release()
     }
 
     private var phoneLocked = false
@@ -116,6 +162,8 @@ class IncomingCallActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        detachPreview()
+        if (previewOn && !handedOver) CallPreview.stop(conversationId)
         handler.removeCallbacksAndMessages(null)
         stopRinging()
         CallNotifier.cancel(this)
@@ -132,6 +180,7 @@ class IncomingCallActivity : AppCompatActivity() {
 
     private fun answer() {
         if (CallNotifier.isCancelled(conversationId)) {
+            CallPreview.stop(conversationId)
             stopRinging()
             CallNotifier.cancel(this)
             finish()
@@ -140,11 +189,17 @@ class IncomingCallActivity : AppCompatActivity() {
         stopRinging()
         CallNotifier.answered(conversationId)
         CallNotifier.cancel(this)
+        if (previewOn) {
+            handedOver = true
+            detachPreview()
+            CallPreview.handOver(conversationId)
+        }
         CallActivity.startAsCallee(this, conversationId, fromHash, fromName, isVideo, offerSDP)
         finish()
     }
 
     private fun reject(declined: Boolean = true) {
+        CallPreview.stop(conversationId)
         pl.sinusoide.sinuschat.pclink.PcLinkCalls.onRingStopped(conversationId,
             if (declined) pl.sinusoide.sinuschat.link.LinkFrame.CALL_DECLINED else pl.sinusoide.sinuschat.link.LinkFrame.CALL_NO_ANSWER)
         stopRinging()
@@ -167,6 +222,7 @@ class IncomingCallActivity : AppCompatActivity() {
     }
 
     private fun buildUI() {
+        detachPreview()
         val dp = resources.displayMetrics.density
         if (fromName.isEmpty()) fromName = getString(R.string.caller_unknown)
         val letter = AvatarHelper.createLetterBitmap(
@@ -183,8 +239,18 @@ class IncomingCallActivity : AppCompatActivity() {
                 }
             },
             onAnswer = { answer() },
-            onDecline = { reject() })
+            onDecline = { reject() },
+            videoPreview = previewOn)
         setContentView(built.root)
         bounce = built.bounce
+        this.built = built
+        val slot = built.videoSlot
+        if (previewOn && slot != null) {
+            val r = TextureVideoRenderer(this, "ring")
+            slot.addView(r, 0, android.widget.FrameLayout.LayoutParams(-1, -1))
+            previewRenderer = r
+            previewShown = false
+            CallPreview.watch(conversationId, viewer)
+        }
     }
 }

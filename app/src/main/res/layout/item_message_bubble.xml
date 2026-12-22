@@ -317,6 +317,15 @@
                 android:layout_marginHorizontal="3dp"
                 android:layout_marginBottom="3dp" />
 
+            <LinearLayout
+                android:id="@+id/msg_account"
+                android:layout_width="260dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_marginHorizontal="3dp"
+                android:layout_marginBottom="3dp" />
+
             <TextView
                 android:id="@+id/msg_text"
                 android:layout_width="wrap_content"

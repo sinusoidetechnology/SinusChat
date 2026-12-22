@@ -168,10 +168,9 @@ object CodePreview {
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(app, R.string.copied, Toast.LENGTH_SHORT).show()
     }
 
-    fun snippetLabel(ctx: Context, seg: CodeSnippets.Segment): String = when {
-        seg.lang == null -> ctx.getString(R.string.code_generic)
-        seg.lang.name.isEmpty() -> ctx.getString(R.string.code_plain)
-        else -> seg.lang.name
+    fun snippetLabel(ctx: Context, seg: CodeSnippets.Segment): String {
+        val lang = seg.lang ?: return ctx.getString(R.string.code_generic)
+        return lang.name.ifEmpty { ctx.getString(R.string.code_plain) }
     }
 
     private fun linesLabel(ctx: Context, file: File, loaded: Loaded): String =
@@ -505,6 +504,7 @@ object CodePreview {
 
         dialog.setContentView(root)
         dialog.show()
+        pl.sinusoide.sinuschat.ui.PaperUi.dialog(dialog)
 
         AppExecutor.io {
             val loaded = load(dark)

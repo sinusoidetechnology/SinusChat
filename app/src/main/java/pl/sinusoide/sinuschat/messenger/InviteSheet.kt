@@ -17,7 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -27,7 +27,7 @@ import java.util.Date
 class InviteSheet(private val activity: Activity, private val kind: String) {
 
     private val dp = activity.resources.displayMetrics.density
-    private val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+    private val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
 
     private var cPrimary = 0; private var cSecondary = 0; private var cCard = 0; private var cAccent = 0
     private val cGreen = 0xFF3FB97A.toInt()
@@ -222,7 +222,7 @@ class InviteSheet(private val activity: Activity, private val kind: String) {
     }
 
     private fun confirmReset() {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(activity, R.style.Theme_SinusChat_Dialog)
             .setTitle(activity.getString(R.string.invite_reset_q))
             .setMessage(activity.getString(R.string.invite_reset_desc))
             .setPositiveButton(activity.getString(R.string.invite_reset)) { _, _ -> load(reset = true) }

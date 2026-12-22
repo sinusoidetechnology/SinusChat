@@ -10,10 +10,10 @@ import org.webrtc.audio.JavaAudioDeviceModule
 class WebRTCManager(
     private val context: Context,
     private var isVideoCall: Boolean,
-    val onIceCandidate: (IceCandidate) -> Unit,
-    val onIceConnectionChange: (PeerConnection.IceConnectionState) -> Unit,
-    val onRemoteVideoTrack: (VideoTrack) -> Unit,
-    val onError: (String) -> Unit
+    var onIceCandidate: (IceCandidate) -> Unit,
+    var onIceConnectionChange: (PeerConnection.IceConnectionState) -> Unit,
+    var onRemoteVideoTrack: (VideoTrack) -> Unit,
+    var onError: (String) -> Unit
 ) {
     private val TAG = "WebRTCManager"
 
@@ -32,23 +32,28 @@ class WebRTCManager(
 
     val frameEncrypted: Boolean get() = frameKeys != null
 
-    @Synchronized
+    private val cryptoExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     fun enableFrameEncryption(key: ByteArray): Boolean {
         val pc = peerConnection ?: return false
         if (factory == null) return false
-        if (frameKeys == null) {
-            frameKeys = try {
-                FrameCryptorFactory.createFrameCryptorKeyProvider(
-                    true, "SinusChat frame v1".toByteArray(), 0, ByteArray(0), -1, 16, false,
-                    FrameCryptorKeyDerivationAlgorithm.HKDF)
-            } catch (e: Throwable) {
-                Log.e(TAG, "FrameCryptor niedostępny: ${e.message}")
-                null
-            } ?: return false
-            frameKeys?.setSharedKey(0, key)
+        synchronized(this) {
+            if (frameKeys == null) {
+                frameKeys = try {
+                    FrameCryptorFactory.createFrameCryptorKeyProvider(
+                        true, "SinusChat frame v1".toByteArray(), 0, ByteArray(0), -1, 16, false,
+                        FrameCryptorKeyDerivationAlgorithm.HKDF)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "FrameCryptor niedostępny: ${e.message}")
+                    null
+                } ?: return false
+                frameKeys?.setSharedKey(0, key)
+            }
         }
-        pc.senders.forEach { attachSender(it) }
-        pc.receivers.forEach { attachReceiver(it) }
+        val senders = runCatching { pc.senders }.getOrDefault(emptyList())
+        val receivers = runCatching { pc.receivers }.getOrDefault(emptyList())
+        senders.forEach { attachSender(it) }
+        receivers.forEach { attachReceiver(it) }
         Log.d(TAG, "Szyfrowanie klatek włączone (${cryptors.size})")
         return true
     }
@@ -113,7 +118,12 @@ class WebRTCManager(
         @Volatile private var globalInitDone = false
     }
 
-    fun initialize(iceServers: List<PeerConnection.IceServer>) {
+    var previewOnly = false
+        private set
+    private var micHeld = false
+
+    fun initialize(iceServers: List<PeerConnection.IceServer>, preview: Boolean = false) {
+        previewOnly = preview
         if (!globalInitDone) {
             PeerConnectionFactory.initialize(
                 PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
@@ -171,7 +181,53 @@ class WebRTCManager(
         }
         if (peerConnection == null) { onError("PeerConnection init failed"); return }
 
-        addLocalTracks()
+        if (previewOnly) {
+            peerConnection?.setAudioRecording(false)
+            peerConnection?.setAudioPlayout(false)
+        } else addLocalTracks()
+    }
+
+    fun answerPreview(offer: SessionDescription, onAnswer: (SessionDescription) -> Unit) {
+        val pc = peerConnection ?: return
+        pc.setRemoteDescription(object : SdpObserver {
+            override fun onCreateSuccess(p: SessionDescription?) {}
+            override fun onSetSuccess() {
+                runCatching {
+                    pc.transceivers.forEach { t ->
+                        if (t.direction == RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
+                            t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+                    }
+                }
+                pc.createAnswer(sdpObserver(onAnswer), MediaConstraints())
+            }
+            override fun onCreateFailure(e: String?) {}
+            override fun onSetFailure(e: String?) { Log.e(TAG, "preview setRemote fail: $e"); onError(e ?: "SDP error") }
+        }, offer)
+    }
+
+    fun goLive(): Boolean {
+        if (!previewOnly) return true
+        val pc = peerConnection ?: return false
+        val f = factory ?: return false
+        previewOnly = false
+        val live = runCatching { pc.transceivers.filter { !it.isStopped } }.getOrDefault(emptyList())
+        live.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }?.sender?.let { s ->
+            localAudioTrack = f.createAudioTrack("audio0", f.createAudioSource(MediaConstraints()))
+            localAudioTrack?.setEnabled(isMicEnabled)
+            s.setTrack(localAudioTrack, false)
+            attachSender(s)
+        }
+        if (isVideoCall) live.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }?.sender?.let { s ->
+            addLocalVideoTrack(into = s)
+        }
+        pc.setAudioRecording(true)
+        pc.setAudioPlayout(true)
+        return true
+    }
+
+    fun holdMic(hold: Boolean) {
+        micHeld = hold
+        localAudioTrack?.setEnabled(isMicEnabled && !hold)
     }
 
     @Volatile var localCandidates = 0
@@ -193,7 +249,8 @@ class WebRTCManager(
         }
         override fun onIceConnectionReceivingChange(r: Boolean) {}
         override fun onTrack(t: RtpTransceiver) {
-            attachReceiver(t.receiver)
+            val receiver = t.receiver
+            cryptoExec.execute { attachReceiver(receiver) }
             val track = t.receiver.track()
             if (track is VideoTrack) this@WebRTCManager.onRemoteVideoTrack(track)
         }
@@ -236,7 +293,7 @@ class WebRTCManager(
     private fun helper(): SurfaceTextureHelper =
         captureHelper ?: SurfaceTextureHelper.create("CaptureThread", rootEglBase.eglBaseContext).also { captureHelper = it }
 
-    private fun addLocalVideoTrack(capturer: VideoCapturer? = createCameraCapturer(), width: Int = 1280, height: Int = 720, fps: Int = 30) {
+    private fun addLocalVideoTrack(capturer: VideoCapturer? = createCameraCapturer(), width: Int = 1280, height: Int = 720, fps: Int = 30, into: RtpSender? = null) {
         run {
             try {
                 if (capturer == null) return
@@ -245,11 +302,13 @@ class WebRTCManager(
                 capturer.startCapture(width, height, fps)
                 videoCapturer = capturer
                 localVideoTrack = factory?.createVideoTrack("video0", videoSource)
-                localVideoTrack?.setEnabled(true)
+                localVideoTrack?.setEnabled(into == null)
                 localVideoTrack?.let { track ->
-                    val sender = peerConnection?.addTrack(track, listOf("stream0"))
+                    val sender = if (into != null) into.takeIf { it.setTrack(track, false) }
+                        else peerConnection?.addTrack(track, listOf("stream0"))
                     videoSender = sender
                     attachSender(sender)
+                    if (into != null) track.setEnabled(true)
                     sender?.let { s ->
                         val params = s.parameters
                         params.encodings.forEach { enc ->
@@ -346,7 +405,7 @@ class WebRTCManager(
 
     fun toggleMic(): Boolean {
         isMicEnabled = !isMicEnabled
-        localAudioTrack?.setEnabled(isMicEnabled)
+        localAudioTrack?.setEnabled(isMicEnabled && !micHeld)
         return isMicEnabled
     }
 
@@ -464,6 +523,7 @@ class WebRTCManager(
 
     fun close() {
         try {
+            cryptoExec.shutdownNow()
             disposeCryptors()
             isScreenSharing = false
             videoCapturer?.stopCapture()

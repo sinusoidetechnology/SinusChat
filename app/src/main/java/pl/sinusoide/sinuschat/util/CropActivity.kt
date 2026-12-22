@@ -77,7 +77,9 @@ class CropActivity : AppCompatActivity() {
         if (uri == null) { finish(); return }
 
         val dp = resources.displayMetrics.density
-        val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(this)
+        val paper = ThemeManager.isPaper(this)
+        val accent = if (paper) Color.WHITE else pl.sinusoide.sinuschat.ui.ThemeUi.accent(this)
+        val onAccent = if (paper) pl.sinusoide.sinuschat.ui.PaperUi.INK else Color.WHITE
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         crop = CropView(this)
@@ -163,11 +165,11 @@ class CropActivity : AppCompatActivity() {
             alpha = 0.5f
             contentDescription = getString(R.string.done)
             addView(ImageView(this@CropActivity).apply {
-                setImageResource(R.drawable.ic_check); setColorFilter(Color.WHITE)
+                setImageResource(R.drawable.ic_check); setColorFilter(onAccent)
             }, LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt()).apply { marginEnd = (6 * dp).toInt() })
             addView(TextView(this@CropActivity).apply {
                 text = getString(R.string.done)
-                textSize = 15f; setTextColor(Color.WHITE)
+                textSize = 15f; setTextColor(onAccent)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
             setOnClickListener { save() }

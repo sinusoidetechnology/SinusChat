@@ -81,9 +81,16 @@ class PcLinkActivity : AppCompatActivity() {
         }
     }
 
+    private fun askLan(i: Intent?) {
+        if (i?.getBooleanExtra(EXTRA_ASK_LAN, false) != true) return
+        i.removeExtra(EXTRA_ASK_LAN)
+        if (LocalNetworkAccess.blocked(this)) askLocalNetwork()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         askNearby(intent)
+        askLan(intent)
     }
 
     private fun attr(id: Int, fallback: Int): Int = ThemeUi.attrOrNull(this, id) ?: fallback
@@ -106,6 +113,7 @@ class PcLinkActivity : AppCompatActivity() {
         PcLinkServer.init(this)
         buildUi()
         askNearby(intent)
+        askLan(intent)
     }
 
     override fun onStart() {
@@ -429,6 +437,10 @@ class PcLinkActivity : AppCompatActivity() {
     }
 
     private fun startScan() {
+        if (LocalNetworkAccess.blocked(this)) {
+            askLocalNetwork()
+            return
+        }
         scanLauncher.launch(Intent(this, QrScanActivity::class.java))
     }
 
@@ -506,6 +518,7 @@ class PcLinkActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_ASK_LAN = "ask_lan"
         private const val PAIR_WAIT_MS = 90_000L
     }
 }

@@ -35,7 +35,7 @@ import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.R
@@ -444,7 +444,7 @@ open class ChatActivity : AppCompatActivity() {
         if (id == pl.sinusoide.sinuschat.util.ChatTheme.NONE) {
             tintBars(null)
             tintSendButton(null)
-            applyPalette(null)
+            applyPalette(pl.sinusoide.sinuschat.util.ChatTheme.paper(this))
             screen.background = null
             if (!ThemeManager.isFlow(this)) pl.sinusoide.sinuschat.ui.ThemeUi.attrOrNull(this, R.attr.sinuschat_background)
                 ?.let { root.setBackgroundColor(it) }
@@ -454,7 +454,7 @@ open class ChatActivity : AppCompatActivity() {
         val conv = conversationId
         pl.sinusoide.sinuschat.util.ChatTheme.load {
             val bmp = pl.sinusoide.sinuschat.util.ChatTheme.bitmap(app, choice.id, choice.file)
-            val d = bmp?.let { pl.sinusoide.sinuschat.util.ChatTheme.CoverDrawable(it) }
+            val d = bmp?.let { pl.sinusoide.sinuschat.util.ChatTheme.CoverDrawable(it, pl.sinusoide.sinuschat.util.ChatTheme.print(app, choice.id)) }
             val tint = pl.sinusoide.sinuschat.util.ChatTheme.tintOf(choice.id, bmp)
             pl.sinusoide.sinuschat.util.AppExecutor.main {
                 if (isFinishing || isDestroyed || appliedTheme != id) return@main
@@ -614,7 +614,7 @@ open class ChatActivity : AppCompatActivity() {
     private var barsTinted = false
 
     private fun tintBars(tint: Int?) {
-        if (ThemeManager.isRetro(this) || ThemeManager.isFlow(this)) return
+        if (ThemeManager.isFlow(this) || ThemeManager.isPaper(this)) return
         val ui = pl.sinusoide.sinuschat.ui.ThemeUi
         val surface = ui.attrOrNull(this, R.attr.sinuschat_surface) ?: ui.card(this)
         val top = listOf<View>(findViewById(R.id.status_bar_spacer), chatToolbar)
@@ -641,9 +641,9 @@ open class ChatActivity : AppCompatActivity() {
     private var sendTinted = false
 
     private fun tintSendButton(tint: Int?) {
-        if (ThemeManager.isRetro(this) || !::btnSend.isInitialized) return
+        if (!::btnSend.isInitialized) return
         val ui = pl.sinusoide.sinuschat.ui.ThemeUi
-        if (tint == null) {
+        if (tint == null || ThemeManager.isPaper(this)) {
             if (!sendTinted) return
             sendTinted = false
             btnSend.backgroundTintList = android.content.res.ColorStateList.valueOf(ui.accent(this))
@@ -657,21 +657,33 @@ open class ChatActivity : AppCompatActivity() {
         btnSend.imageTintList = android.content.res.ColorStateList.valueOf(icon)
     }
 
+    private fun setStatusColor(color: Int) {
+        if (ThemeManager.isPaper(this)) {
+            toolbarStatus.setTextColor(if (color == Color.parseColor("#2ECC71")) pl.sinusoide.sinuschat.ui.PaperUi.INK else 0xFF4A4A4A.toInt())
+            return
+        }
+        if (!ThemeManager.isRetro(this)) { toolbarStatus.setTextColor(color); return }
+        toolbarStatus.setTextColor(if (color == Color.parseColor("#2ECC71")) 0xFF0E6B2B.toInt() else 0xFF26374F.toInt())
+        pl.sinusoide.sinuschat.ui.RetroUi.glowText(toolbarStatus)
+    }
+
     private fun setupRetro() {
         if (!ThemeManager.isRetro(this)) return
         val retro = pl.sinusoide.sinuschat.ui.RetroUi
-        findViewById<View>(R.id.status_bar_spacer).background = retro.statusArea()
-        retro.styleTitleBar(findViewById(R.id.chat_toolbar))
-        findViewById<View>(R.id.chat_input_container).background = retro.bottomBar(this)
-        findViewById<View>(R.id.nav_bar_spacer).setBackgroundColor(retro.CHROME)
-        findViewById<View>(R.id.chat_input).background = retro.sunken(this)
-        findViewById<android.widget.ImageButton>(R.id.btn_send_message).apply {
-            backgroundTintList = null
-            background = retro.button(this@ChatActivity)
-            imageTintList = android.content.res.ColorStateList.valueOf(retro.ACCENT)
-            elevation = 0f
-        }
-        retro.darkStatusIcons(this)
+        val dp = resources.displayMetrics.density
+        retro.styleTitleBar(chatToolbar, 6f)
+        retro.styleTitleBar(selectionToolbar, 6f)
+        inputMessage.setTag(R.id.flow_glass_keep, true)
+        inputMessage.backgroundTintList = null
+        inputMessage.background = retro.sunken(this)
+        inputMessage.setTextColor(android.graphics.Color.BLACK)
+        inputMessage.setHintTextColor(0xFF6D6D6D.toInt())
+        btnSend.setTag(R.id.flow_glass_keep, true)
+        btnSend.backgroundTintList = null
+        btnSend.background = pl.sinusoide.sinuschat.ui.AeroOrbDrawable(dp, pl.sinusoide.sinuschat.ui.ThemeUi.accent(this))
+        btnSend.imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+        btnSend.elevation = 0f
+        retro.glossIcon(btnAttach, null)
     }
 
     private fun setupFlowGlass() {
@@ -843,9 +855,10 @@ open class ChatActivity : AppCompatActivity() {
             groupMemberNames.clear()
             info.members.forEach { groupMemberNames[it.userHash] = it.displayName }
             if (namesBefore != groupMemberNames && ::adapter.isInitialized) adapter.notifyDataSetChanged()
-            val active = info.activeCount
+            val active = if (info.activeCount > 0) info.activeCount
+                else pl.sinusoide.sinuschat.util.PresenceCache.activeAmong(info.members.map { it.userHash }.filter { it != myPhoneHash })
             toolbarStatus.text = if (active > 0) getString(R.string.active_count, active) else resources.getQuantityString(R.plurals.participants_plural, info.members.size, info.members.size)
-            toolbarStatus.setTextColor(
+            setStatusColor(
                 if (active > 0) android.graphics.Color.parseColor("#2ECC71")
                 else android.graphics.Color.parseColor("#9B9B9B"))
             toolbarStatus.visibility = View.VISIBLE
@@ -935,6 +948,61 @@ open class ChatActivity : AppCompatActivity() {
             pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this).messageDao().insert(entity)
             MessageRepository.claim(msgId)
             AppExecutor.send { sendGroupTextClaimed(entity, body, replyJson) }
+        }
+    }
+
+    private fun openAccountForm() {
+        if (blockedFromSending()) return
+        accountForm = AccountForm.show(this, pick = { pickKey.launch("*/*") }) { card ->
+            if (blockedFromSending()) false
+            else {
+                val reply = replyingTo
+                cancelReply()
+                sendAccount(card, reply, sharedSecret)
+                true
+            }
+        }
+    }
+
+    private fun sendAccount(card: pl.sinusoide.sinuschat.link.AccountCard, reply: MessageEntity?, secret: ByteArray?) {
+        val app = applicationContext
+        val group = GroupRepository.isGroup(conversationId)
+        val entity = Accounts.entity(app, conversationId, myPhoneHash, card,
+            if (group) reply?.id?.removeSuffix("_" + myPhoneHash.take(16)) else reply?.id,
+            reply?.let { ReplyLabel.of(this, it) })
+        if (!group) {
+            MessageRepository.sendAccount(app, entity, otherUserHash, secret)
+            return
+        }
+        AppExecutor.local {
+            pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(app).messageDao().insert(entity)
+            MessageRepository.claim(entity.id)
+            AppExecutor.send { sendGroupTextClaimed(entity, Accounts.wireText(app, entity), GroupRepository.sideOf(entity)) }
+        }
+    }
+
+    private fun saveAccountKey(item: MessageEntity, confirmed: Boolean = false) {
+        val card = Accounts.of(item)?.takeIf { it.hasFile } ?: return
+        if (!confirmed) {
+            pl.sinusoide.sinuschat.util.SafeEngine.guard(this, pl.sinusoide.sinuschat.util.SafeEngine.Risk.SAVE_FILE, card.fileName) {
+                saveAccountKey(item, confirmed = true)
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && ContextCompat.checkSelfPermission(this,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingAction = { saveAccountKey(item, confirmed = true) }
+            requestPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        AppExecutor.io {
+            val saved = Accounts.saveKey(applicationContext, card)
+            AppExecutor.main {
+                if (isFinishing || isDestroyed) return@main
+                if (saved) PopupHelper.showSuccess(this, getString(R.string.saved_to_folder,
+                    pl.sinusoide.sinuschat.util.DownloadsSaver.locationFor(this, Accounts.KEY_MIME)))
+                else PopupHelper.showError(this, getString(R.string.error_save))
+            }
         }
     }
 
@@ -1096,8 +1164,9 @@ open class ChatActivity : AppCompatActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         uris.forEach { addStagedAttachment(it, StagedKind.FILE) }
     }
-    private val pickAudio = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        uris.forEach { addStagedAttachment(it, StagedKind.FILE) }
+    private var accountForm: AccountForm? = null
+    private val pickKey = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { accountForm?.onFile(it) }
     }
     private val requestPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) pendingAction?.invoke()
@@ -1304,6 +1373,11 @@ open class ChatActivity : AppCompatActivity() {
                 isShowingSend -> sendMessage()
                 else -> PopupHelper.show(this, getString(R.string.voice_soon))
             }
+        }
+
+        pl.sinusoide.sinuschat.ui.PcInput.bindSendOnEnter(inputMessage) {
+            if (isShowingSend || stagedAttachments.isNotEmpty()) btnSend.performClick()
+            true
         }
 
         btnCall.setOnClickListener { startCallOfType(false) }
@@ -1588,10 +1662,13 @@ open class ChatActivity : AppCompatActivity() {
                 showDeletedBar(false)
                 chatInputContainer.visibility = View.VISIBLE
             }
-            val name        = pl.sinusoide.sinuschat.crypto.ProfileCrypto.openName(this, otherUserHash, user.optStringOrNull("display_name"))
+            val frozen      = pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, otherUserHash)
+            val name        = if (frozen) pl.sinusoide.sinuschat.util.ContactCache.realName(this, otherUserHash)
+                              else pl.sinusoide.sinuschat.crypto.ProfileCrypto.openName(this, otherUserHash, user.optStringOrNull("display_name"))
             val rawAvatar   = user.optStringOrNull("avatar_url")
             if (rawAvatar != null) pl.sinusoide.sinuschat.util.ContactCache.saveAvatarUrl(this, otherUserHash, rawAvatar)
-            val avatarUrl   = pl.sinusoide.sinuschat.crypto.ProfileCrypto.displayAvatar(this, otherUserHash, rawAvatar)
+            val avatarUrl   = if (frozen) pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, otherUserHash)
+                              else pl.sinusoide.sinuschat.crypto.ProfileCrypto.displayAvatar(this, otherUserHash, rawAvatar)
             val avatarColor = pl.sinusoide.sinuschat.crypto.ProfileCrypto.colorOf(this, otherUserHash, user)
             val heartbeatMs = user.optLong("last_heartbeat_ms", 0)
             val lastSeenMs  = user.optLong("last_seen_ms", 0)
@@ -1717,13 +1794,13 @@ open class ChatActivity : AppCompatActivity() {
 
         if (isOnlineServer) {
             toolbarStatus.text = getString(R.string.active_now)
-            toolbarStatus.setTextColor(Color.parseColor("#2ECC71"))
+            setStatusColor(Color.parseColor("#2ECC71"))
             toolbarStatus.visibility = View.VISIBLE
         } else {
             val bestMs = maxOf(lastSeenMs, heartbeatMs)
             if (bestMs > 0) {
                 pl.sinusoide.sinuschat.util.LastSeenText.show(toolbarStatus, bestMs)
-                toolbarStatus.setTextColor(Color.parseColor("#9B9B9B"))
+                setStatusColor(Color.parseColor("#9B9B9B"))
                 toolbarStatus.visibility = View.VISIBLE
             } else {
                 toolbarStatus.text = ""
@@ -1732,6 +1809,7 @@ open class ChatActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (conversationId.isNotEmpty()) pl.sinusoide.sinuschat.ui.DesktopMode.clearOpenChat(conversationId)
         PendingDeletes.setListener(conversationId, null)
         Translations.removeListener(translationChanged)
         super.onDestroy()
@@ -1796,6 +1874,11 @@ open class ChatActivity : AppCompatActivity() {
         adapter.onUploadRetry = { item -> sendTarget()?.let { AttachmentSender.retry(this, it, item) } }
         adapter.onMediaDownload = { item -> ensureLocal(item) { } }
         adapter.onCodeOpen = { item, file -> showCodeViewer(item, file) }
+        adapter.onAccountCopy = { text ->
+            Accounts.copySecret(this, text)
+            PopupHelper.show(this, getString(R.string.copied))
+        }
+        adapter.onAccountSave = { item -> saveAccountKey(item) }
         AppExecutor.io { AttachmentSender.failStale(this) }
         adapter.onSwipeReply = { item -> setReplyingTo(item) }
 
@@ -1832,7 +1915,8 @@ open class ChatActivity : AppCompatActivity() {
                 btnSelectionReply.visibility = if (one && !undelivered) View.VISIBLE else View.GONE
                 btnSelectionPin.visibility = if (one && !undelivered) View.VISIBLE else View.GONE
                 btnSelectionForward.visibility = View.VISIBLE
-                btnSelectionMore.visibility = if (one && !undelivered) View.VISIBLE else View.GONE
+                btnSelectionMore.visibility = if (one && !undelivered && chosen.firstOrNull()?.type != MessageEntity.TYPE_ACCOUNT)
+                    View.VISIBLE else View.GONE
                 btnSelectionCopy.visibility =
                     if (one && undelivered && chosen.first().type == MessageEntity.TYPE_TEXT) View.VISIBLE else View.GONE
                 btnSelectionResend.visibility = if (undelivered) View.VISIBLE else View.GONE
@@ -1887,6 +1971,7 @@ open class ChatActivity : AppCompatActivity() {
                         }
                         MessageEntity.TYPE_ATTACHMENT -> resendAttachment(app, m, target)
                         MessageEntity.TYPE_VOICE -> !group && secret != null && resendVoice(app, m, secret)
+                        MessageEntity.TYPE_ACCOUNT -> Accounts.of(m)?.let { sendAccount(it, null, secret); true } ?: false
                         else -> false
                     }
                 } catch (e: Exception) { Log.w("ChatActivity", "Ponowne wysłanie: ${e.message}"); false }
@@ -1994,6 +2079,8 @@ open class ChatActivity : AppCompatActivity() {
         pendingDeleteIds = emptyList()
         adapter.hiddenIds = idsToRestore.toSet()
         hideUndoBar()
+        idsToRestore.forEach { pl.sinusoide.sinuschat.util.DeleteGuard.resumeSend(it) }
+        if (idsToRestore.isNotEmpty()) MessageRepository.scheduleRetry(applicationContext, myPhoneHash)
 
         refreshMessagesList {
             lastNewestId = allMessages.lastOrNull()?.id
@@ -2048,6 +2135,7 @@ open class ChatActivity : AppCompatActivity() {
         val isGroup = GroupRepository.isGroup(conv)
         val ids = items.map { it.id }
         val mine = items.filter { it.senderHash == me }.mapTo(HashSet()) { it.id }
+        mine.forEach { pl.sinusoide.sinuschat.util.DeleteGuard.cancelSend(it) }
         PendingDeletes.start(conv, ids, UNDO_MS) {
             AppExecutor.io {
                 for (id in ids) {
@@ -2418,7 +2506,7 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun showPinnedMessages() {
         val pinned = allMessages.filter { it.pinned }
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pl.sinusoide.sinuschat.ui.ThemeUi.sheet(this@ChatActivity))
@@ -2494,10 +2582,15 @@ open class ChatActivity : AppCompatActivity() {
             root.background = pl.sinusoide.sinuschat.ui.GlassDrawable(dp, null, false, 28 * dp, null)
             root.elevation = 0f
         }
+        val paperUi = ThemeManager.isPaper(this)
+        if (paperUi) {
+            root.background = pl.sinusoide.sinuschat.ui.ThemeUi.rounded(this, Color.WHITE, 28f)
+            root.elevation = 0f
+        }
         root.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         val popup = PopupWindow(root, (300 * dp).toInt(), (56 * dp).toInt(), false)
-        popup.elevation = if (flowUi) 0f else 10 * dp
+        popup.elevation = if (flowUi || paperUi) 0f else 10 * dp
         popup.isOutsideTouchable = true
         reactionPopup = popup
         reactionPopupMsgId = item.id
@@ -2533,6 +2626,9 @@ open class ChatActivity : AppCompatActivity() {
             if (flowUi) {
                 background = pl.sinusoide.sinuschat.ui.GlassDrawable(dp, null, true, 0f, null)
                 setColorFilter(Color.WHITE)
+            } else if (paperUi) {
+                background = null
+                setColorFilter(pl.sinusoide.sinuschat.ui.PaperUi.INK)
             }
             val p = (8 * dp).toInt(); setPadding(p, p, p, p)
             isClickable = true
@@ -2564,6 +2660,7 @@ open class ChatActivity : AppCompatActivity() {
         val x = location[0] + (anchor.width / 2) - ((300 * dp).toInt() / 2)
         val y = location[1] - popupHeight - (12 * dp).toInt()
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x.coerceAtLeast((8*dp).toInt()), y)
+        pl.sinusoide.sinuschat.ui.PaperUi.popup(popup)
         if (flowUi) {
             flowLens?.add(pl.sinusoide.sinuschat.ui.FlowLens.Lens(root, 28 * dp, magnify = 0.1f, blurDp = 10f))
             root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> flowLens?.refresh() }
@@ -2713,7 +2810,7 @@ open class ChatActivity : AppCompatActivity() {
         val secret = sharedSecret
         if (secret == null && !group) { PopupHelper.showError(this, getString(R.string.no_secure_channel)); return }
 
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val view = layoutInflater.inflate(R.layout.layout_edit_message_sheet, null)
 
         val tvOriginal = view.findViewById<TextView>(R.id.tv_original_text)
@@ -2748,7 +2845,7 @@ open class ChatActivity : AppCompatActivity() {
         val flow = ThemeManager.isFlow(this)
         val accent = ui.accent(this)
         val current = item.reactions[myPhoneHash]
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3152,7 +3249,7 @@ open class ChatActivity : AppCompatActivity() {
     }
 
     private fun showAttachBottomSheet() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val dp = resources.displayMetrics.density
 
         val tv = android.util.TypedValue()
@@ -3196,7 +3293,7 @@ open class ChatActivity : AppCompatActivity() {
             Opt(R.drawable.ic_call_video_on, getString(R.string.video), 0xFF8B7CF0.toInt(), 0xFF5B4FD0.toInt()) { pickVideo.launch("video/*") },
             Opt(R.drawable.ic_document, getString(R.string.document), 0xFFC37CF0.toInt(), 0xFF9442C9.toInt()) { pickFile.launch("*/*") },
             Opt(R.drawable.ic_location, getString(R.string.location), 0xFF5ED38A.toInt(), 0xFF2FA862.toInt()) { shareLocation() },
-            Opt(R.drawable.ic_mic, getString(R.string.audio), 0xFFFFB35C.toInt(), 0xFFE67E22.toInt()) { pickAudio.launch("audio/*") }
+            Opt(R.drawable.ic_key, getString(R.string.acct_title), 0xFFFFB35C.toInt(), 0xFFE67E22.toInt()) { openAccountForm() }
         )
 
         val grid = GridLayout(this).apply {
@@ -3406,6 +3503,7 @@ open class ChatActivity : AppCompatActivity() {
             PopupHelper.show(this, getString(R.string.unblocked_toast))
             updateInputVisibility(allMessages)
             refreshBlockedUi()
+            loadOtherUserProfile()
         }
     }
 
@@ -3810,8 +3908,68 @@ open class ChatActivity : AppCompatActivity() {
         return pill
     }
 
+    private var trackerApproved: String? = null
+
+    private fun sendAfterTrackerCheck(text: String?) {
+        if (text != null) {
+            inputMessage.setText(text)
+            inputMessage.setSelection(inputMessage.text.length)
+        }
+        trackerApproved = inputMessage.text.toString()
+        sendMessage()
+    }
+
+    private var trackerBusy: String? = null
+
+    private fun offerTrackerCleanup(): Boolean {
+        val original = inputMessage.text.toString()
+        if (original == trackerApproved || !pl.sinusoide.sinuschat.util.LinkCleaner.isEnabled(this)) return false
+        if (pl.sinusoide.sinuschat.util.LinkCleaner.urls(original).isEmpty()) return false
+        if (trackerBusy == original) return true
+        trackerBusy = original
+        val decide = { cleaned: String ->
+            trackerBusy = null
+            if (isFinishing || isDestroyed || inputMessage.text.toString() != original) Unit
+            else if (cleaned == original) sendAfterTrackerCheck(null)
+            else if (pl.sinusoide.sinuschat.util.LinkCleaner.remembersYes(this)) sendAfterTrackerCheck(cleaned)
+            else {
+                var used = false
+                val once = { block: () -> Unit -> if (!used) { used = true; block() } }
+                pl.sinusoide.sinuschat.util.SafeEngine.notice(this,
+                getString(R.string.tracker_found_title), getString(R.string.tracker_found_msg),
+                listOf(
+                    pl.sinusoide.sinuschat.util.SafeEngine.Action(getString(R.string.tracker_remove_yes), filled = true) {
+                        once { sendAfterTrackerCheck(cleaned) }
+                    },
+                    pl.sinusoide.sinuschat.util.SafeEngine.Action(getString(R.string.tracker_remove_remember)) {
+                        once {
+                            pl.sinusoide.sinuschat.util.LinkCleaner.rememberYes(this)
+                            sendAfterTrackerCheck(cleaned)
+                        }
+                    },
+                    pl.sinusoide.sinuschat.util.SafeEngine.Action(getString(R.string.tracker_remove_no)) {
+                        once { sendAfterTrackerCheck(null) }
+                    }
+                ))
+            }
+        }
+        if (!pl.sinusoide.sinuschat.util.LinkCleaner.needsNetwork(original)) {
+            val cleaned = pl.sinusoide.sinuschat.util.LinkCleaner.clean(null, original, network = false)
+            if (cleaned == original) { trackerBusy = null; return false }
+            decide(cleaned)
+            return true
+        }
+        val app = applicationContext
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val cleaned = pl.sinusoide.sinuschat.util.LinkCleaner.clean(app, original, network = true)
+            pl.sinusoide.sinuschat.util.AppExecutor.main { decide(cleaned) }
+        }
+        return true
+    }
+
     private fun sendMessage() {
         if (blockedFromSending()) return
+        if (offerTrackerCleanup()) return
         if (offerSendTranslation()) return
         if (GroupRepository.isGroup(conversationId)) {
             sendGroupMessage(); return
@@ -3920,6 +4078,22 @@ open class ChatActivity : AppCompatActivity() {
                 }
             }
             cell.addView(thumb)
+            if (item.kind == StagedKind.FILE) {
+                val name = AttachmentSender.displayName(this, item.uri) ?: item.uri.lastPathSegment.orEmpty()
+                thumb.setPadding(0, 0, 0, (24 * dp).toInt())
+                thumb.contentDescription = name
+                cell.addView(TextView(this).apply {
+                    text = name
+                    textSize = 11f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                    gravity = Gravity.CENTER
+                    setTextColor(pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(this@ChatActivity))
+                    setPadding((6 * dp).toInt(), 0, (6 * dp).toInt(), (6 * dp).toInt())
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    layoutParams = FrameLayout.LayoutParams(size, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                })
+            }
 
             val lockOverlay = FrameLayout(this).apply {
                 layoutParams = FrameLayout.LayoutParams(size, size)
@@ -4664,6 +4838,7 @@ open class ChatActivity : AppCompatActivity() {
     }
 
     override fun onResume() {
+        if (conversationId.isNotEmpty()) pl.sinusoide.sinuschat.ui.DesktopMode.setOpenChat(conversationId)
         super.onResume()
         if (::recycler.isInitialized) { applyChatTheme(); maybeShowThemeRequest() }
         rememberLastChat()
@@ -4785,6 +4960,7 @@ open class ChatActivity : AppCompatActivity() {
         AttachmentSender.onError = null
         AttachmentDownloader.onChanged = null
         try { adapter.stopAllVoice() } catch (_: Exception) {}
+        if (::adapter.isInitialized) adapter.hidePasswords()
         sendStopTyping()
         chatPollHandler.removeCallbacks(chatPollRunnable)
         chatPollHandler.removeCallbacks(groupStatusRunnable)
@@ -4812,6 +4988,10 @@ open class ChatActivity : AppCompatActivity() {
         if (!pl.sinusoide.sinuschat.util.NetworkSettings.canDownloadNow(this)) return
         for (msg in messages) {
             if (msg.viewOnce) continue
+            if (msg.type == "voice" && !msg.fileId.isNullOrEmpty()) {
+                if (!AttachmentDownloader.hasVoice(this, msg)) AttachmentDownloader.fetchVoice(this, msg, auto = true)
+                continue
+            }
             if (msg.fileId != null && msg.fileKey != null &&
                 (msg.type == MessageEntity.TYPE_ATTACHMENT)) {
                 val fileName = msg.attachmentName ?: "file"
@@ -4914,6 +5094,7 @@ open class ChatActivity : AppCompatActivity() {
 
         dialog.setContentView(layout)
         dialog.show()
+        pl.sinusoide.sinuschat.ui.PaperUi.dialog(dialog)
         img.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).start()
     }
 

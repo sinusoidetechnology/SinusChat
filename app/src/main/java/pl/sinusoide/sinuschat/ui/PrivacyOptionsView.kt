@@ -184,10 +184,27 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 context.startActivity(Intent(context, pl.sinusoide.sinuschat.tor.TorRouteActivity::class.java))
             }.also { addView(it) }
             addView(divider())
-            addView(switchRow(R.drawable.ic_call_answer, cGreen,
+            var relayRow: View? = null
+            relayRow = switchRow(R.drawable.ic_call_answer, cGreen,
                 R.string.priv_call_relay_title, R.string.priv_call_relay_desc,
-                PrivacySettings.isCallRelayChosen(context)) {
-                PrivacySettings.setCallRelayEnabled(context, it)
+                PrivacySettings.isCallRelayChosen(context)) { on ->
+                val activity = context as? android.app.Activity
+                if (on || activity == null) {
+                    PrivacySettings.setCallRelayEnabled(context, on)
+                    return@switchRow
+                }
+                pl.sinusoide.sinuschat.util.SafeEngine.guard(activity,
+                    pl.sinusoide.sinuschat.util.SafeEngine.Risk.CALL_IP_EXPOSE,
+                    onCancel = { relayRow?.findViewWithTag<MaterialSwitch>("switch")?.isChecked = true }) {
+                    PrivacySettings.setCallRelayEnabled(context, false)
+                }
+            }
+            addView(relayRow)
+            addView(divider())
+            addView(switchRow(R.drawable.ic_link, cGreen,
+                R.string.priv_link_tracker_title, R.string.priv_link_tracker_desc,
+                pl.sinusoide.sinuschat.util.LinkCleaner.isEnabled(context)) {
+                pl.sinusoide.sinuschat.util.LinkCleaner.setEnabled(context, it)
             })
         })
 
@@ -277,7 +294,7 @@ class PrivacyOptionsView @JvmOverloads constructor(
         }
         if (pl.sinusoide.sinuschat.util.BackupPrefs.recoveryKey(context) == null) {
             syncLoginLock()
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(activity, R.style.Theme_SinusChat_Dialog)
+            pl.sinusoide.sinuschat.ui.PaperAlertBuilder(activity, R.style.Theme_SinusChat_Dialog)
                 .setTitle(R.string.login_lock_title)
                 .setMessage(R.string.login_lock_need_key)
                 .setPositiveButton(R.string.login_lock_create_key) { _, _ ->

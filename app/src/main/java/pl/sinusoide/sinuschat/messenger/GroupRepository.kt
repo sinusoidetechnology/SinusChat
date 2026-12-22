@@ -550,18 +550,21 @@ object GroupRepository {
         ApiClient.getObject("/api/user/$userHash", context)?.optBoolean("signal", false) == true
 
     fun sendTextBlocking(context: Context, groupId: String, myHash: String, text: String,
-                         replyId: String? = null, replyText: String? = null, id: String? = null): Boolean {
-        val msgId = id ?: java.util.UUID.randomUUID().toString()
-        val now = System.currentTimeMillis()
-        val dao = SinusChatDatabase.getInstance(context).messageDao()
-        dao.insert(pl.sinusoide.sinuschat.data.MessageEntity(
-            id = msgId, conversationId = groupId, senderHash = myHash, text = text, timestampMs = now,
+                         replyId: String? = null, replyText: String? = null, id: String? = null): Boolean =
+        sendEntityBlocking(context, pl.sinusoide.sinuschat.data.MessageEntity(
+            id = id ?: java.util.UUID.randomUUID().toString(), conversationId = groupId, senderHash = myHash, text = text,
+            timestampMs = System.currentTimeMillis(),
             status = pl.sinusoide.sinuschat.data.MessageEntity.STATUS_PENDING,
             type = pl.sinusoide.sinuschat.data.MessageEntity.TYPE_TEXT,
             replyToId = replyId, replyToText = replyText))
-        val payload = JSONObject().put("senderHash", myHash).put("timestamp", now)
-        val replyJson = replyId?.let { JSONObject().put("id", it).put("text", replyText.orEmpty()).toString() }
-        val sealed = GroupKeyManager.sealForGroup(context, groupId, text, "enc", replyJson)
+
+    fun sendEntityBlocking(context: Context, msg: pl.sinusoide.sinuschat.data.MessageEntity): Boolean {
+        val msgId = msg.id
+        val groupId = msg.conversationId
+        val dao = SinusChatDatabase.getInstance(context).messageDao()
+        dao.insert(msg)
+        val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)
+        val sealed = GroupKeyManager.sealForGroup(context, groupId, Accounts.wireText(context, msg), "enc", sideOf(msg))
         val resp = if (sealed != null) postGroupEvent(context, groupId, msgId, "msg", merge(payload, sealed)) else null
         val ok = resp != null
         serverTime(resp)?.let { dao.updateTimestamp(msgId, it) }
@@ -575,8 +578,8 @@ object GroupRepository {
         if (!MessageRepository.claim(msg.id)) return true
         try {
             val dao = SinusChatDatabase.getInstance(context).messageDao()
-            val replyJson = sideJson(msg.replyToId, msg.replyToText, MessageRepository.wireTranslation(msg))
-            val sealed = GroupKeyManager.sealForGroup(context, msg.conversationId, msg.text, "enc", replyJson) ?: return false
+            val sealed = GroupKeyManager.sealForGroup(context, msg.conversationId, Accounts.wireText(context, msg), "enc", sideOf(msg))
+                ?: return false
             val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)
             val resp = postGroupEvent(context, msg.conversationId, msg.id, "msg", merge(payload, sealed)) ?: return false
             serverTime(resp)?.let { dao.updateTimestamp(msg.id, it) }
@@ -589,10 +592,11 @@ object GroupRepository {
 
     fun sendAttachmentBlocking(
         context: Context, groupId: String, myHash: String,
-        messageId: String, fileId: String, fileKeyPlain: String, fileName: String
+        messageId: String, fileId: String, fileKeyPlain: String, fileName: String, albumId: String? = null
     ): Boolean {
         val sentAt = System.currentTimeMillis()
         val meta = JSONObject().put("fileId", fileId).put("fileKey", fileKeyPlain).put("fileName", fileName)
+        albumId?.let { meta.put("albumId", it) }
         pl.sinusoide.sinuschat.util.VideoThumbs.ensure(context, groupId, messageId, fileName)
             ?.let { pl.sinusoide.sinuschat.util.VideoThumbs.putInto(meta, it) }
         val sealed = GroupKeyManager.sealForGroup(context, groupId, meta.toString(), "encAttach") ?: return false
@@ -604,7 +608,7 @@ object GroupRepository {
             status = if (ok) pl.sinusoide.sinuschat.data.MessageEntity.STATUS_SENT
                      else pl.sinusoide.sinuschat.data.MessageEntity.STATUS_FAILED,
             type = pl.sinusoide.sinuschat.data.MessageEntity.TYPE_ATTACHMENT,
-            fileId = fileId, fileKey = fileKeyPlain, attachmentName = fileName))
+            fileId = fileId, fileKey = fileKeyPlain, attachmentName = fileName, albumId = albumId))
         return ok
     }
 
@@ -711,6 +715,12 @@ object GroupRepository {
         val sealed = GroupKeyManager.sealForGroup(context, msg.conversationId, msg.text, "enc", side) ?: return
         val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)
         postGroupEvent(context, msg.conversationId, msg.id + MessageRepository.CAPTION_SUFFIX, "msg", merge(payload, sealed))
+    }
+
+    fun sideOf(msg: pl.sinusoide.sinuschat.data.MessageEntity): String? {
+        val side = sideJson(msg.replyToId, msg.replyToText, MessageRepository.wireTranslation(msg))
+        if (msg.type != pl.sinusoide.sinuschat.data.MessageEntity.TYPE_ACCOUNT) return side
+        return (side?.let { JSONObject(it) } ?: JSONObject()).also { Accounts.putInto(it, msg) }.toString()
     }
 
     fun sideJson(replyId: String?, replyText: String?, translation: JSONObject?, capOf: String? = null): String? {

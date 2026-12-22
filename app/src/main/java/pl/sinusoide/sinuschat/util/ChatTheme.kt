@@ -22,6 +22,7 @@ object ChatTheme {
     const val SINUSOIDE = "sinusoide"
     const val LOVE = "love"
     const val AERO = "aero"
+    const val BLUETOOTH = "bluetooth"
     const val CUSTOM = "custom"
     private const val OFF = "off"
 
@@ -154,6 +155,7 @@ object ChatTheme {
         SINUSOIDE -> R.drawable.chat_theme_sinusoide
         LOVE -> R.drawable.chat_theme_love
         AERO -> R.drawable.chat_theme_aero
+        BLUETOOTH -> R.drawable.chat_theme_bluetooth
         else -> 0
     }
 
@@ -161,6 +163,7 @@ object ChatTheme {
         SINUSOIDE -> 0xFF2AE0F5.toInt()
         LOVE -> 0xFFFF5C8A.toInt()
         AERO -> 0xFF3AA0E8.toInt()
+        BLUETOOTH -> 0xFF2ECC71.toInt()
         CUSTOM -> bmp?.let { vivid(it) }
         else -> null
     }
@@ -199,12 +202,35 @@ object ChatTheme {
         val pillText: Int,
         val accent: Int,
         val dayText: Int,
-        val dayScrim: Int
+        val dayScrim: Int,
+        val outline: Int = 0
     )
 
+    fun paper(ctx: Context): Palette? {
+        if (!ThemeManager.isPaper(ctx)) return null
+        val ink = pl.sinusoide.sinuschat.ui.PaperUi.INK
+        val white = android.graphics.Color.WHITE
+        return Palette(
+            mine = ink, mineTime = 0xFFCFCFCF.toInt(), read = white, other = white,
+            pill = white, pillStroke = pl.sinusoide.sinuschat.ui.PaperUi.LINE, pillText = ink, accent = ink,
+            dayText = ink, dayScrim = 0xF2FFFFFF.toInt(), outline = pl.sinusoide.sinuschat.ui.PaperUi.LINE
+        )
+    }
+
+    private val drawn = setOf(SINUSOIDE, LOVE, BLUETOOTH)
+
+    fun print(ctx: Context, id: String): ColorFilter? {
+        if (!ThemeManager.isPaper(ctx)) return null
+        val ink = id in drawn
+        val k = if (ink) -0.55f else 0.45f
+        val row = floatArrayOf(0.30f * k, 0.50f * k, 0.20f * k, 0f, if (ink) 255f else 140.25f)
+        return android.graphics.ColorMatrixColorFilter(row + row + row + floatArrayOf(0f, 0f, 0f, 1f, 0f))
+    }
+
     fun palette(ctx: Context, id: String, tint: Int?): Palette? {
+        paper(ctx)?.let { return it }
         if (id == NONE || tint == null) return null
-        if (ThemeManager.isRetro(ctx) || ThemeManager.isFlow(ctx)) return null
+        if (ThemeManager.isFlow(ctx)) return null
         val ui = pl.sinusoide.sinuschat.ui.ThemeUi
         val dark = ui.isDark(ctx)
         val t = tint or 0xFF000000.toInt()
@@ -212,6 +238,7 @@ object ChatTheme {
             SINUSOIDE -> 0xFF0E6577.toInt()
             LOVE -> 0xFFB52D5F.toInt()
             AERO -> 0xFF1F78C8.toInt()
+            BLUETOOTH -> 0xFF1E8449.toInt()
             else -> darkEnough(t)
         }
         val surface = ui.surface(ctx) or 0xFF000000.toInt()
@@ -257,6 +284,7 @@ object ChatTheme {
         SINUSOIDE -> R.string.chat_theme_sinusoide
         LOVE -> R.string.chat_theme_love
         AERO -> R.string.chat_theme_aero
+        BLUETOOTH -> R.string.chat_theme_bluetooth
         CUSTOM -> R.string.chat_theme_custom
         else -> R.string.chat_theme_none
     })
@@ -275,7 +303,7 @@ object ChatTheme {
         }
     } catch (_: Throwable) { null }
 
-    fun drawable(ctx: Context, choice: Choice): Drawable? = bitmap(ctx, choice.id, choice.file)?.let { CoverDrawable(it) }
+    fun drawable(ctx: Context, choice: Choice): Drawable? = bitmap(ctx, choice.id, choice.file)?.let { CoverDrawable(it, print(ctx, choice.id)) }
 
     private fun sampleFor(path: String, maxW: Int): Int {
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -317,8 +345,8 @@ object ChatTheme {
         return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true).also { if (it !== bmp) bmp.recycle() }
     }
 
-    class CoverDrawable(private val bmp: Bitmap) : Drawable() {
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    class CoverDrawable(private val bmp: Bitmap, print: ColorFilter? = null) : Drawable() {
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { colorFilter = print }
         private val matrix = Matrix()
         private var anchorH = 0
 

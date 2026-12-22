@@ -45,7 +45,7 @@ object PeopleSearch {
             }
         }
 
-        addFrom(ApiClient.getArray("/api/conversations", context))
+        addFrom(pl.sinusoide.sinuschat.decoy.Decoy.filter(context, ApiClient.getArray("/api/conversations", context)))
         addFrom(try { pl.sinusoide.sinuschat.util.ConversationCache.load(context) } catch (_: Exception) { null })
 
         try {

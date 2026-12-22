@@ -252,7 +252,7 @@ class SafetyNumberActivity : AppCompatActivity() {
         val secondary = pl.sinusoide.sinuschat.ui.ThemeUi.textSecondary(this)
         val accent = pl.sinusoide.sinuschat.ui.ThemeUi.accent(this)
         val red = androidx.core.content.ContextCompat.getColor(this, R.color.sinuschat_error)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundRect(pl.sinusoide.sinuschat.ui.ThemeUi.sheet(this@SafetyNumberActivity), 24f)

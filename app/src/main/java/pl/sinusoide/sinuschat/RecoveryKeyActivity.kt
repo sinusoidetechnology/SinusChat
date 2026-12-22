@@ -26,7 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.messenger.QrScanActivity
 import pl.sinusoide.sinuschat.messenger.StyledQr
 import pl.sinusoide.sinuschat.ui.FlowGlass
@@ -276,7 +276,7 @@ class RecoveryKeyActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_SKIP_LOCK, false) || !lock.offered(this) || lock.isOn(this) ||
             !pl.sinusoide.sinuschat.network.ApiClient.isAuthenticated(this)) { finish(); return }
         var handled = false
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.login_lock_offer_title)
             .setMessage(R.string.login_lock_offer_message)
             .setPositiveButton(R.string.login_lock_offer_yes) { _, _ ->
@@ -289,7 +289,7 @@ class RecoveryKeyActivity : AppCompatActivity() {
     }
 
     private fun confirmNewKey() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = sheetRoot(R.drawable.ic_key, getString(R.string.backup_key_new_title),
             getString(R.string.backup_key_new_desc))
         root.addView(bigButton(getString(R.string.backup_key_new_go)) {
@@ -399,7 +399,9 @@ class RecoveryKeyActivity : AppCompatActivity() {
         })
     }
 
-    private fun wordField(i: Int, words: List<String>) = AutoCompleteTextView(this).apply {
+    private fun wordField(i: Int, words: List<String>): AutoCompleteTextView = object : AutoCompleteTextView(this) {
+        override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
+    }.apply {
         setAdapter(WordAdapter(words))
         threshold = 1
         textSize = 16.5f

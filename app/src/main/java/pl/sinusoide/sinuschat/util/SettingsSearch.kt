@@ -83,6 +83,8 @@ object SettingsSearch {
         Entry(R.string.priv_blocknew_title, R.string.privacy, R.drawable.ic_block, C_PRIV, Target.PRIVACY, "blokuj nowe rozmowy obcy nieznajomi nikt nowy zaproszenia block new chats strangers"),
         Entry(R.string.priv_read_status_title, R.string.privacy, R.drawable.ic_check_double, C_PRIV, Target.PRIVACY, "odczytane przeczytane read receipts"),
         Entry(R.string.priv_typing_status_title, R.string.privacy, R.drawable.ic_edit, C_PRIV, Target.PRIVACY, "pisze typing"),
+        Entry(R.string.priv_link_tracker_title, R.string.privacy, R.drawable.ic_link, C_PRIV, Target.PRIVACY, "tracker sledzenie śledzenie link utm tiktok youtube czysty clean tracking"),
+        Entry(R.string.priv_call_relay_title, R.string.privacy, R.drawable.ic_call_answer, C_PRIV, Target.PRIVACY, "ip adres rozmowy polaczenia połączenia ukryj relay turn calls hide"),
         Entry(R.string.priv_activity_status_title, R.string.privacy, R.drawable.ic_person, C_PRIV, Target.PRIVACY, "online aktywnosc ostatnio widziany last seen"),
         Entry(R.string.priv_discreet_title, R.string.privacy, R.drawable.ic_notifications, C_PRIV, Target.PRIVACY, "powiadomienia tresc discreet"),
         Entry(R.string.priv_notif_reply_title, R.string.privacy, R.drawable.ic_reply, C_PRIV, Target.PRIVACY, "odpowiedz z powiadomienia szybka odpowiedz reply notification"),

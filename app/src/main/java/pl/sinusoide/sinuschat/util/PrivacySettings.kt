@@ -23,6 +23,7 @@ object PrivacySettings {
     private const val KEY_TYPING_STATUS  = "privacy_disable_typing_status"
     private const val KEY_ACTIVITY_STATUS = "privacy_disable_activity_status"
     private const val KEY_CALL_RELAY = "privacy_call_relay"
+    private const val KEY_CALL_RELAY_DEFAULTED = "privacy_call_relay_defaulted"
     private const val KEY_CALL_TOR = "privacy_call_tor"
     private const val KEY_NOTIF_REPLY = "privacy_notification_reply"
     private const val KEY_INCOGNITO_KEYBOARD = "privacy_incognito_keyboard"
@@ -68,7 +69,7 @@ object PrivacySettings {
     }
 
     fun isCallRelayEnabled(context: Context): Boolean =
-        isTorEnabled(context) || prefs(context).getBoolean(KEY_CALL_RELAY, false)
+        isTorEnabled(context) || isCallRelayChosen(context)
 
     fun isCallTorChosen(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_TOR, false)
 
@@ -78,7 +79,14 @@ object PrivacySettings {
         prefs(context).edit().putBoolean(KEY_CALL_TOR, enabled).apply()
     }
 
-    fun isCallRelayChosen(context: Context): Boolean = prefs(context).getBoolean(KEY_CALL_RELAY, false)
+    fun isCallRelayChosen(context: Context): Boolean {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_CALL_RELAY_DEFAULTED, false)) {
+            p.edit().putBoolean(KEY_CALL_RELAY, true).putBoolean(KEY_CALL_RELAY_DEFAULTED, true).apply()
+            return true
+        }
+        return p.getBoolean(KEY_CALL_RELAY, true)
+    }
 
     fun setCallRelayEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_CALL_RELAY, enabled).apply()

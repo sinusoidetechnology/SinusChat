@@ -28,6 +28,7 @@ class LogoDrawView @JvmOverloads constructor(
 
     private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CYAN }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -85,7 +86,7 @@ class LogoDrawView @JvmOverloads constructor(
 
         val g = span(ms, 1500f, 2200f)
         if (g > 0f) {
-            glow.alpha = (255 * g).toInt()
+            glow.alpha = (glowMax * g).toInt()
             canvas.drawCircle(cx, cy, discRadius * 1.25f, glow)
         }
 

@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -139,7 +138,7 @@ class MultimediaActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteOne(mediaFile: MediaManager.MediaFile) {
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.delete_file))
             .setMessage(getString(R.string.delete_file_desc_format, mediaFile.name, MediaManager.formatSize(mediaFile.sizeBytes)))
             .setPositiveButton(getString(R.string.delete)) { _, _ ->
@@ -158,7 +157,7 @@ class MultimediaActivity : AppCompatActivity() {
             PopupHelper.show(this, getString(R.string.no_files_to_delete))
             return
         }
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.delete_all_media))
             .setMessage(getString(R.string.delete_all_media_desc, MediaManager.formatSize(totalSize)))
             .setPositiveButton(getString(R.string.delete_all_btn)) { _, _ ->

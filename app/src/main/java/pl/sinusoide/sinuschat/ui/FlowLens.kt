@@ -30,11 +30,11 @@ object FlowLens {
         topEdge: () -> Float = { 0f },
         bottomEdge: () -> Float = { 1_000_000f },
     ): Handle? {
-        if (Build.VERSION.SDK_INT < 33 || !ThemeManager.isFlow(content.context)) return null
+        if (Build.VERSION.SDK_INT < 33 || !ThemeManager.isFlow(content.context) || ThemeManager.isRetro(content.context)) return null
         return LensEffect(content, lenses, topEdge, bottomEdge).also { it.install() }
     }
 
-    fun supported(ctx: android.content.Context) = Build.VERSION.SDK_INT >= 33 && ThemeManager.isFlow(ctx)
+    fun supported(ctx: android.content.Context) = Build.VERSION.SDK_INT >= 33 && ThemeManager.isFlow(ctx) && !ThemeManager.isRetro(ctx)
 
     fun underBars(column: android.widget.LinearLayout, scroll: View, lenses: List<Lens>): Handle? {
         if (!supported(column.context)) return null

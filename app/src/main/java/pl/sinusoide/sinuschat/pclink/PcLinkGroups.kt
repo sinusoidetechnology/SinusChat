@@ -88,7 +88,7 @@ object PcLinkGroups {
                     avatar = if (m.userHash == me) LinkFrame.AVATAR_ME else PcLinkHub.avatarTokenOf(ctx, m.userHash)
                 )
             },
-            active = info.activeCount,
+            active = if (info.activeCount > 0) info.activeCount else pl.sinusoide.sinuschat.util.PresenceCache.activeAmong(info.members.map { it.userHash }.filter { it != me }),
             admin = info.amIAdmin,
             createdBy = info.createdBy,
             rights = GroupRights(info.perms.editSettings, info.perms.sendMessages, info.perms.addMembers, info.perms.callGroup),

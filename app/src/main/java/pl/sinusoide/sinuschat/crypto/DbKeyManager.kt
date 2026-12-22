@@ -42,6 +42,7 @@ object DbKeyManager {
     private const val K_BLOB = "wrapped"
     private const val K_BLOB_BIO = "wrapped_bio"
     private const val K_BLOB_BIO_RSA = "wrapped_bio_rsa"
+    private const val K_BLOB_BIO_PQ = "wrapped_bio_pq"
     private const val K_BIO_TAG = "bio_tag"
     private const val K_BLOB_RK = "wrapped_rk"
     private const val K_RK_SALT = "rk_salt"
@@ -101,7 +102,7 @@ object DbKeyManager {
             }
             val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
             storeWrapped(ctx, dbKey, "", salt)
-            sessionKey = dbKey
+            setReal(dbKey)
             syncUnlockCopiesAsync(ctx)
             dbKey
         } catch (e: Throwable) {
@@ -112,7 +113,7 @@ object DbKeyManager {
     private fun unlockTransparent(ctx: Context): ByteArray? {
         val key = unlock(ctx, "")
         if (key != null) {
-            sessionKey = key
+            setReal(key)
             syncUnlockCopiesAsync(ctx)
         }
         return key
@@ -121,7 +122,23 @@ object DbKeyManager {
     private val OAEP = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
     private const val RSA_OAEP = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding"
 
-    fun hasBiometricKey(ctx: Context): Boolean = prefs(ctx).contains(K_BLOB_BIO_RSA)
+    fun hasBiometricKey(ctx: Context): Boolean =
+        prefs(ctx).let { it.contains(K_BLOB_BIO_PQ) || it.contains(K_BLOB_BIO_RSA) }
+
+    private fun ksSeal(plain: ByteArray): ByteArray {
+        ensureKsKey()
+        val ksKey = loadKsKey() ?: throw IllegalStateException("brak klucza Keystore")
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, ksKey)
+        return c.iv + c.doFinal(plain)
+    }
+
+    private fun ksOpen(sealed: ByteArray): ByteArray {
+        val ksKey = loadKsKey() ?: throw IllegalStateException("brak klucza Keystore")
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, ksKey, GCMParameterSpec(GCM_TAG_BITS, sealed.copyOfRange(0, GCM_IV_LEN)))
+        return c.doFinal(sealed.copyOfRange(GCM_IV_LEN, sealed.size))
+    }
 
     private fun setupBiometricKey(ctx: Context, dbKey: ByteArray) {
         try {
@@ -146,9 +163,10 @@ object DbKeyManager {
             val pub = KeyFactory.getInstance(sealedPub.algorithm).generatePublic(X509EncodedKeySpec(sealedPub.encoded))
             val cipher = Cipher.getInstance(RSA_OAEP).apply { init(Cipher.ENCRYPT_MODE, pub, OAEP) }
             prefs(ctx).edit()
-                .putString(K_BLOB_BIO_RSA, toBase64(cipher.doFinal(dbKey)))
+                .putString(K_BLOB_BIO_PQ, toBase64(ksSeal(cipher.doFinal(dbKey))))
+                .remove(K_BLOB_BIO_RSA)
                 .putString(K_BIO_TAG, keyTag(dbKey))
-                .apply()
+                .commit()
         } catch (e: Throwable) {
             Log.w(TAG, "setupBiometricKey: ${e.message}")
             removeBiometricKey(ctx)
@@ -156,7 +174,7 @@ object DbKeyManager {
     }
 
     fun removeBiometricKey(ctx: Context) {
-        prefs(ctx).edit().remove(K_BLOB_BIO_RSA).remove(K_BIO_TAG).apply()
+        prefs(ctx).edit().remove(K_BLOB_BIO_RSA).remove(K_BLOB_BIO_PQ).remove(K_BIO_TAG).apply()
         try {
             val ks = KeyStore.getInstance(ANDROID_KS).apply { load(null) }
             if (ks.containsAlias(KS_ALIAS_BIO_RSA)) ks.deleteEntry(KS_ALIAS_BIO_RSA)
@@ -187,9 +205,12 @@ object DbKeyManager {
     }
 
     fun unlockWithBiometricCipher(ctx: Context, cipher: Cipher): Boolean {
-        val blob = prefs(ctx).getString(K_BLOB_BIO_RSA, null) ?: return false
+        val p = prefs(ctx)
         return try {
-            sessionKey = cipher.doFinal(fromBase64(blob))
+            val rsa = p.getString(K_BLOB_BIO_PQ, null)?.let { ksOpen(fromBase64(it)) }
+                ?: p.getString(K_BLOB_BIO_RSA, null)?.let { fromBase64(it) }
+                ?: return false
+            setReal(cipher.doFinal(rsa))
             syncUnlockCopiesAsync(ctx)
             true
         } catch (e: Throwable) {
@@ -222,7 +243,7 @@ object DbKeyManager {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(rk.proof(RK_LABEL, salt), "AES"),
                 GCMParameterSpec(GCM_TAG_BITS, blob.copyOfRange(0, GCM_IV_LEN)))
-            sessionKey = cipher.doFinal(blob.copyOfRange(GCM_IV_LEN, blob.size))
+            setReal(cipher.doFinal(blob.copyOfRange(GCM_IV_LEN, blob.size)))
             syncUnlockCopiesAsync(ctx)
             true
         } catch (e: AEADBadTagException) { false }
@@ -261,7 +282,7 @@ object DbKeyManager {
                 pl.sinusoide.sinuschat.LockManager.isBiometricEnabled(ctx)
             if (!wantBio) {
                 if (hasBiometricKey(ctx)) removeBiometricKey(ctx)
-            } else if (!hasBiometricKey(ctx) || p.getString(K_BIO_TAG, null) != tag) {
+            } else if (!p.contains(K_BLOB_BIO_PQ) || p.getString(K_BIO_TAG, null) != tag) {
                 setupBiometricKey(ctx, key)
             }
             val rk = pl.sinusoide.sinuschat.util.BackupPrefs.recoveryKey(ctx)
@@ -436,18 +457,54 @@ object DbKeyManager {
     private fun isStrongBoxEntry(): Boolean = false
 
     @Volatile private var sessionKey: ByteArray? = null
+    @Volatile private var decoyKey: ByteArray? = null
+
+    @Synchronized
+    private fun setReal(key: ByteArray) {
+        decoyKey?.fill(0)
+        decoyKey = null
+        sessionKey = key
+    }
+
+    @Synchronized
+    fun enterDecoySession(key: ByteArray) {
+        sessionKey?.fill(0)
+        sessionKey = null
+        decoyKey = key.copyOf()
+    }
+
+    fun isDecoySession(): Boolean = sessionKey == null && decoyKey != null
+
+    fun realKey(): ByteArray? = sessionKey
 
     fun unlockSession(ctx: Context, pin: String): Boolean {
         val k = unlock(ctx, pin) ?: return false
-        sessionKey = k
+        setReal(k)
         syncUnlockCopiesAsync(ctx)
         return true
     }
 
-    fun cacheKey(key: ByteArray) { sessionKey = key.copyOf() }
-    fun cachedKey(): ByteArray? = sessionKey
+    fun cacheKey(key: ByteArray) { setReal(key.copyOf()) }
+    fun cachedKey(): ByteArray? = sessionKey ?: decoyKey
     fun passphrase(key: ByteArray): String = Base64.encodeToString(key, Base64.NO_WRAP)
-    fun sessionPassphraseBytes(): ByteArray? = sessionKey?.let { passphrase(it).toByteArray(Charsets.UTF_8) }
+    fun sessionPassphraseBytes(): ByteArray? = cachedKey()?.let { passphrase(it).toByteArray(Charsets.UTF_8) }
+
+    fun wrapWithPin(secret: ByteArray, pin: String): String {
+        val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(GCM_IV_LEN).also { SecureRandom().nextBytes(it) }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, deriveKp(pin, salt), GCMParameterSpec(GCM_TAG_BITS, iv))
+        return toBase64(salt) + "." + toBase64(ksSeal(iv + c.doFinal(secret)))
+    }
+
+    fun unwrapWithPin(stored: String, pin: String): ByteArray? = try {
+        val salt = fromBase64(stored.substringBefore('.'))
+        val inner = ksOpen(fromBase64(stored.substringAfter('.')))
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, deriveKp(pin, salt), GCMParameterSpec(GCM_TAG_BITS, inner.copyOfRange(0, GCM_IV_LEN)))
+        c.doFinal(inner.copyOfRange(GCM_IV_LEN, inner.size))
+    } catch (e: AEADBadTagException) { null }
+    catch (e: Throwable) { Log.e(TAG, "unwrapWithPin", e); null }
 
     fun rewrapWithCachedKey(ctx: Context, newPin: String): Boolean {
         val k = sessionKey ?: return false

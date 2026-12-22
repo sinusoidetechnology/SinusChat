@@ -172,6 +172,7 @@ class TorRouteActivity : AppCompatActivity() {
     private var building = false
     private var shownRouteId: String? = null
     private var buildingText: TextView? = null
+    private var buildingSync: pl.sinusoide.sinuschat.ui.LinkSyncView? = null
 
     private fun refresh() {
         if (isFinishing || isDestroyed || building) return
@@ -198,7 +199,7 @@ class TorRouteActivity : AppCompatActivity() {
                 else showBuilding(text)
                 warning.visibility = View.GONE
             } else if (r.id != shownRouteId || buildingText != null) {
-                render(r)
+                reveal(r)
             }
         }
     }
@@ -212,18 +213,12 @@ class TorRouteActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, (18 * dp).toInt(), 0, (18 * dp).toInt())
         }
-        box.addView(android.widget.FrameLayout(this).apply {
-            addView(pl.sinusoide.sinuschat.ui.SineProgressRing(this@TorRouteActivity).apply {
-                color = cAccent
-                disc = 0
-                showCancel = false
-                isClickable = false
-                progress = { null }
-            }, android.widget.FrameLayout.LayoutParams(-1, -1))
-            addView(ImageView(this@TorRouteActivity).apply {
-                setImageResource(R.drawable.ic_shield); setColorFilter(cAccent)
-            }, android.widget.FrameLayout.LayoutParams((26 * dp).toInt(), (26 * dp).toInt(), Gravity.CENTER))
-        }, LinearLayout.LayoutParams((84 * dp).toInt(), (84 * dp).toInt()))
+        val sync = pl.sinusoide.sinuschat.ui.LinkSyncView(this).apply {
+            accent = cAccent
+            progress = { TorCircuits.lastProgress?.takeIf { it in 0..99 }?.let { it / 100f } }
+        }
+        buildingSync = sync
+        box.addView(sync, LinearLayout.LayoutParams((84 * dp).toInt(), (84 * dp).toInt()))
         buildingText = TextView(this).apply {
             this.text = text; textSize = 14f; setTextColor(cSecondary); gravity = Gravity.CENTER
             setLineSpacing(0f, 1.15f)
@@ -235,7 +230,19 @@ class TorRouteActivity : AppCompatActivity() {
         box.animate().alpha(1f).setDuration(200L).start()
     }
 
+    private fun reveal(r: TorCircuits.Route) {
+        val sync = buildingSync
+        if (sync == null || !sync.isAttachedToWindow) { render(r); return }
+        sync.succeed {
+            main.postDelayed({
+                if (isFinishing || isDestroyed || buildingSync !== sync) return@postDelayed
+                render(r)
+            }, 320L)
+        }
+    }
+
     private fun showMessage(text: String) {
+        buildingSync = null
         buildingText = null
         shownRouteId = null
         routeCard.removeAllViews()
@@ -247,6 +254,7 @@ class TorRouteActivity : AppCompatActivity() {
     }
 
     private fun render(r: TorCircuits.Route) {
+        buildingSync = null
         buildingText = null
         shownRouteId = r.id
         routeCard.removeAllViews()
@@ -342,7 +350,7 @@ class TorRouteActivity : AppCompatActivity() {
             TorCircuits.route { r ->
                 if (isFinishing || isDestroyed) return@route
                 when {
-                    r != null && r.id != old -> { finishBuilding(); render(r) }
+                    r != null && r.id != old -> { finishBuilding(); reveal(r) }
                     android.os.SystemClock.elapsedRealtime() > deadline -> finishBuilding()
                     else -> waitForNewRoute(old, deadline)
                 }

@@ -54,6 +54,12 @@
         <item quantity="many">%d голосових</item>
         <item quantity="other">%d голосового</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="one">%d акаунт</item>
+        <item quantity="few">%d акаунти</item>
+        <item quantity="many">%d акаунтів</item>
+        <item quantity="other">%d акаунта</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="one">%d повідомлення</item>
         <item quantity="few">%d повідомлення</item>

@@ -27,7 +27,8 @@ class ThemePickerView(
         val background: Int, val surface: Int, val bubbleOther: Int,
         val bubbleMine: Int, val text: Int, val accent: Int,
         val aurora: Boolean = false,
-        val glass: Boolean = false
+        val aero: Boolean = false,
+        val line: Int = 0
     )
 
     private fun attr(ctx: Context, id: Int, fallback: Int): Int =
@@ -36,6 +37,7 @@ class ThemePickerView(
     init {
         orientation = VERTICAL
         build()
+        PaperUi.keepColour(this)
     }
 
     private fun build() {
@@ -52,19 +54,18 @@ class ThemePickerView(
             setPadding((6 * dp).toInt(), (18 * dp).toInt(), 0, (10 * dp).toInt())
         })
 
-        val dynamicAvailable = DynamicColors.isDynamicColorAvailable()
-        val options = listOf(
+        val options = listOfNotNull(
             Triple(ThemeManager.THEME_FLOW, R.string.theme_flow_drop, flowPalette()),
             Triple(ThemeManager.THEME_DEFAULT, R.string.current_dark, darkPalette()),
             Triple(ThemeManager.THEME_LIGHT, R.string.light, lightPalette()),
-            Triple(ThemeManager.THEME_DYNAMIC, R.string.dynamic_color, dynamicPalette()),
-            Triple(ThemeManager.THEME_RETRO, R.string.theme_retro, retroPalette())
+            if (ThemeManager.dynamicAvailable()) Triple(ThemeManager.THEME_DYNAMIC, R.string.dynamic_color, dynamicPalette()) else null,
+            Triple(ThemeManager.THEME_RETRO, R.string.theme_retro, retroPalette()),
+            Triple(ThemeManager.THEME_PAPER, R.string.theme_paper, paperPalette())
         )
         options.chunked(2).forEachIndexed { r, pair ->
             val tiles = LinearLayout(context).apply { orientation = HORIZONTAL }
             pair.forEachIndexed { i, (key, nameRes, palette) ->
-                val enabled = key != ThemeManager.THEME_DYNAMIC || dynamicAvailable
-                tiles.addView(themeTile(key, context.getString(nameRes), palette, key == current, enabled,
+                tiles.addView(themeTile(key, context.getString(nameRes), palette, key == current,
                     cCard, cPrimary, cSecondary, accent),
                     LayoutParams(0, -2, 1f).apply {
                         if (i > 0) marginStart = (12 * dp).toInt()
@@ -83,6 +84,7 @@ class ThemePickerView(
             ThemeManager.THEME_LIGHT -> R.string.light to R.string.theme_desc_light
             ThemeManager.THEME_DYNAMIC -> R.string.dynamic_color to R.string.theme_desc_dynamic
             ThemeManager.THEME_RETRO -> R.string.theme_retro to R.string.theme_desc_retro
+            ThemeManager.THEME_PAPER -> R.string.theme_paper to R.string.theme_desc_paper
             else -> R.string.current_dark to R.string.theme_desc_dark
         }
         addView(LinearLayout(context).apply {
@@ -100,18 +102,10 @@ class ThemePickerView(
                 setPadding(0, (4 * dp).toInt(), 0, 0)
             })
         }, LayoutParams(-1, -2).apply { topMargin = (18 * dp).toInt() })
-
-        if (!dynamicAvailable) {
-            addView(TextView(context).apply {
-                text = context.getString(R.string.theme_dynamic_unavailable)
-                textSize = 12.5f; setTextColor(cSecondary); gravity = Gravity.CENTER
-                setPadding((12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt(), 0)
-            })
-        }
     }
 
     private fun themeTile(
-        key: String, name: String, p: Palette, selected: Boolean, enabled: Boolean,
+        key: String, name: String, p: Palette, selected: Boolean,
         cardColor: Int, textColor: Int, subColor: Int, accent: Int
     ): View {
         val tile = LinearLayout(context).apply {
@@ -124,9 +118,8 @@ class ThemePickerView(
                 setStroke(((if (selected) 2 else 1) * dp).toInt(), if (selected) accent else idle)
             }
             setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt())
-            alpha = if (enabled) 1f else 0.45f
-            isClickable = enabled
-            if (enabled) setOnClickListener { if (!selected) onSelect(key) }
+            isClickable = true
+            setOnClickListener { if (!selected) onSelect(key) }
             contentDescription = name
         }
 
@@ -163,7 +156,9 @@ class ThemePickerView(
         val r = 12 * dp
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = if (p.aurora) FlowBackdropDrawable(context)
+            PaperShape.keep(this)
+            background = if (p.aero) AeroWallpaperDrawable()
+            else if (p.aurora) FlowBackdropDrawable(context)
             else GradientDrawable().apply { cornerRadius = r; setColor(p.background) }
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
@@ -175,7 +170,7 @@ class ThemePickerView(
         root.addView(LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            if (p.glass) background = AeroGlassDrawable(dp) else setBackgroundColor(p.surface)
+            if (p.aero) background = AeroGlassDrawable(dp) else setBackgroundColor(p.surface)
             setPadding((6 * dp).toInt(), 0, (6 * dp).toInt(), 0)
             addView(View(context).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.accent) }
@@ -191,14 +186,14 @@ class ThemePickerView(
             orientation = VERTICAL
             setPadding((6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
         }
-        chat.addView(bubble(p.bubbleOther, 0.62f, 18, Gravity.START))
-        chat.addView(bubble(p.bubbleMine, 0.55f, 18, Gravity.END))
-        chat.addView(bubble(p.bubbleOther, 0.42f, 14, Gravity.START))
-        chat.addView(bubble(p.bubbleMine, 0.35f, 14, Gravity.END))
+        chat.addView(bubble(p.bubbleOther, 0.62f, 18, Gravity.START, p.line))
+        chat.addView(bubble(p.bubbleMine, 0.55f, 18, Gravity.END, p.line))
+        chat.addView(bubble(p.bubbleOther, 0.42f, 14, Gravity.START, p.line))
+        chat.addView(bubble(p.bubbleMine, 0.35f, 14, Gravity.END, p.line))
         root.addView(chat, LayoutParams(-1, 0, 1f))
 
         root.addView(FrameLayout(context).apply {
-            if (p.glass) background = RetroUi.bottomBar(context) else setBackgroundColor(p.surface)
+            if (p.aero) background = TaskbarDrawable(dp) else setBackgroundColor(p.surface)
             setPadding((6 * dp).toInt(), (5 * dp).toInt(), (6 * dp).toInt(), (5 * dp).toInt())
             addView(View(context).apply {
                 background = GradientDrawable().apply {
@@ -209,10 +204,13 @@ class ThemePickerView(
         return root
     }
 
-    private fun bubble(color: Int, widthFraction: Float, heightDp: Int, gravity: Int): View {
+    private fun bubble(color: Int, widthFraction: Float, heightDp: Int, gravity: Int, line: Int): View {
         val row = LinearLayout(context).apply { orientation = HORIZONTAL }
         val b = View(context).apply {
-            background = GradientDrawable().apply { cornerRadius = 7 * dp; setColor(color) }
+            background = GradientDrawable().apply {
+                cornerRadius = 7 * dp; setColor(color)
+                if (line != 0) setStroke(dp.toInt().coerceAtLeast(1), line)
+            }
         }
         val bubbleLp = LayoutParams(0, (heightDp * dp).toInt(), widthFraction)
         val spaceLp = LayoutParams(0, 1, 1f - widthFraction)
@@ -230,6 +228,18 @@ class ThemePickerView(
         bubbleOther = 0x26FFFFFF, bubbleMine = 0x735288C1,
         text = Color.WHITE, accent = 0xFF7AA6D9.toInt(), aurora = true)
 
+    private fun retroPalette() = Palette(
+        background = RetroUi.INK, surface = 0x1AFFFFFF,
+        bubbleOther = 0x2EFFFFFF, bubbleMine = 0xA63C9BEA.toInt(),
+        text = Color.WHITE, accent = RetroUi.ACCENT, aero = true)
+
+    private fun paperPalette(): Palette {
+        val sheet = if (ThemeManager.isPaper(context)) Color.WHITE else PaperUi.SHEET
+        return Palette(
+            background = sheet, surface = sheet, bubbleOther = sheet, bubbleMine = PaperUi.INK,
+            text = PaperUi.INK, accent = PaperUi.INK, line = PaperUi.LINE)
+    }
+
     private fun darkPalette() = Palette(
         background = 0xFF0E1621.toInt(), surface = 0xFF17212B.toInt(),
         bubbleOther = 0xFF182533.toInt(), bubbleMine = ContextCompat.getColor(context, R.color.sinuschat_bubble_mine),
@@ -239,11 +249,6 @@ class ThemePickerView(
         background = 0xFFD6DDE3.toInt(), surface = Color.WHITE,
         bubbleOther = Color.WHITE, bubbleMine = ContextCompat.getColor(context, R.color.sinuschat_bubble_mine),
         text = 0xFF0E1621.toInt(), accent = 0xFF5288C1.toInt())
-
-    private fun retroPalette() = Palette(
-        background = RetroUi.CHROME, surface = RetroUi.GLASS_MID,
-        bubbleOther = RetroUi.ROW_OTHER, bubbleMine = RetroUi.ROW_MINE,
-        text = RetroUi.NAVY, accent = RetroUi.ACCENT, glass = true)
 
     private fun dynamicPalette(): Palette {
         val base = ContextThemeWrapper(context, R.style.Theme_SinusChat_Dynamic)

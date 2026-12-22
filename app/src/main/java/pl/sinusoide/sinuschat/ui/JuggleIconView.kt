@@ -35,6 +35,7 @@ class JuggleIconView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val pop = OvershootInterpolator(2.2f)
 
     init {
@@ -86,7 +87,7 @@ class JuggleIconView @JvmOverloads constructor(
         val introScale = 0.82f + 0.18f * pop.getInterpolation(intro)
         val alpha = (intro * 2.5f).coerceAtMost(1f)
 
-        glow.alpha = (255 * ((ms - 300f) / 600f).coerceIn(0f, 1f)).toInt()
+        glow.alpha = (glowMax * ((ms - 300f) / 600f).coerceIn(0f, 1f)).toInt()
         canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
 
         val tau = (ms - START_MS).coerceAtLeast(0f)

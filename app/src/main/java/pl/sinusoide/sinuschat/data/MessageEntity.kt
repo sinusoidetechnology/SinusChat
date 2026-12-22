@@ -37,7 +37,8 @@ data class MessageEntity(
     val trOrig: String? = null,
     val trLocal: String? = null,
     val trFrom: String? = null,
-    val trTo: String? = null
+    val trTo: String? = null,
+    val account: String? = null
 ) {
     companion object {
         const val STATUS_PENDING   = "pending"
@@ -52,5 +53,6 @@ data class MessageEntity(
         const val TYPE_TEXT       = "text"
         const val TYPE_ATTACHMENT = "attachment"
         const val TYPE_VOICE      = "voice"
+        const val TYPE_ACCOUNT    = "account"
     }
 }

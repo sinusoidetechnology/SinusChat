@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -69,37 +68,39 @@ class SineProgressRing(context: Context) : View(context) {
             sweep = 80f
             amp = amp0
         } else {
-            shown += (p.coerceIn(0f, 1f) - shown) * 0.12f
+            val goal = p.coerceIn(0f, 1f)
+            shown += (goal - shown) * 0.12f
+            if (kotlin.math.abs(goal - shown) < 0.002f) shown = goal
             startAngle = -90f
             sweep = max(14f, 360f * shown)
-            amp = amp0 * (1f - 0.6f * shown)
+            amp = amp0
         }
+        val close = closure(sweep)
 
         val waves = 9f
         val phase = t * 7f
-        trackPath.reset()
-        for (i in 0..120) {
-            val rad = (i / 120f * 2f * PI).toFloat()
-            val rr = r + amp * sin(rad * waves - phase)
-            val x = cx + rr * cos(rad)
-            val y = cy + rr * sin(rad)
-            if (i == 0) trackPath.moveTo(x, y) else trackPath.lineTo(x, y)
-        }
-        trackPath.close()
         track.color = (color and 0x00FFFFFF) or 0x38000000
-        track.strokeWidth = stroke * 0.6f
-        canvas.drawPath(trackPath, track)
+        track.strokeWidth = stroke
+        track.strokeCap = Paint.Cap.BUTT
+        if (sweep < 359f) {
+            trackPath.reset()
+            trackPath.addArc(cx - r, cy - r, cx + r, cy + r, startAngle + sweep, 360f - sweep)
+            canvas.drawPath(trackPath, track)
+        }
 
         val steps = max(28, (sweep / 3f).toInt())
         path.reset()
         for (i in 0..steps) {
-            val deg = startAngle + sweep * i / steps
+            val u = i.toFloat() / steps
+            val deg = startAngle + sweep * u
             val rad = Math.toRadians(deg.toDouble()).toFloat()
-            val rr = r + amp * sin(rad * waves - phase)
+            val env = envelope(u)
+            val rr = r + amp * (env + (1f - env) * close) * sin(rad * waves - phase)
             val x = cx + rr * cos(rad)
             val y = cy + rr * sin(rad)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        if (sweep >= 359.9f) path.close()
         wave.color = color
         wave.strokeWidth = stroke
         canvas.drawPath(path, wave)
@@ -116,5 +117,15 @@ class SineProgressRing(context: Context) : View(context) {
             canvas.drawLine(cx - k, cy + k, cx + k, cy - k, cross)
         }
         if (isShown) postInvalidateOnAnimation()
+    }
+
+    private fun closure(sweep: Float): Float {
+        val k = ((sweep - 300f) / 60f).coerceIn(0f, 1f)
+        return k * k * (3f - 2f * k)
+    }
+
+    private fun envelope(u: Float): Float {
+        val k = (min(u, 1f - u) / 0.2f).coerceIn(0f, 1f)
+        return k * k * (3f - 2f * k)
     }
 }

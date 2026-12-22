@@ -23,7 +23,9 @@ data class ChatSummary(
     val avatar: String = "",
     val pinnedAt: Long = 0L,
     val blocked: Boolean = false,
-    val secure: Boolean = false
+    val secure: Boolean = false,
+    val refused: Boolean = false,
+    val lastExpiresAt: Long? = null
 )
 
 @Serializable
@@ -81,7 +83,8 @@ data class ChatMessage(
     val trShown: String? = null,
     val trOriginal: String? = null,
     val trFrom: String = "",
-    val trTo: String = ""
+    val trTo: String = "",
+    val account: AccountCard? = null
 ) {
     companion object {
         const val KIND_TEXT = "text"
@@ -91,6 +94,8 @@ data class ChatMessage(
         const val KIND_VOICE = "voice"
         const val KIND_FILE = "file"
         const val KIND_LOCATION = "location"
+        const val KIND_VANISHED = "vanished"
+        const val KIND_ACCOUNT = "account"
 
         const val STATUS_PENDING = "pending"
         const val STATUS_SENT = "sent"
@@ -106,7 +111,12 @@ sealed class LinkFrame {
 
     @Serializable
     @SerialName("hello")
-    data class Hello(val name: String, val app: String, val protocol: Int = LinkProtocol.VERSION) : LinkFrame()
+    data class Hello(
+        val name: String,
+        val app: String,
+        val protocol: Int = LinkProtocol.VERSION,
+        val features: List<String> = emptyList()
+    ) : LinkFrame()
 
     @Serializable
     @SerialName("ping")
@@ -139,6 +149,16 @@ sealed class LinkFrame {
     @Serializable
     @SerialName("send_text")
     data class SendText(val id: String, val conv: String, val text: String, val replyTo: String? = null) : LinkFrame()
+
+    @Serializable
+    @SerialName("send_account")
+    data class SendAccount(
+        val id: String,
+        val conv: String,
+        val card: AccountCard,
+        val replyTo: String? = null,
+        val source: String? = null
+    ) : LinkFrame()
 
     @Serializable
     @SerialName("mark_read")
@@ -677,6 +697,8 @@ sealed class LinkFrame {
         const val MEDIA_AVATAR = "avatar"
         const val MEDIA_VIEW_ONCE = "view_once"
         const val MEDIA_THEME = "theme"
+        const val MEDIA_KEY = "key"
+        const val FEATURE_ACCOUNT = "account"
         const val THEME_LOCAL = "local"
         const val THEME_BOTH = "both"
         const val THEME_GROUP = "group"

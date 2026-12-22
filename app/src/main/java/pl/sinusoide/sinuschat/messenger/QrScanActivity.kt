@@ -39,7 +39,7 @@ class QrScanActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val dp = resources.displayMetrics.density
 
@@ -47,6 +47,7 @@ class QrScanActivity : AppCompatActivity() {
 
         barcodeView = BarcodeView(this).apply {
             decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE))
+            if (pl.sinusoide.sinuschat.util.ThemeManager.isPaper(context)) isUseTextureView = true
         }
         root.addView(barcodeView, FrameLayout.LayoutParams(-1, -1))
 
@@ -126,7 +127,7 @@ class QrScanActivity : AppCompatActivity() {
             isAntiAlias = true
         }
         private val corner = android.graphics.Paint().apply {
-            color = 0xFF5288C1.toInt()
+            color = if (pl.sinusoide.sinuschat.util.ThemeManager.isPaper(context)) Color.WHITE else 0xFF5288C1.toInt()
             style = android.graphics.Paint.Style.STROKE
             strokeWidth = 10f
             strokeCap = android.graphics.Paint.Cap.ROUND

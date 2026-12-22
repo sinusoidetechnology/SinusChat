@@ -10,14 +10,14 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.MediaManager
 
 class CompressSheet private constructor(private val activity: Activity, fileName: String, private val onCancel: () -> Unit) {
 
     private val dp = activity.resources.displayMetrics.density
-    private val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+    private val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
     private val title: TextView
     private val desc: TextView
     private val bar: ProgressBar

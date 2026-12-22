@@ -48,6 +48,10 @@
         <item quantity="one">voice message</item>
         <item quantity="other">%d voice messages</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="one">account</item>
+        <item quantity="other">%d accounts</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="one">message</item>
         <item quantity="other">%d messages</item>

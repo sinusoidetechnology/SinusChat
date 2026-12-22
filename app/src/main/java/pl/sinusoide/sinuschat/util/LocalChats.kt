@@ -29,7 +29,23 @@ object LocalChats {
     }
 
     fun remove(ctx: Context, convId: String) {
-        try { prefs(ctx).edit().remove("c_$convId").remove("r_$convId").apply() } catch (_: Exception) {}
+        try { prefs(ctx).edit().remove("c_$convId").remove("r_$convId").remove("a_$convId").apply() } catch (_: Exception) {}
+    }
+
+    fun keepPlace(ctx: Context, convId: String, ts: Long) {
+        if ((!isDirect(convId) && !isGroup(convId)) || ts <= 0) return
+        if (isDirect(convId)) otherOf(convId, pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(ctx), emptyMap())
+            ?.let { add(ctx, convId, it) }
+        try {
+            val p = prefs(ctx)
+            if (ts > p.getLong("a_$convId", 0L)) p.edit().putLong("a_$convId", ts).commit()
+        } catch (_: Exception) {}
+    }
+
+    private fun lastAt(ctx: Context, dao: pl.sinusoide.sinuschat.data.MessageDao?, convId: String): Long {
+        val stored = try { dao?.getLastTimestamp(convId) } catch (_: Exception) { null } ?: 0L
+        val kept = try { prefs(ctx).getLong("a_$convId", 0L) } catch (_: Exception) { 0L }
+        return maxOf(stored, kept)
     }
 
     fun setReadMark(ctx: Context, convId: String, ts: Long) {
@@ -146,8 +162,7 @@ object LocalChats {
         for (id in ids) {
             if (id in seen) continue
             val other = otherOf(id, me, known) ?: continue
-            val last = try { dao?.getLastMessage(id)?.timestampMs } catch (_: Exception) { null }
-                ?: known[id]?.optLong("t", 0L) ?: 0L
+            val last = lastAt(ctx, dao, id).takeIf { it > 0L } ?: known[id]?.optLong("t", 0L) ?: 0L
             val unread = try { dao?.countIncomingSince(id, me, readMark(ctx, id)) ?: 0 } catch (_: Exception) { 0 }
             local.add(JSONObject()
                 .put("id", id)
@@ -172,7 +187,7 @@ object LocalChats {
             val dao = SinusChatDatabase.getInstance(ctx).messageDao()
             val e = p.edit()
             for (id in dbIds(ctx).filter { isDirect(it) }) {
-                dao.getLastMessage(id)?.timestampMs?.let { e.putLong("r_$id", it) }
+                dao.getLastTimestamp(id)?.let { e.putLong("r_$id", it) }
             }
             e.putBoolean(MARKS_READY, true).apply()
         } catch (_: Exception) {}
@@ -183,8 +198,7 @@ object LocalChats {
         val p = try { prefs(ctx) } catch (_: Exception) { return }
         val firstSeen = p.getLong("gs_$id", 0L).takeIf { it > 0 }
             ?: System.currentTimeMillis().also { t -> try { p.edit().putLong("gs_$id", t).apply() } catch (_: Exception) {} }
-        val last = try { dao?.getLastMessage(id)?.timestampMs } catch (_: Exception) { null } ?: 0L
-        o.put("last_message_at", maxOf(o.optLong("last_message_at", 0L), last, firstSeen))
+        o.put("last_message_at", maxOf(o.optLong("last_message_at", 0L), lastAt(ctx, dao, id), firstSeen))
         val unread = try { dao?.countIncomingSince(id, me, readMark(ctx, id)) ?: 0 } catch (_: Exception) { 0 }
         o.put("unread_count", unread)
     }
@@ -202,7 +216,7 @@ object LocalChats {
                 val mark = if (unread > 0) {
                     val msgs = try { dao.getLastIncoming(id, me, unread + 1) } catch (_: Exception) { emptyList() }
                     if (msgs.size > unread) msgs[unread].timestampMs else 0L
-                } else dao.getLastMessage(id)?.timestampMs ?: 0L
+                } else dao.getLastTimestamp(id) ?: 0L
                 if (mark > 0) e.putLong("r_$id", mark)
             }
             e.putBoolean(GROUP_MARKS_READY, true).apply()
@@ -219,6 +233,7 @@ object LocalChats {
         for (r in rows) {
             val p = resp.optJSONObject(r.optString("other_hash")) ?: continue
             r.put("is_online", p.optBoolean("online", false))
+            PresenceCache.put(r.optString("other_hash"), p.optBoolean("online", false))
             r.put("last_seen_ms", p.optLong("seen", 0L))
         }
     }
@@ -249,6 +264,8 @@ object LocalChats {
             }
             val mark = p.getLong("r_$oldId", -1L)
             if (mark >= 0) e.remove("r_$oldId").putLong("r_$newId", mark)
+            val place = p.getLong("a_$oldId", -1L)
+            if (place >= 0) e.remove("a_$oldId").putLong("a_$newId", place)
             e.apply()
         } catch (_: Exception) {}
     }

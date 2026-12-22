@@ -39,6 +39,7 @@ object CallNotifier {
 
     private fun ringTimedOut(ctx: Context, conversationId: String, ring: Ring) {
         if (ringing[conversationId] !== ring) return
+        CallPreview.stop(conversationId)
         pl.sinusoide.sinuschat.pclink.PcLinkCalls.onRingStopped(conversationId, pl.sinusoide.sinuschat.link.LinkFrame.CALL_NO_ANSWER)
         showMissedCall(ctx, conversationId, ring.fromHash, ring.fromName, ring.isVideo)
         markCancelled(conversationId)
@@ -60,6 +61,7 @@ object CallNotifier {
 
     fun callerHungUp(ctx: Context, conversationId: String) {
         CallRinger.stop(conversationId)
+        CallPreview.stop(conversationId)
         val ring = ringing[conversationId] ?: return
         showMissedCall(ctx, conversationId, ring.fromHash, ring.fromName, ring.isVideo)
     }
@@ -95,7 +97,8 @@ object CallNotifier {
         fromHash: String,
         fromName: String,
         isVideo: Boolean,
-        offerSDP: String
+        offerSDP: String,
+        preview: Boolean = false
     ) {
         createChannel(ctx)
         val ring = Ring(fromHash, fromName, isVideo, System.currentTimeMillis())
@@ -111,6 +114,7 @@ object CallNotifier {
             putExtra("fromName", fromName)
             putExtra("isVideo", isVideo)
             putExtra("offerSDP", offerSDP)
+            putExtra("preview", preview)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -246,6 +250,7 @@ class CallActionReceiver : android.content.BroadcastReceiver() {
         val fromHash = intent.getStringExtra("fromHash") ?: ""
         val fromName = intent.getStringExtra("fromName") ?: "Nieznany"
         val isVideo  = intent.getBooleanExtra("isVideo", false)
+        CallPreview.stop(convId)
         CallNotifier.cancel(ctx)
         pl.sinusoide.sinuschat.pclink.PcLinkCalls.onRingStopped(convId, pl.sinusoide.sinuschat.link.LinkFrame.CALL_DECLINED)
 

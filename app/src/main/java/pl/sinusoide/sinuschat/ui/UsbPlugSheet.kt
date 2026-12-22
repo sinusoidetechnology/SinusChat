@@ -16,7 +16,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.PopupHelper
 
@@ -27,7 +27,7 @@ object UsbPlugSheet {
     fun show(activity: Activity, desc: String, isReady: () -> Boolean, onReady: () -> Unit) {
         val ctx: Context = activity
         val dp = ctx.resources.displayMetrics.density
-        val sheet = BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

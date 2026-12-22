@@ -27,7 +27,6 @@ class LinkSyncView(context: Context) : View(context) {
     private enum class Mode { CONNECTING, SUCCESS, FAILED }
 
     private val segments = 60
-    private val corner = 20
     private val ax = 182.5f
     private val ay = 463.5f
     private val vx = 382f
@@ -39,6 +38,7 @@ class LinkSyncView(context: Context) : View(context) {
     var accent: Int = ThemeUi.accent(context)
     var success: Int = ContextCompat.getColor(context, R.color.sinuschat_success)
     var muted: Int = ThemeUi.textSecondary(context)
+    var progress: () -> Float? = { null }
 
     private val d = resources.displayMetrics.density
     private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -57,6 +57,10 @@ class LinkSyncView(context: Context) : View(context) {
     private var phase = 0f
     private var last = 0L
     private var frozen = false
+    private var determinate = false
+    private var shown = 0f
+    private var awaitingFull = false
+    private var pendingDone: (() -> Unit)? = null
     private var anim: ValueAnimator? = null
     private var popAnim: ValueAnimator? = null
     private val motion get() = ValueAnimator.areAnimatorsEnabled()
@@ -68,6 +72,7 @@ class LinkSyncView(context: Context) : View(context) {
     fun connecting() {
         mode = Mode.CONNECTING
         frozen = false
+        awaitingFull = false; pendingDone = null
         popAnim?.cancel(); pop = 0f
         morph = 0f
         animateTo(flat, 0f, 380L) { flat = it }
@@ -83,6 +88,16 @@ class LinkSyncView(context: Context) : View(context) {
             onDone?.invoke()
             return
         }
+        if (determinate && shown < 1f) {
+            awaitingFull = true
+            pendingDone = onDone
+            invalidate()
+            return
+        }
+        morphToCheck(onDone)
+    }
+
+    private fun morphToCheck(onDone: (() -> Unit)?) {
         animateTo(morph, 1f, 560L, PathInterpolator(0.77f, 0f, 0.175f, 1f), end = {
             frozen = true
             popAnim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -98,6 +113,7 @@ class LinkSyncView(context: Context) : View(context) {
     fun fail() {
         if (mode == Mode.FAILED) return
         mode = Mode.FAILED
+        awaitingFull = false; pendingDone = null
         morph = 0f
         animateTo(flat, 1f, 420L) { flat = it }
     }
@@ -161,18 +177,35 @@ class LinkSyncView(context: Context) : View(context) {
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
 
+        if (!frozen) {
+            val goal: Float? = when (mode) {
+                Mode.CONNECTING -> progress()?.coerceIn(0f, 1f)
+                Mode.SUCCESS -> if (determinate) 1f else null
+                Mode.FAILED -> null
+            }
+            if (goal != null) {
+                if (!determinate) { determinate = true; shown = 0f }
+                shown += (goal - shown) * 0.12f
+                if (kotlin.math.abs(goal - shown) < 0.002f) shown = goal
+            } else if (mode == Mode.CONNECTING) determinate = false
+        }
+        if (awaitingFull && (shown >= 1f || !determinate)) {
+            awaitingFull = false
+            val done = pendingDone
+            pendingDone = null
+            postDelayed({ if (mode == Mode.SUCCESS && morph == 0f) morphToCheck(done) }, if (determinate) 260L else 0L)
+        }
+        val start = if (determinate) -90f else angle - 90f
+        val span = if (determinate) max(14f, 360f * shown) else 80f
+        val close = ((span - 300f) / 60f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+
         val amp = amp0 * (1f - morph) * (1f - flat)
         trackPath.reset()
-        for (i in 0..120) {
-            val rad = (i / 120f * 2f * PI).toFloat()
-            val rr = r + amp * sin(rad * 9f - phase)
-            val x = cx + rr * cos(rad)
-            val y = cy + rr * sin(rad)
-            if (i == 0) trackPath.moveTo(x, y) else trackPath.lineTo(x, y)
-        }
-        trackPath.close()
+        if (morph > 0f) trackPath.addCircle(cx, cy, r, Path.Direction.CW)
+        else if (span < 359f) trackPath.addArc(cx - r, cy - r, cx + r, cy + r, start + span, 360f - span)
         track.color = blend((color and 0x00FFFFFF) or 0x38000000, color, morph)
-        track.strokeWidth = stroke * 0.6f
+        track.strokeWidth = stroke * (1f - 0.4f * morph)
+        track.strokeCap = if (morph > 0f) Paint.Cap.ROUND else Paint.Cap.BUTT
         canvas.drawPath(trackPath, track)
 
         val icon = r * 1.3f
@@ -188,11 +221,15 @@ class LinkSyncView(context: Context) : View(context) {
             return
         }
 
-        val start = angle - 90f
+        val n = max(segments, (span / 1.5f).toInt() / 3 * 3)
+        val corner = n / 3
         path.reset()
-        for (k in 0..segments) {
-            val rad = Math.toRadians((start + 80f * k / segments).toDouble()).toFloat()
-            val rr = r + amp * sin(rad * 9f - phase)
+        for (k in 0..n) {
+            val u = k.toFloat() / n
+            val rad = Math.toRadians((start + span * u).toDouble()).toFloat()
+            val base = (min(u, 1f - u) / 0.2f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            val env = base + (1f - base) * close
+            val rr = r + amp * env * sin(rad * 9f - phase)
             val px = cx + rr * cos(rad)
             val py = cy + rr * sin(rad)
             val qx: Float
@@ -201,13 +238,14 @@ class LinkSyncView(context: Context) : View(context) {
                 val t = k / corner.toFloat()
                 qx = ax + (vx - ax) * t; qy = ay + (vy - ay) * t
             } else {
-                val t = (k - corner) / (segments - corner).toFloat()
+                val t = (k - corner) / (n - corner).toFloat()
                 qx = vx + (bx - vx) * t; qy = vy + (by - vy) * t
             }
             val x = px + (left + qx * unit - px) * morph
             val y = py + (top + qy * unit - py) * morph
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
+        if (span >= 359.9f && morph == 0f) path.close()
         val sharp = morph > 0.6f
         wave.strokeCap = if (sharp) Paint.Cap.BUTT else Paint.Cap.ROUND
         wave.strokeJoin = if (sharp) Paint.Join.MITER else Paint.Join.ROUND

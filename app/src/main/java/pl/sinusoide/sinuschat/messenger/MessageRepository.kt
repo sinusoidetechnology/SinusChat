@@ -80,6 +80,7 @@ object MessageRepository {
         )
         AppExecutor.local {
             dao(context)?.insert(entity)
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} ${entity.type}")
             AppExecutor.send { pushToServer(context, entity, sharedSecret, otherHash) }
         }
     }
@@ -110,7 +111,21 @@ object MessageRepository {
         val app = context.applicationContext
         AppExecutor.local {
             dao(app)?.insert(entity)
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(app, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} text queued (no key yet)")
             AppExecutor.send { retryPendingOutgoing(app, myHash) }
+        }
+    }
+
+    fun sendAccount(context: Context, entity: MessageEntity, otherHash: String, sharedSecret: ByteArray?) {
+        val app = context.applicationContext
+        AppExecutor.local {
+            dao(app)?.insert(entity)
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(app, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} ${Accounts.wireType(entity)}" +
+                if (sharedSecret == null) " queued (no key yet)" else "")
+            AppExecutor.send {
+                if (sharedSecret == null) retryPendingOutgoing(app, entity.senderHash)
+                else pushToServer(app, entity, sharedSecret, otherHash)
+            }
         }
     }
 
@@ -142,6 +157,7 @@ object MessageRepository {
         }
         AppExecutor.local {
             dao(context)?.insert(entity)
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} ${entity.type}")
             AppExecutor.send { pushToServer(context, entity, sharedSecret, otherHash) }
         }
     }
@@ -261,7 +277,7 @@ object MessageRepository {
     private fun signalInner(context: Context, msg: MessageEntity, resend: Boolean, capOf: String? = null): JSONObject? {
         val o = JSONObject()
             .put("senderHash", msg.senderHash)
-            .put("type", msg.type)
+            .put("type", Accounts.wireType(msg))
             .put("timestamp", msg.timestampMs)
             .put("upk", pl.sinusoide.sinuschat.crypto.ProfileCrypto.myKeyB64(context))
         if (resend) o.put("origId", msg.id)
@@ -292,10 +308,11 @@ object MessageRepository {
                 msg.fileKey?.let { o.put("fileKey", it) }
             }
             else -> {
-                o.put("text", msg.text)
+                o.put("text", Accounts.wireText(context, msg))
                 msg.replyToId?.let { o.put("replyToId", it) }
                 msg.replyToText?.let { o.put("replyToText", it) }
                 wireTranslation(msg)?.let { o.put("tr", it) }
+                Accounts.putInto(o, msg)
                 capOf?.let { o.put("capOf", it) }
             }
         }
@@ -334,11 +351,16 @@ object MessageRepository {
             } else null
 
         var sent = false
+        var cancelled = false
         var response: JSONObject? = null
         val backoff = longArrayOf(0L, 1_500L, 4_000L)
         for (attempt in backoff.indices) {
             if (backoff[attempt] > 0) {
                 try { Thread.sleep(backoff[attempt]) } catch (_: InterruptedException) { break }
+            }
+            if (pl.sinusoide.sinuschat.util.DeleteGuard.isCancelled(msg.id) || dao(context)?.getById(msg.id) == null) {
+                cancelled = true
+                break
             }
             val result = pl.sinusoide.sinuschat.crypto.SealedSender.post(context, body, reencrypt)
             if (result != null) { response = result; sent = true; break }
@@ -355,6 +377,15 @@ object MessageRepository {
             }
         })
 
+        if (cancelled) {
+            if (dao(context)?.getById(msg.id) != null) {
+                pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "out ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(msg.id)} held-deleting")
+                if (!resend) scheduleRetry(context, msg.senderHash)
+                return false
+            }
+            pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "out ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(msg.id)} cancelled-deleted")
+            return false
+        }
         if (resend) {
             if (!sent) Log.w(TAG, "Ponowna wysyłka nieudana — ${msg.id}")
             return sent
@@ -392,12 +423,14 @@ object MessageRepository {
     fun retryPendingOutgoing(context: Context, myHash: String) {
         retryReceipts(context, myHash)
         AppExecutor.io {
+            retryQueuedDeletes(context, myHash)
             val d = dao(context) ?: return@io
             val convIds = d.getConversationsWithPending()
             for (convId in convIds) {
+                if (convId.startsWith(pl.sinusoide.sinuschat.bt.BtStore.CONV_PREFIX)) continue
                 if (GroupRepository.isGroup(convId)) {
                     val mine = d.getPendingOutgoing(convId).filter {
-                        it.senderHash == myHash && it.type == MessageEntity.TYPE_TEXT
+                        it.senderHash == myHash && Accounts.wireType(it) == MessageEntity.TYPE_TEXT
                     }
                     var failed = false
                     for (msg in mine) if (!GroupRepository.resendPendingTextBlocking(context, msg)) failed = true
@@ -405,7 +438,7 @@ object MessageRepository {
                     continue
                 }
                 val recipientHash = otherHash(convId, myHash) ?: continue
-                val pending = d.getPendingOutgoing(convId)
+                val pending = d.getPendingOutgoing(convId).filter { !it.id.startsWith(pl.sinusoide.sinuschat.bt.BtStore.ID_PREFIX) }
                 if (pending.isEmpty()) continue
                 if (BlockList.isDeleted(context, recipientHash)) {
                     for (m in pending) d.updateStatus(m.id, MessageEntity.STATUS_FAILED)
@@ -483,17 +516,31 @@ object MessageRepository {
         recipientHash: String,
         targetMessageId: String
     ) {
+        pl.sinusoide.sinuschat.util.DeleteGuard.cancelSend(targetMessageId)
         AppExecutor.io {
             val captioned = getByIdBlocking(context, targetMessageId)
                 ?.let { it.type == MessageEntity.TYPE_ATTACHMENT && it.text.isNotBlank() } == true
             deleteWithMediaBlocking(context, targetMessageId)
-            val payload = JSONObject().put("senderHash", myHash).put("targetMessageId", targetMessageId)
-            sendEvent(context, conversationId, "delete", payload, recipientHash)
-            if (captioned) {
-                val companion = JSONObject().put("senderHash", myHash)
-                    .put("targetMessageId", targetMessageId + CAPTION_SUFFIX)
-                sendEvent(context, conversationId, "delete", companion, recipientHash)
-            }
+            sendDeleteOrQueue(context, conversationId, myHash, recipientHash, targetMessageId)
+            if (captioned) sendDeleteOrQueue(context, conversationId, myHash, recipientHash, targetMessageId + CAPTION_SUFFIX)
+        }
+    }
+
+    private fun sendDeleteOrQueue(context: Context, conversationId: String, myHash: String, recipientHash: String, targetId: String) {
+        val payload = JSONObject().put("senderHash", myHash).put("targetMessageId", targetId)
+        if (sendEvent(context, conversationId, "delete", payload, recipientHash) == null) {
+            pl.sinusoide.sinuschat.util.DeleteGuard.queueDelete(context, conversationId, myHash, recipientHash, targetId)
+            scheduleRetry(context, myHash)
+        }
+    }
+
+    private fun retryQueuedDeletes(context: Context, myHash: String) {
+        for ((key, o) in pl.sinusoide.sinuschat.util.DeleteGuard.queuedDeletes(context)) {
+            if (o.optString("m") != myHash) { pl.sinusoide.sinuschat.util.DeleteGuard.dropQueued(context, key); continue }
+            val payload = JSONObject().put("senderHash", myHash).put("targetMessageId", o.optString("t"))
+            if (sendEvent(context, o.optString("c"), "delete", payload, o.optString("r")) != null)
+                pl.sinusoide.sinuschat.util.DeleteGuard.dropQueued(context, key)
+            else { scheduleRetry(context, myHash); return }
         }
     }
 
@@ -522,7 +569,8 @@ object MessageRepository {
                                targetMessageId: String, newText: String) {
         val d = dao(context) ?: return
         d.getById(targetMessageId)
-            ?.takeIf { it.conversationId == conversationId && it.senderHash == senderHash && !it.isSystemMessage }
+            ?.takeIf { it.conversationId == conversationId && it.senderHash == senderHash && !it.isSystemMessage &&
+                it.type != MessageEntity.TYPE_ACCOUNT }
             ?.let { d.update(it.copy(text = newText, edited = true,
                 trOrig = null, trLocal = null, trFrom = null, trTo = null)) }
     }
@@ -636,6 +684,7 @@ object MessageRepository {
                              disappear: Long = 0L): Boolean {
         sealedPartner(context, conversationId, myHash) ?: return false
         val app = context.applicationContext
+        if (alreadySent(app, conversationId, delivered, read, disappear)) return true
         synchronized(receiptLock) {
             val cur = pendingReceipts.getOrPut(conversationId) { longArrayOf(0L, 0L, 0L) }
             cur[0] = maxOf(cur[0], delivered)
@@ -678,6 +727,7 @@ object MessageRepository {
                 pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "ack out del=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(v[0])}" +
                     " read=${pl.sinusoide.sinuschat.util.DeliveryTrace.time(v[1])} ${if (sent) "ok" else "fail"}")
                 synchronized(receiptLock) { if (sent) clearStoredReceipt(context, convId, v) }
+                if (sent) markSent(context, convId, v[0], v[1])
                 if (!sent) failed = true
                 if (unsealedConvs.remove(convId)) {
                     ApiClient.post("/api/ack", JSONObject()
@@ -688,6 +738,26 @@ object MessageRepository {
             }
             if (failed) scheduleReceiptRetry(context, myHash)
         }
+    }
+
+    private const val RESEND_SAME_RECEIPT_MS = 6 * 3600_000L
+
+    private fun sentPrefs(context: Context) =
+        context.getSharedPreferences("sinuschat_receipts_sent", Context.MODE_PRIVATE)
+
+    private fun alreadySent(context: Context, convId: String, delivered: Long, read: Long, disappear: Long): Boolean {
+        if (disappear > 0L) return false
+        val v = sentPrefs(context).getString(convId, null)?.split(",")?.mapNotNull { it.toLongOrNull() } ?: return false
+        if (v.size != 3) return false
+        return delivered <= v[0] && read <= v[1] && System.currentTimeMillis() - v[2] < RESEND_SAME_RECEIPT_MS
+    }
+
+    private fun markSent(context: Context, convId: String, delivered: Long, read: Long) {
+        val p = sentPrefs(context)
+        val v = p.getString(convId, null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.takeIf { it.size == 3 }
+        val del = maxOf(delivered, v?.get(0) ?: 0L)
+        val rd = maxOf(read, v?.get(1) ?: 0L)
+        p.edit().putString(convId, "$del,$rd,${System.currentTimeMillis()}").apply()
     }
 
     private var receiptRetryScheduled = false
@@ -766,6 +836,7 @@ object MessageRepository {
         if (before <= after) return
         val touched = HashSet<String>()
         for (m in d.getSentUndelivered(me, after, before)) {
+            if (m.id.startsWith(pl.sinusoide.sinuschat.bt.BtStore.ID_PREFIX)) continue
             d.updateStatus(m.id, MessageEntity.STATUS_UNDELIVERED)
             touched += m.conversationId
         }
@@ -934,7 +1005,19 @@ object MessageRepository {
 
     fun getByIdBlocking(context: Context, id: String): MessageEntity? = dao(context)?.getById(id)
     fun insertIncomingMessageBlocking(context: Context, entity: MessageEntity) {
-        dao(context)?.insert(entity)
+        val d = dao(context) ?: return
+        if (!entity.isSystemMessage && entity.type == MessageEntity.TYPE_TEXT && entity.text.isNotBlank()) {
+            try {
+                if (d.getById(entity.id) != null) {
+                    pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "in ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} replace same id")
+                } else d.findSameText(entity.conversationId, entity.senderHash, entity.text, entity.id,
+                    entity.timestampMs - 600_000L, entity.timestampMs + 600_000L)?.let { other ->
+                    pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "in ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} " +
+                        "same text as ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(other)} (possible duplicate)")
+                }
+            } catch (_: Exception) {}
+        }
+        d.insert(entity)
     }
     fun markStatusBlocking(context: Context, id: String, status: String) {
         dao(context)?.updateStatus(id, status)
@@ -955,6 +1038,7 @@ object MessageRepository {
     }
 
     fun applyDeletePatchBlocking(context: Context, conversationId: String, senderHash: String, targetId: String) {
+        pl.sinusoide.sinuschat.util.DeleteGuard.tombstone(context, conversationId, senderHash, targetId)
         val msg = dao(context)?.getById(targetId) ?: return
         if (msg.conversationId != conversationId) return
         if (msg.senderHash != senderHash || msg.isSystemMessage) return

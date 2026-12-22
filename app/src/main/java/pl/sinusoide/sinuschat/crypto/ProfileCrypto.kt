@@ -436,6 +436,7 @@ object ProfileCrypto {
         if (!isEncryptedAvatar(url)) return url
         val f = plainFile(ctx, hash, url)
         if (f.exists()) return f.absolutePath
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, hash)) return null
         if (isGroup(hash)) {
             if (GroupMeta.profileKey(ctx, hash) == null) return null
         } else if (hash != SetupActivity.getUserPhoneHash(ctx) && contactKey(ctx, hash) == null) {
@@ -456,6 +457,7 @@ object ProfileCrypto {
     fun fetchAvatar(ctx: Context, hash: String, url: String, keyOverride: ByteArray? = null): String? {
         val out = plainFile(ctx, hash, url)
         if (out.exists()) return out.absolutePath
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, hash)) return null
         val key = keyOverride ?: when {
             isGroup(hash) -> GroupMeta.profileKey(ctx, hash)
             hash == SetupActivity.getUserPhoneHash(ctx) -> myKey(ctx)
@@ -490,6 +492,7 @@ object ProfileCrypto {
     }
 
     fun refreshContact(ctx: Context, hash: String) {
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, hash)) return
         synchronized(tried) { tried.clear() }
         val user = try { ApiClient.getObject("/api/user/$hash", ctx) } catch (_: Exception) { null } ?: return
         openName(ctx, hash, user.optString("display_name"))?.let { name ->

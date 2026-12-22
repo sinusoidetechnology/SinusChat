@@ -8,6 +8,7 @@ object ContactCache {
 
     fun saveName(context: Context, hash: String, name: String) {
         if (name.isEmpty() || hash.isEmpty() || name.startsWith("p1:")) return
+        if (BlockList.isBlocked(context, hash) && realName(context, hash) != null) return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString("n_$hash", name).apply()
     }
@@ -41,7 +42,7 @@ object ContactCache {
     const val MAX_NICK = 50
 
     fun saveAvatarUrl(context: Context, hash: String, url: String?) {
-        if (hash.isEmpty()) return
+        if (hash.isEmpty() || BlockList.isBlocked(context, hash)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val old = prefs.getString("av_$hash", null)
         prefs.edit().also {
@@ -59,6 +60,7 @@ object ContactCache {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("av_$hash", null))
 
     fun bestName(context: Context, hash: String, freshName: String? = null): String {
+        if (BlockList.isBlocked(context, hash)) realName(context, hash)?.let { return getNick(context, hash) ?: it }
         val fresh = pl.sinusoide.sinuschat.crypto.ProfileCrypto.openName(context, hash, freshName)
         if (!fresh.isNullOrEmpty() && fresh != "Ładowanie...") {
             saveName(context, hash, fresh)

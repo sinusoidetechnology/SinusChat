@@ -9,7 +9,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 
 object InfoSheet {
@@ -26,11 +26,11 @@ object InfoSheet {
         cancel: String? = null,
         content: View? = null,
         onDismiss: (() -> Unit)? = null,
-    ): BottomSheetDialog? {
+    ): PaperSheetDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         val ctx = activity
         val dp = ctx.resources.displayMetrics.density
-        val sheet = BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

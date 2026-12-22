@@ -56,6 +56,12 @@
         <item quantity="many">%d głosówek</item>
         <item quantity="other">%d głosówki</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="one">konto</item>
+        <item quantity="few">%d konta</item>
+        <item quantity="many">%d kont</item>
+        <item quantity="other">%d konta</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="one">wiadomość</item>
         <item quantity="few">%d wiadomości</item>

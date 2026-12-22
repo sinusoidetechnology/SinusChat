@@ -249,7 +249,8 @@ class FlowSheetDrawable(ctx: Context) : Drawable() {
 
     private val d = ctx.resources.displayMetrics.density
     private val accent = ThemeUi.accent(ctx)
-    private val corner = 28f * d
+    private val retro = pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx)
+    private val corner = GlassCorners.cap(28f * d, d)
     private val base = Paint(Paint.ANTI_ALIAS_FLAG)
     private val blobA = Paint(Paint.ANTI_ALIAS_FLAG)
     private val blobB = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -271,12 +272,14 @@ class FlowSheetDrawable(ctx: Context) : Drawable() {
         rimPath.reset()
         rimPath.addRoundRect(RectF(l + half, t + half, l + w - half, t + h + corner), radii, Path.Direction.CW)
 
-        base.shader = LinearGradient(0f, t, 0f, t + h, 0xF2172238.toInt(), 0xFA0A0F1B.toInt(), Shader.TileMode.CLAMP)
+        base.shader = LinearGradient(0f, t, 0f, t + h,
+            if (retro) 0xF2234B7E.toInt() else 0xF2172238.toInt(),
+            if (retro) 0xFA0B2142.toInt() else 0xFA0A0F1B.toInt(), Shader.TileMode.CLAMP)
         val long = maxOf(w, h)
         blobA.shader = RadialGradient(l + w * 0.12f, t + h * 0.05f, long * 0.75f,
             intArrayOf((accent and 0x00FFFFFF) or 0x59000000, 0x00000000), null, Shader.TileMode.CLAMP)
         blobB.shader = RadialGradient(l + w * 0.95f, t + h * 0.55f, long * 0.7f,
-            intArrayOf(0x407C5CFF, 0x00000000), null, Shader.TileMode.CLAMP)
+            intArrayOf(if (retro) 0x405FB4FF else 0x407C5CFF, 0x00000000), null, Shader.TileMode.CLAMP)
         sheen.shader = LinearGradient(0f, t, 0f, t + 90f * d, 0x1FFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         rim.shader = LinearGradient(0f, t, 0f, t + 70f * d, 0x80FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
     }

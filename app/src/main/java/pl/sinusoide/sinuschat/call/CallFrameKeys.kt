@@ -68,4 +68,6 @@ object CallFrameKeys {
     }
 
     fun take(conversationId: String): ByteArray? = pending.remove(conversationId)?.first
+
+    fun peek(conversationId: String): ByteArray? = pending[conversationId]?.first
 }

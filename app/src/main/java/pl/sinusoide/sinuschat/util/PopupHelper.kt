@@ -117,6 +117,7 @@ object PopupHelper {
             layout.alpha = 0f
             layout.translationY = 40f
             popupWindow.showAtLocation(anchor, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, BASE_Y)
+            pl.sinusoide.sinuschat.ui.PaperUi.popup(popupWindow)
             layout.animate().alpha(1f).translationY(0f)
                 .setDuration(250)
                 .setInterpolator(android.view.animation.DecelerateInterpolator())

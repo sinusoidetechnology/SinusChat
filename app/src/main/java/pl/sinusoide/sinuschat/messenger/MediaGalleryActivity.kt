@@ -13,7 +13,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -720,7 +719,7 @@ class MediaGalleryActivity : AppCompatActivity() {
     private fun confirmDeleteSelected() {
         if (selectedIds.isEmpty()) return
         val n = selectedIds.size
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.delete))
             .setMessage(getString(R.string.delete_selected_forever, n))
             .setPositiveButton(getString(R.string.delete)) { _, _ -> deleteSelectedForever() }
@@ -833,7 +832,7 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
 
     private fun confirmDeleteImage(m: MessageEntity) {
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.delete_photo))
             .setMessage(getString(R.string.delete_photo_q))
             .setPositiveButton(getString(R.string.delete)) { _, _ -> deleteMedia(m) }

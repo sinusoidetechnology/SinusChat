@@ -41,8 +41,9 @@ object FlowGlass {
     fun show(dialog: Dialog) {
         pl.sinusoide.sinuschat.util.PrivacySettings.secureDialog(dialog)
         dialog.show()
-        RetroShape.dialog(dialog)
         A11y.dialog(dialog)
+        RetroShape.dialog(dialog)
+        PaperUi.dialog(dialog)
         if (!ThemeManager.isFlow(dialog.context)) return
         dialog.window?.decorView?.let { attach(it) }
         dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
@@ -163,7 +164,11 @@ object FlowGlass {
         val layout = ViewTreeObserver.OnGlobalLayoutListener { pending = true }
         val scroll = ViewTreeObserver.OnScrollChangedListener { pending = true }
         val preDraw = ViewTreeObserver.OnPreDrawListener {
-            if (pending && ThemeManager.isFlow(root.context)) { pending = false; walk(root) }
+            if (pending && ThemeManager.isFlow(root.context)) {
+                pending = false
+                retroAccent = if (ThemeManager.isRetro(root.context)) ThemeUi.accent(root.context) else 0
+                walk(root)
+            }
             true
         }
         root.viewTreeObserver.addOnGlobalLayoutListener(layout)
@@ -181,11 +186,19 @@ object FlowGlass {
         root.invalidate()
     }
 
+    private var retroAccent = 0
+
     private fun walk(v: View) {
         if (v.getTag(R.id.flow_glass_keep) == true) return
         if (v.id == R.id.chat_recycler) return
+        if (retroAccent != 0 && v is android.widget.TextView && v !is android.widget.EditText &&
+            v.currentTextColor == retroAccent) {
+            v.setTextColor(RetroUi.SKY)
+            if (v.shadowRadius == 0f) v.setShadowLayer(2f * v.resources.displayMetrics.density, 0f,
+                v.resources.displayMetrics.density, 0x8C001A40.toInt())
+        }
         when (v) {
-            is MaterialSwitch -> styleSwitch(v)
+            is MaterialSwitch -> if (!ThemeManager.isRetro(v.context)) styleSwitch(v)
             is FloatingActionButton -> styleFab(v)
             else -> convertBackground(v)
         }
@@ -327,6 +340,20 @@ object FlowGlass {
     private fun styleFab(f: FloatingActionButton) {
         if (f.getTag(R.id.flow_glass_seen) == true) return
         f.setTag(R.id.flow_glass_seen, true)
+        if (ThemeManager.isRetro(f.context)) {
+            f.setTag(R.id.retro_shape_root, true)
+            f.shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder()
+                .setAllCornerSizes(com.google.android.material.shape.RelativeCornerSize(0.5f)).build()
+            val icon = f.drawable?.constantState?.newDrawable(f.resources)?.mutate()?.apply { setTint(Color.WHITE) }
+            f.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            f.setRippleColor(ColorStateList.valueOf(Color.TRANSPARENT))
+            f.compatElevation = 0f
+            f.compatPressedTranslationZ = 0f
+            f.elevation = 0f
+            f.imageAlpha = 0
+            f.foreground = AeroOrbDrawable(f.resources.displayMetrics.density, RetroUi.ACCENT, icon)
+            return
+        }
         val accent = f.backgroundTintList?.defaultColor ?: ThemeUi.accent(f.context)
         f.backgroundTintList = ColorStateList.valueOf(
             LockPalette.blend((accent and 0x00FFFFFF) or 0x66000000, 0x33FFFFFF, 0.35f))
@@ -365,8 +392,8 @@ class GlassDrawable(
         rect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
         when {
             oval -> path.addOval(rect, Path.Direction.CW)
-            radii != null -> path.addRoundRect(rect, radii, Path.Direction.CW)
-            else -> path.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            radii != null -> path.addRoundRect(rect, GlassCorners.cap(radii, density), Path.Direction.CW)
+            else -> GlassCorners.cap(radius, density).let { r -> path.addRoundRect(rect, r, r, Path.Direction.CW) }
         }
     }
 
@@ -416,8 +443,8 @@ class GlassDrawable(
         val b = bounds
         when {
             oval -> outline.setOval(b)
-            radii != null -> outline.setRoundRect(b, radii.firstOrNull() ?: 0f)
-            else -> outline.setRoundRect(b, radius)
+            radii != null -> outline.setRoundRect(b, GlassCorners.cap(radii.firstOrNull() ?: 0f, density))
+            else -> outline.setRoundRect(b, GlassCorners.cap(radius, density))
         }
         outline.alpha = 0f
     }
@@ -444,7 +471,8 @@ class GlassBubbleDrawable(
     private fun build(inset: Float) {
         path.reset()
         rect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
-        val r = if (inset == 0f) radii else FloatArray(8) { (radii[it] - inset).coerceAtLeast(0f) }
+        val capped = GlassCorners.cap(radii, density)
+        val r = if (inset == 0f) capped else FloatArray(8) { (capped[it] - inset).coerceAtLeast(0f) }
         path.addRoundRect(rect, r, Path.Direction.CW)
     }
 

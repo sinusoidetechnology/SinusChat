@@ -90,6 +90,7 @@ object CircleReveal {
         val windowBg = decor.background
         val ownBg = when {
             windowBg is FlowBackdropDrawable -> FlowBackdropDrawable(activity)
+            windowBg is AeroWallpaperDrawable -> AeroWallpaperDrawable()
             else -> windowBg?.constantState?.newDrawable(res)?.mutate()
                 ?: ColorDrawable(ThemeUi.backgroundSolid(activity))
         }
@@ -98,6 +99,7 @@ object CircleReveal {
         decor.background = android.graphics.drawable.BitmapDrawable(res, shot)
         revealing = java.lang.ref.WeakReference(decor)
         content.visibility = View.INVISIBLE
+        PaperUi.install(activity)
 
         content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -121,6 +123,7 @@ object CircleReveal {
                             decor.background = windowBg
                             content.background = contentBg
                             pl.sinusoide.sinuschat.util.ThemeManager.applyBackdrop(activity)
+                            PaperUi.install(activity)
                         }
                     })
                     start()

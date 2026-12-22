@@ -14,7 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.AvatarHelper
 
@@ -41,7 +41,7 @@ object ProfilePhotoSheet {
         var removePhoto = false
         fun hasPhoto() = pendingPhoto != null || (hadPhoto && !removePhoto)
 
-        val sheet = BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -89,7 +89,9 @@ object ProfilePhotoSheet {
             addView(chooseChip)
             addView(removeChip, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (10 * d).toInt() })
         }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (10 * d).toInt() })
-        root.addView(downloadChip, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (20 * d).toInt() })
+        root.addView(downloadChip, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (10 * d).toInt() })
+        val sinusoideChip = chip(ctx.getString(R.string.avatar_sinusoide), R.drawable.ic_palette, accent)
+        root.addView(sinusoideChip, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = (20 * d).toInt() })
         downloadChip.setOnClickListener {
             val photo: Any? = pendingPhoto ?: currentPhoto?.takeIf { !removePhoto }
             val color = pickedColor
@@ -159,6 +161,7 @@ object ProfilePhotoSheet {
             swatchViews += hex to v
             swatches.addView(v, LinearLayout.LayoutParams(swatchSize, swatchSize).apply { marginEnd = (10 * d).toInt() })
         }
+        PaperUi.keepColour(swatches)
         root.addView(HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false; clipChildren = false
@@ -187,6 +190,34 @@ object ProfilePhotoSheet {
             pickPhoto { uri -> pendingPhoto = uri; removePhoto = false; render() }
         }
         removeChip.setOnClickListener { pendingPhoto = null; removePhoto = true; render() }
+        sinusoideChip.setOnClickListener {
+            sinusoideChip.isEnabled = false
+            val app = ctx.applicationContext
+            pl.sinusoide.sinuschat.util.AppExecutor.io {
+                val file = pl.sinusoide.sinuschat.util.SinusoideAvatar.save(app, name)
+                pl.sinusoide.sinuschat.util.AppExecutor.main {
+                    sinusoideChip.isEnabled = true
+                    if (file == null || activity.isFinishing || activity.isDestroyed) return@main
+                    val shown = (96 * d).toInt()
+                    val thumb = ImageView(ctx)
+                    com.bumptech.glide.Glide.with(thumb).load(file).circleCrop().into(thumb)
+                    val box = FrameLayout(ctx).apply {
+                        addView(thumb, FrameLayout.LayoutParams(shown, shown, Gravity.CENTER))
+                        setPadding(0, (4 * d).toInt(), 0, (8 * d).toInt())
+                    }
+                    ConfirmSheet.show(activity, R.drawable.ic_palette, accent,
+                        ctx.getString(R.string.avatar_sinusoide_title),
+                        ctx.getString(R.string.avatar_sinusoide_desc),
+                        ctx.getString(R.string.avatar_sinusoide_set),
+                        R.drawable.ic_check,
+                        onConfirm = {
+                            onSave(pickedColor, Uri.fromFile(file), false)
+                            sheet.dismiss()
+                        },
+                        extra = box)
+                }
+            }
+        }
 
         saveBtn.setOnClickListener {
             onSave(pickedColor, pendingPhoto, removePhoto && hadPhoto)

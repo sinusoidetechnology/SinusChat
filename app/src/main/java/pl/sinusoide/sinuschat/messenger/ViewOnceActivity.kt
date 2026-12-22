@@ -36,7 +36,7 @@ class ViewOnceActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge()
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -100,9 +100,9 @@ class ViewOnceActivity : AppCompatActivity() {
     }
 
     private fun showVideo(file: File) {
-        val vv = android.widget.VideoView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(-1, -2, Gravity.CENTER)
-            setVideoPath(file.absolutePath)
+        val vv = pl.sinusoide.sinuschat.ui.ClipView.of(this).apply {
+            view.layoutParams = FrameLayout.LayoutParams(-1, -2, Gravity.CENTER)
+            setVideoURI(android.net.Uri.fromFile(file))
             setOnPreparedListener { mp ->
                 mp.isLooping = false
                 start()
@@ -112,8 +112,10 @@ class ViewOnceActivity : AppCompatActivity() {
                 showMessage(getString(R.string.view_once_unavailable)); true
             }
         }
-        vv.setMediaController(android.widget.MediaController(this).apply { setAnchorView(vv) })
-        attach(vv)
+        val host = if (pl.sinusoide.sinuschat.util.ThemeManager.isPaper(this))
+            android.view.ContextThemeWrapper(this, R.style.ThemeOverlay_SinusChat_OnDark) else this
+        vv.attachControls(android.widget.MediaController(host).apply { setAnchorView(vv.view) })
+        attach(vv.view)
     }
 
     @Volatile private var loadProgress: Float? = null

@@ -55,6 +55,9 @@ class ScreenLockActivity : AppCompatActivity() {
         const val MODE_SET_DURESS = 4
         const val MODE_CONFIRM_DURESS = 5
         const val MODE_SHUFFLE_TEST = 6
+        const val MODE_SET_DECOY = 7
+        const val EXTRA_DECOY_CHATS = "decoy_chats"
+        private const val EXTRA_LEFT_DECOY = "left_decoy"
         private const val SHUFFLE_ROUNDS = 3
 
         const val EXTRA_MODE = "lock_mode"
@@ -103,6 +106,7 @@ class ScreenLockActivity : AppCompatActivity() {
     private val lockoutTick = Runnable { updateLockout() }
     private var currentPin = ""
     private var firstPin = ""
+    private var errorText: String? = null
     private var isAutoConfirm = true
     private var silent = false
     private var biometricTriggered = false
@@ -116,9 +120,9 @@ class ScreenLockActivity : AppCompatActivity() {
     private var dark = true
     private lateinit var palette: LockPalette
     private var cPrimary = 0; private var cSecondary = 0; private var cAccent = 0
-    private val cRed = 0xFFE5484D.toInt()
-    private val cOrange = 0xFFE67E22.toInt()
-    private val cGreen = 0xFF3FB97A.toInt()
+    private var cRed = 0xFFE5484D.toInt()
+    private var cOrange = 0xFFE67E22.toInt()
+    private var cGreen = 0xFF3FB97A.toInt()
 
     private lateinit var aurora: AuroraBackgroundView
     private lateinit var ring: LockRingView
@@ -131,8 +135,8 @@ class ScreenLockActivity : AppCompatActivity() {
     private lateinit var noticeHost: LinearLayout
     private lateinit var content: LinearLayout
     private var autoConfirmRow: View? = null
-    private var retroFields: Pair<PinFieldView, PinFieldView>? = null
     private var keyShrink = 0
+    private var retroFields: Pair<PinFieldView, PinFieldView>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)
@@ -147,11 +151,12 @@ class ScreenLockActivity : AppCompatActivity() {
         silent = LockManager.isSilentUnlock(this) && isAutoConfirm
         shuffle = mode == MODE_SHUFFLE_TEST || LockManager.isShuffleKeypad(this)
 
-        palette = LockPalette.of(this)
+        palette = LockPalette.of(this, lock = true)
         dark = palette.dark
         cPrimary = palette.text
         cSecondary = palette.textSecondary
         cAccent = palette.accent
+        if (ThemeManager.isPaper(this)) { cRed = cAccent; cOrange = cAccent; cGreen = cAccent }
 
         buildUi()
         setupTexts()
@@ -276,7 +281,7 @@ class ScreenLockActivity : AppCompatActivity() {
         content.addView(tvMessage, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = (12 * dp).toInt(); bottomMargin = (18 * dp).toInt()
         })
-        if (mode == MODE_SET || mode == MODE_SET_DURESS) tvMessage.text = getString(R.string.min_4_digits)
+        if (mode == MODE_SET || mode == MODE_SET_DURESS || mode == MODE_SET_DECOY) tvMessage.text = getString(R.string.min_4_digits)
 
         keypad = buildKeypad()
         content.addView(keypad, LinearLayout.LayoutParams(-2, -2))
@@ -346,7 +351,10 @@ class ScreenLockActivity : AppCompatActivity() {
     private fun xpButton(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
         textSize = 14f; setTextColor(RetroUi.NAVY); gravity = Gravity.CENTER
-        background = RetroUi.button(this@ScreenLockActivity)
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), RetroUi.pressed(this@ScreenLockActivity))
+            addState(intArrayOf(), RetroUi.button(this@ScreenLockActivity))
+        }
         minWidth = (84 * dp).toInt()
         setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
         isClickable = true
@@ -476,8 +484,8 @@ class ScreenLockActivity : AppCompatActivity() {
     }
 
     private fun buildRetroDialog() {
-        val twoFields = mode == MODE_SET || mode == MODE_SET_DURESS
-        val root = FrameLayout(this).apply { background = pl.sinusoide.sinuschat.ui.Win7LogonDrawable() }
+        val twoFields = mode == MODE_SET || mode == MODE_SET_DURESS || mode == MODE_SET_DECOY
+        val root = FrameLayout(this).apply { background = pl.sinusoide.sinuschat.ui.AeroWallpaperDrawable() }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
@@ -496,13 +504,15 @@ class ScreenLockActivity : AppCompatActivity() {
             insets
         }
 
-        val frame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = pl.sinusoide.sinuschat.ui.AeroGlassDrawable(dp, line = false)
-            foreground = GradientDrawable().apply {
-                cornerRadius = 6 * dp
-                setStroke((1 * dp).toInt(), 0xFF5A7AA6.toInt())
+        val frame = object : LinearLayout(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val max = (460 * dp).toInt()
+                val spec = if (View.MeasureSpec.getSize(widthSpec) > max) View.MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.EXACTLY) else widthSpec
+                super.onMeasure(spec, heightSpec)
             }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            background = pl.sinusoide.sinuschat.ui.AeroGlassDrawable(dp, 6f)
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, 6 * dp)
@@ -510,7 +520,7 @@ class ScreenLockActivity : AppCompatActivity() {
             }
             clipToOutline = true
             elevation = 8 * dp
-            val p = (6 * dp).toInt(); setPadding(p, 0, p, p)
+            val p = (7 * dp).toInt(); setPadding(p, 0, p, p)
         }
         holder.addView(frame, LinearLayout.LayoutParams(-1, -2))
 
@@ -522,8 +532,8 @@ class ScreenLockActivity : AppCompatActivity() {
         bar.addView(ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) },
             LinearLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt()).apply { marginEnd = (7 * dp).toInt() })
         bar.addView(tvTitle.apply {
-            textSize = 14f; setTextColor(RetroUi.NAVY); typeface = Typeface.DEFAULT
-            setShadowLayer(6 * dp, 0f, 0f, 0xE6FFFFFF.toInt())
+            textSize = 14f; setTextColor(Color.BLACK); typeface = Typeface.DEFAULT
+            setShadowLayer(7 * dp, 0f, 0f, 0xF2FFFFFF.toInt())
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (!forcedNewPin) bar.addView(View(this).apply {
@@ -536,16 +546,13 @@ class ScreenLockActivity : AppCompatActivity() {
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(RetroUi.PANEL)
-                setStroke((1 * dp).toInt(), 0xFF8DA4C4.toInt())
-            }
+            background = RetroUi.panel(this@ScreenLockActivity)
             setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (14 * dp).toInt())
         }
         frame.addView(content, LinearLayout.LayoutParams(-1, -2))
 
         content.addView(tvDescription.apply {
-            textSize = 13.5f; setTextColor(RetroUi.NAVY); setLineSpacing(0f, 1.15f)
+            textSize = 13.5f; setTextColor(0xE6FFFFFF.toInt()); setLineSpacing(0f, 1.15f)
         }, LinearLayout.LayoutParams(-1, -2))
 
         if (mode == MODE_SHUFFLE_TEST) {
@@ -563,7 +570,7 @@ class ScreenLockActivity : AppCompatActivity() {
         }
         content.addView(noticeHost, LinearLayout.LayoutParams(-1, -2))
 
-        fun label(text: String) = xpText(text, 13.5f, RetroUi.NAVY).apply {
+        fun label(text: String) = xpText(text, 13.5f, Color.WHITE).apply {
             setPadding(0, (12 * dp).toInt(), 0, (4 * dp).toInt())
         }
         if (twoFields) {
@@ -597,8 +604,8 @@ class ScreenLockActivity : AppCompatActivity() {
                 addView(sw, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (8 * dp).toInt() })
                 addView(LinearLayout(this@ScreenLockActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(xpText(getString(R.string.lock_auto_confirm), 13.5f, RetroUi.NAVY))
-                    addView(xpText(getString(R.string.lock_auto_confirm_desc), 12f, cSecondary))
+                    addView(xpText(getString(R.string.lock_auto_confirm), 13.5f, Color.WHITE))
+                    addView(xpText(getString(R.string.lock_auto_confirm_desc), 12f, 0xFFC9DCF2.toInt()))
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
             content.addView(autoConfirmRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * dp).toInt() })
@@ -616,7 +623,7 @@ class ScreenLockActivity : AppCompatActivity() {
         content.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (16 * dp).toInt() })
 
         if (mode == MODE_SHUFFLE_TEST) {
-            shuffleOffLink = xpText(getString(R.string.lock_shuffle_test_off), 13.5f, RetroUi.ACCENT).apply {
+            shuffleOffLink = xpText(getString(R.string.lock_shuffle_test_off), 13.5f, RetroUi.LINK).apply {
                 paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
                 setPadding(0, (12 * dp).toInt(), 0, 0)
                 isClickable = true
@@ -713,7 +720,11 @@ class ScreenLockActivity : AppCompatActivity() {
         val (keyW, keyH, vGap) = keyDims()
         val hGap = if (palette.retro) (6 * dp).toInt() else (22 * dp).toInt()
         rows.forEachIndexed { r, keys ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; clipChildren = false }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (palette.retro) Gravity.CENTER_HORIZONTAL or Gravity.TOP else Gravity.CENTER
+                clipChildren = false
+            }
             keys.forEachIndexed { c, key ->
                 val view: View = when (key) {
                     "BIO" -> if (bioAvailable) GlassKeyView(this, null, null, R.drawable.ic_fingerprint, glass = false,
@@ -872,6 +883,10 @@ class ScreenLockActivity : AppCompatActivity() {
                 tvTitle.text = getString(R.string.lock_shuffle_test_title)
                 tvDescription.text = getString(R.string.lock_shuffle_test_desc)
             }
+            MODE_SET_DECOY -> {
+                tvTitle.text = getString(R.string.lock_set_decoy_title)
+                tvDescription.text = getString(R.string.lock_set_decoy_desc)
+            }
         }
         intent.getStringExtra(EXTRA_TITLE)?.let { tvTitle.text = it }
         if (palette.retro && mode == MODE_UNLOCK) tvDescription.text = getString(R.string.retro_login_hint)
@@ -957,11 +972,12 @@ class ScreenLockActivity : AppCompatActivity() {
         return when (mode) {
             MODE_UNLOCK -> {
                 if (pinLen == 0) return 0
-                if (!LockManager.isDuressEnabled(this)) return pinLen
-                val duressLen = LockManager.duressLength(this)
-                if (duressLen == 0) 0 else maxOf(pinLen, duressLen)
+                val others = listOfNotNull(
+                    LockManager.duressLength(this).takeIf { LockManager.isDuressEnabled(this) },
+                    LockManager.decoyLength(this).takeIf { LockManager.hasDecoyPin(this) })
+                if (others.any { it == 0 }) 0 else (others + pinLen).max()
             }
-            MODE_CONFIRM, MODE_SHUFFLE_TEST -> pinLen
+            MODE_CONFIRM, MODE_SHUFFLE_TEST -> if (DbKeyManager.isDecoySession()) LockManager.decoyLength(this) else pinLen
             MODE_CONFIRM_DURESS -> LockManager.duressLength(this)
             else -> 0
         }
@@ -970,17 +986,21 @@ class ScreenLockActivity : AppCompatActivity() {
     private fun autoConfirm() {
         val reached = submitLength().let { it > 0 && currentPin.length >= it }
         when (mode) {
-            MODE_UNLOCK -> if (LockManager.verifyPin(this, currentPin) || LockManager.verifyDuressPin(this, currentPin) || reached)
+            MODE_UNLOCK -> if (LockManager.verifyPin(this, currentPin) || LockManager.verifyDuressPin(this, currentPin) ||
+                LockManager.verifyDecoyPin(this, currentPin) || reached)
                 checkPin(currentPin)
-            MODE_CONFIRM, MODE_SHUFFLE_TEST -> if (LockManager.verifyPin(this, currentPin) || reached) handleNext()
+            MODE_CONFIRM, MODE_SHUFFLE_TEST -> if (verifyOwnPin(currentPin) || reached) handleNext()
             MODE_CONFIRM_DURESS -> if (LockManager.verifyDuressPin(this, currentPin) || reached) handleNext()
-            MODE_SET, MODE_SET_DURESS -> if (firstPin.isNotEmpty() && currentPin.length == firstPin.length) handleNext()
+            MODE_SET, MODE_SET_DURESS, MODE_SET_DECOY -> if (firstPin.isNotEmpty() && currentPin.length == firstPin.length) handleNext()
         }
     }
 
+    private fun verifyOwnPin(pin: String): Boolean =
+        if (DbKeyManager.isDecoySession()) LockManager.verifyDecoyPin(this, pin) else LockManager.verifyPin(this, pin)
+
     private fun autoConfirmCoversStep(): Boolean = when (mode) {
         MODE_UNLOCK, MODE_CONFIRM, MODE_CONFIRM_DURESS, MODE_SHUFFLE_TEST -> silent || submitLength() > 0
-        MODE_SET, MODE_SET_DURESS -> isAutoConfirm && firstPin.isNotEmpty()
+        MODE_SET, MODE_SET_DURESS, MODE_SET_DECOY -> isAutoConfirm && firstPin.isNotEmpty()
         else -> false
     }
 
@@ -994,17 +1014,18 @@ class ScreenLockActivity : AppCompatActivity() {
     private fun updateNextButton() {
         val needsNext = (palette.retro || !autoConfirmCoversStep()) && !inLockout
         btnNext.visibility = if (needsNext) View.VISIBLE else View.GONE
-        if (!palette.retro) btnNext.text = getString(if ((mode == MODE_SET || mode == MODE_SET_DURESS) && firstPin.isNotEmpty()) R.string.lock_save else R.string.next)
+        if (!palette.retro) btnNext.text = getString(if ((mode == MODE_SET || mode == MODE_SET_DURESS || mode == MODE_SET_DECOY) && firstPin.isNotEmpty()) R.string.lock_save else R.string.next)
         val ready = currentPin.length >= MIN_PIN
         btnNext.isEnabled = ready
         btnNext.animate().alpha(if (ready) 1f else 0.4f).setDuration(160).start()
     }
 
     private fun resetMessage() {
-        if (tvMessage.currentTextColor == cRed) {
+        if (errorText != null && tvMessage.text.toString() == errorText) {
+            errorText = null
             tvMessage.animate().alpha(0f).setDuration(140).withEndAction {
                 tvMessage.setTextColor(cSecondary)
-                tvMessage.text = if ((mode == MODE_SET || mode == MODE_SET_DURESS)) getString(R.string.min_4_digits) else ""
+                tvMessage.text = if (mode == MODE_SET || mode == MODE_SET_DURESS || mode == MODE_SET_DECOY) getString(R.string.min_4_digits) else ""
                 tvMessage.animate().alpha(1f).setDuration(140).start()
             }.start()
         }
@@ -1012,6 +1033,7 @@ class ScreenLockActivity : AppCompatActivity() {
 
     private fun showError(message: String) {
         busy = true
+        errorText = message
         tvMessage.animate().cancel()
         tvMessage.alpha = 1f
         tvMessage.setTextColor(cRed)
@@ -1064,8 +1086,13 @@ class ScreenLockActivity : AppCompatActivity() {
         when (mode) {
             MODE_SET -> {
                 if (firstPin.isEmpty()) {
-                    if (LockManager.verifyDuressPin(this, currentPin)) {
+                    val decoy = DbKeyManager.isDecoySession()
+                    if (!decoy && LockManager.verifyDuressPin(this, currentPin)) {
                         showError(getString(R.string.lock_pin_same_as_duress))
+                        return
+                    }
+                    if (!decoy && LockManager.verifyDecoyPin(this, currentPin)) {
+                        showError(getString(R.string.lock_code_taken))
                         return
                     }
                     if (currentPin != weakAccepted && PinStrength.isWeak(currentPin)) {
@@ -1082,7 +1109,10 @@ class ScreenLockActivity : AppCompatActivity() {
                     animateStep()
                     updateNextButton()
                 } else {
-                    if (currentPin == firstPin) {
+                    if (currentPin == firstPin && DbKeyManager.isDecoySession()) {
+                        LockManager.setAutoConfirm(this, isAutoConfirm)
+                        saveDecoyPin(currentPin, configure = false)
+                    } else if (currentPin == firstPin) {
                         LockManager.setPin(this, currentPin)
                         LockManager.setAutoConfirm(this, isAutoConfirm)
                         LockManager.sessionUnlocked = true
@@ -1145,7 +1175,7 @@ class ScreenLockActivity : AppCompatActivity() {
             }
             MODE_UNLOCK -> checkPin(currentPin)
             MODE_CONFIRM -> {
-                if (LockManager.verifyPin(this, currentPin)) {
+                if (verifyOwnPin(currentPin)) {
                     LockManager.resetFailCount(this)
                     LockManager.rememberPinLength(this, currentPin.length)
                     playSuccess { setResult(RESULT_OK); finish() }
@@ -1157,10 +1187,33 @@ class ScreenLockActivity : AppCompatActivity() {
                     if (lockout > 0) content.postDelayed({ if (!isFinishing) updateLockout() }, 520)
                 }
             }
+            MODE_SET_DECOY -> {
+                if (firstPin.isEmpty()) {
+                    if (!DbKeyManager.isDecoySession() &&
+                        (LockManager.verifyPin(this, currentPin) || LockManager.verifyDuressPin(this, currentPin))) {
+                        showError(getString(R.string.lock_code_taken))
+                        return
+                    }
+                    firstPin = currentPin
+                    currentPin = ""
+                    if (!advanceRetroField()) pinField.clear()
+                    tvTitle.text = getString(R.string.lock_repeat_decoy_title)
+                    animateStep()
+                    updateNextButton()
+                } else if (currentPin == firstPin) {
+                    saveDecoyPin(currentPin, configure = intent.hasExtra(EXTRA_DECOY_CHATS))
+                } else {
+                    showError(getString(R.string.lock_match_error))
+                }
+            }
             MODE_SET_DURESS -> {
                 if (firstPin.isEmpty()) {
-                    if (LockManager.verifyPin(this, currentPin)) {
+                    if (!DbKeyManager.isDecoySession() && LockManager.verifyPin(this, currentPin)) {
                         showError(getString(R.string.lock_duress_same_error))
+                        return
+                    }
+                    if (LockManager.verifyDecoyPin(this, currentPin)) {
+                        showError(getString(R.string.lock_code_taken))
                         return
                     }
                     firstPin = currentPin
@@ -1189,7 +1242,7 @@ class ScreenLockActivity : AppCompatActivity() {
                 }
             }
             MODE_SHUFFLE_TEST -> {
-                if (!LockManager.verifyPin(this, currentPin)) {
+                if (!verifyOwnPin(currentPin)) {
                     showError(getString(R.string.lock_incorrect_pin))
                     return
                 }
@@ -1212,7 +1265,7 @@ class ScreenLockActivity : AppCompatActivity() {
 
     private fun askAboutWeakPin() {
         val ui = pl.sinusoide.sinuschat.ui.ThemeUi
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -1280,7 +1333,13 @@ class ScreenLockActivity : AppCompatActivity() {
         reshuffleKeypad()
     }
 
+    @Volatile private var leftDecoy = false
+
     private fun goToApp() {
+        if (leftDecoy || intent.getBooleanExtra(EXTRA_LEFT_DECOY, false)) {
+            restartApp()
+            return
+        }
         LockManager.sessionUnlocked = true
         SinusChatDatabase.warmUp(this)
         if (intent.getBooleanExtra(EXTRA_RETURN_RESULT, false)) {
@@ -1300,15 +1359,70 @@ class ScreenLockActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun saveDecoyPin(pin: String, configure: Boolean) {
+        busy = true
+        val appCtx = applicationContext
+        val chosen = intent.getStringArrayListExtra(EXTRA_DECOY_CHATS)?.toSet().orEmpty()
+        AppExecutor.io {
+            val ok = if (configure) pl.sinusoide.sinuschat.decoy.Decoy.configure(appCtx, pin, chosen)
+                else pl.sinusoide.sinuschat.decoy.Decoy.changePin(appCtx, pin)
+            runOnUiThread {
+                if (!ok) {
+                    busy = false
+                    showError(getString(R.string.lock_decoy_failed))
+                    return@runOnUiThread
+                }
+                playSuccess {
+                    PopupHelper.showSuccess(this, getString(
+                        if (mode == MODE_SET_DECOY) R.string.lock_decoy_set_success else R.string.lock_set_success))
+                    setResult(RESULT_OK)
+                    finish()
+                }
+            }
+        }
+    }
+
+    private fun enterDecoy(pin: String) {
+        busy = true
+        val appCtx = applicationContext
+        AppExecutor.io {
+            val ok = pl.sinusoide.sinuschat.decoy.Decoy.enter(appCtx, pin)
+            runOnUiThread {
+                if (!ok) {
+                    busy = false
+                    onWrongSecret(null)
+                    return@runOnUiThread
+                }
+                LockManager.resetFailCount(appCtx)
+                playSuccess { restartApp() }
+            }
+        }
+    }
+
+    private fun restartApp() {
+        LockManager.sessionUnlocked = true
+        startWithFade(Intent(this, MainActivity::class.java)
+            .putExtra("unlocked", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
+
     private fun checkPin(pin: String) {
-        if (LockManager.verifyDuressPin(this, pin)) {
+        val real = LockManager.verifyPin(this, pin)
+        val decoyPin = !real && LockManager.verifyDecoyPin(this, pin)
+        if (!real && !decoyPin && LockManager.verifyDuressPin(this, pin)) {
             LockManager.wipeAllChats(this)
             DbKeyManager.wipe(this)
             finishAffinity()
             return
         }
 
-        if (LockManager.verifyPin(this, pin)) {
+        if (decoyPin) {
+            enterDecoy(pin)
+            return
+        }
+
+        if (real) {
             LockManager.resetFailCount(this)
             LockManager.rememberPinLength(this, pin.length)
 
@@ -1316,7 +1430,8 @@ class ScreenLockActivity : AppCompatActivity() {
                 busy = true
                 val appCtx = applicationContext
                 val pinCopy = pin
-                val wasOpen = DbKeyManager.cachedKey() != null
+                if (DbKeyManager.isDecoySession()) leftDecoy = true
+                val wasOpen = DbKeyManager.realKey() != null
                 AppExecutor.io {
                     var ok = DbKeyManager.unlockSession(appCtx, pinCopy)
                     if (!ok && DbKeyManager.isTransparent(appCtx)) {
@@ -1325,6 +1440,7 @@ class ScreenLockActivity : AppCompatActivity() {
                     }
                     if (ok) {
                         if (!wasOpen) SinusChatDatabase.reset()
+                        pl.sinusoide.sinuschat.decoy.Decoy.onRealUnlock(appCtx)
                         runOnUiThread { playSuccess { goToApp() } }
                     } else {
                         runOnUiThread {
@@ -1438,9 +1554,14 @@ class ScreenLockActivity : AppCompatActivity() {
     private fun unlockWithRecovery(key: RecoveryKey) {
         busy = true
         val appCtx = applicationContext
-        val wasOpen = DbKeyManager.cachedKey() != null
+        val wasOpen = DbKeyManager.realKey() != null
+        if (DbKeyManager.isDecoySession()) leftDecoy = true
         AppExecutor.io {
             val ok = DbKeyManager.unlockWithRecoveryKey(appCtx, key)
+            if (ok) {
+                SinusChatDatabase.reset()
+                pl.sinusoide.sinuschat.decoy.Decoy.onRealUnlock(appCtx)
+            }
             runOnUiThread {
                 busy = false
                 if (!ok) {
@@ -1450,6 +1571,7 @@ class ScreenLockActivity : AppCompatActivity() {
                 LockManager.resetFailCount(appCtx)
                 if (!wasOpen) SinusChatDatabase.reset()
                 intent.putExtra(EXTRA_MODE, MODE_SET).putExtra(EXTRA_FORCED_NEW_PIN, true)
+                    .putExtra(EXTRA_LEFT_DECOY, leftDecoy)
                 recreate()
             }
         }
@@ -1485,8 +1607,13 @@ class ScreenLockActivity : AppCompatActivity() {
         }
         biometricTriggered = true
         LockManager.showBiometricCryptoPrompt(this, cipher, onSuccess = { unlocked ->
+            if (DbKeyManager.isDecoySession()) leftDecoy = true
             AppExecutor.io {
                 val ok = DbKeyManager.unlockWithBiometricCipher(appCtx, unlocked)
+                if (ok) {
+                    SinusChatDatabase.reset()
+                    pl.sinusoide.sinuschat.decoy.Decoy.onRealUnlock(appCtx)
+                }
                 runOnUiThread {
                     if (ok) {
                         LockManager.resetFailCount(appCtx)

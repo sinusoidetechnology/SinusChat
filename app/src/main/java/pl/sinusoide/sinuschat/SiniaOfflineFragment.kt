@@ -389,8 +389,6 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
 
     private fun bindViews(v: View) {
         val spacer = v.findViewById<View>(R.id.sinia_status_spacer)
-        if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(v.context))
-            spacer.background = pl.sinusoide.sinuschat.ui.RetroUi.statusArea()
         ViewCompat.setOnApplyWindowInsetsListener(spacer) { view, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.layoutParams.height = systemBars.top
@@ -478,6 +476,10 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
                 return@setOnClickListener
             }
             if (isGenerating) requestStop() else sendMessage()
+        }
+        pl.sinusoide.sinuschat.ui.PcInput.bindSendOnEnter(etInput) {
+            if (!isGenerating && btnSend.isEnabled) btnSend.performClick()
+            true
         }
     }
 
@@ -1185,7 +1187,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
         val accent = ui.accent(ctx)
         val error = androidx.core.content.ContextCompat.getColor(ctx, R.color.sinuschat_error)
         val view = LayoutInflater.from(ctx).inflate(R.layout.dialog_sinia_settings, null)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         if (!pl.sinusoide.sinuschat.util.ThemeManager.isFlow(ctx)) view.setBackgroundColor(ui.sheet(ctx))
         view.findViewById<View>(R.id.sinia_settings_handle).background =
             android.graphics.drawable.GradientDrawable().apply { cornerRadius = 3 * d; setColor(ui.handle(ctx)) }

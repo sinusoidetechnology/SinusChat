@@ -55,7 +55,7 @@ object NtfyManager {
 
     fun subscribeUrl(context: Context): String? {
         val topic = getTopic(context) ?: return null
-        return "$NTFY_BASE/$topic/json"
+        return "$NTFY_BASE/$topic/sse"
     }
 
     fun startListening(context: Context, onWake: (kind: String) -> Unit) {

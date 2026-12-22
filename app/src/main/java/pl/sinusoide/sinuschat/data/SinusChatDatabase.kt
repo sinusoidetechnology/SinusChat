@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
 
-@Database(entities = [MessageEntity::class, CallEntity::class, LinkPreviewEntity::class], version = 9, exportSchema = false)
+@Database(entities = [MessageEntity::class, CallEntity::class, LinkPreviewEntity::class], version = 10, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class SinusChatDatabase : RoomDatabase() {
 
@@ -21,6 +21,9 @@ abstract class SinusChatDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var INSTANCE: SinusChatDatabase? = null
+        @Volatile private var instanceDecoy = false
+        const val MAIN_NAME = "sinuschat_messages.db"
+        const val DECOY_NAME = "sinuschat_decoy.db"
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -88,15 +91,37 @@ abstract class SinusChatDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): SinusChatDatabase =
-            INSTANCE ?: synchronized(this) {
-                INSTANCE ?: build(context).also { INSTANCE = it }
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN account TEXT")
             }
+        }
 
-        private fun build(context: Context): SinusChatDatabase {
-            val dbName = "sinuschat_messages.db"
+        fun getInstance(context: Context): SinusChatDatabase {
+            val decoy = DbKeyManager.isDecoySession()
+            INSTANCE?.let { if (instanceDecoy == decoy) return it }
+            return synchronized(this) {
+                val cur = INSTANCE
+                if (cur != null && instanceDecoy == decoy) cur
+                else {
+                    if (cur != null) try { cur.close() } catch (_: Throwable) {}
+                    instanceDecoy = decoy
+                    build(context, if (decoy) DECOY_NAME else MAIN_NAME).also { INSTANCE = it }
+                }
+            }
+        }
+
+        fun openFile(context: Context, name: String, key: ByteArray): SinusChatDatabase {
+            System.loadLibrary("sqlcipher")
+            return Room.databaseBuilder(context.applicationContext, SinusChatDatabase::class.java, name)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .openHelperFactory(SupportOpenHelperFactory(DbKeyManager.passphrase(key).toByteArray(Charsets.UTF_8)))
+                .build()
+        }
+
+        private fun build(context: Context, dbName: String): SinusChatDatabase {
             val builder = Room.databaseBuilder(context.applicationContext, SinusChatDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
 
             val pass = DbKeyManager.sessionPassphraseBytes()
 

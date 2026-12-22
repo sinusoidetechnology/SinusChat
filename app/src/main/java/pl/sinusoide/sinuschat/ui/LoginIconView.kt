@@ -37,6 +37,7 @@ class LoginIconView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val pen = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     private val swing = OvershootInterpolator(1.3f)
 
@@ -80,7 +81,7 @@ class LoginIconView @JvmOverloads constructor(
         if (startNs == 0L) startNs = System.nanoTime()
         val ms = (System.nanoTime() - startNs) / 1_000_000f
 
-        glow.alpha = (255 * ((ms - LOWER_FROM) / 600f).coerceIn(0f, 1f)).toInt()
+        glow.alpha = (glowMax * ((ms - LOWER_FROM) / 600f).coerceIn(0f, 1f)).toInt()
         canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
 
         paint.color = ink

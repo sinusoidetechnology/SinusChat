@@ -84,4 +84,52 @@ object AttachmentDownloader {
             onChanged?.invoke(msg.conversationId)
         }
     }
+
+    fun hasVoice(ctx: Context, msg: MessageEntity): Boolean =
+        MediaManager.voiceCacheFile(ctx.applicationContext, msg.id).let { it.exists() && it.length() > 0 }
+
+    fun fetchVoice(ctx: Context, msg: MessageEntity, auto: Boolean = false, done: ((File?) -> Unit)? = null) {
+        val app = ctx.applicationContext
+        val target = MediaManager.voiceCacheFile(app, msg.id)
+        if (target.exists() && target.length() > 0) {
+            done?.let { AppExecutor.main { it(target) } }
+            return
+        }
+        val source = msg.fileId
+        if (source.isNullOrEmpty() || (auto && System.currentTimeMillis() - (failedAt[msg.id] ?: 0L) < AUTO_RETRY_MS)) {
+            done?.let { AppExecutor.main { it(null) } }
+            return
+        }
+        val st: State
+        val start: Boolean
+        synchronized(states) {
+            val existing = states[msg.id]
+            start = existing == null
+            st = existing ?: State().also { states[msg.id] = it }
+            if (done != null) st.waiting += done
+        }
+        if (!start) return
+        onChanged?.invoke(msg.conversationId)
+        pool.execute {
+            var file: File? = null
+            try {
+                val part = File(target.parentFile, target.name + ".part")
+                val src = pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(source)
+                if (FileUploader.downloadVoiceToFile(app, src, msg.fileKey, part)) {
+                    if (!part.renameTo(target)) { part.copyTo(target, overwrite = true); part.delete() }
+                    if (target.exists() && target.length() > 0) file = target
+                } else part.delete()
+            } catch (e: Exception) {
+                Log.e(TAG, "Głosówka ${msg.id.take(8)}: ${e.message}")
+            }
+            if (file == null) failedAt[msg.id] = System.currentTimeMillis() else failedAt.remove(msg.id)
+            val callbacks = synchronized(states) {
+                states.remove(msg.id)
+                st.waiting.toList()
+            }
+            val result = file
+            AppExecutor.main { callbacks.forEach { it(result) } }
+            onChanged?.invoke(msg.conversationId)
+        }
+    }
 }

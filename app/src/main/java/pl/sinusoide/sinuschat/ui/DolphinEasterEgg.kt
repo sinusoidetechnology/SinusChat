@@ -4,14 +4,13 @@ import android.app.Activity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import pl.sinusoide.sinuschat.R
 
 object DolphinEasterEgg {
 
-    fun show(activity: Activity, versionName: String) {
+    fun show(activity: Activity) {
         val dp = activity.resources.displayMetrics.density
         val dialog = android.app.Dialog(activity, android.R.style.Theme_NoTitleBar)
         
@@ -22,7 +21,6 @@ object DolphinEasterEgg {
         }
 
         val bgColor = pl.sinusoide.sinuschat.ui.ThemeUi.backgroundSolid(activity)
-        val textColor = pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(activity)
         
         val root = FrameLayout(activity).apply {
             setBackgroundColor(bgColor)
@@ -61,17 +59,6 @@ object DolphinEasterEgg {
             glassStatus.layoutParams = statusParams
             insets
         }
-
-        val tvVersion = TextView(activity).apply {
-            text = activity.getString(R.string.version_dolphin_format, versionName)
-            textSize = 18f
-            setTextColor(textColor)
-            alpha = 0.3f
-            gravity = android.view.Gravity.CENTER
-            setPadding(0, 0, 0, 48)
-        }
-        val versionParams = FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM)
-        root.addView(tvVersion, versionParams)
 
         val mainDolphin = ImageView(activity).apply {
             setImageResource(R.drawable.ic_dolphin)
@@ -233,5 +220,6 @@ object DolphinEasterEgg {
         mainDolphin.animate().scaleX(1f).scaleY(1f).alpha(1f).rotationBy(360f).setDuration(1000).start()
         
         dialog.show()
+        PaperUi.dialog(dialog)
     }
 }

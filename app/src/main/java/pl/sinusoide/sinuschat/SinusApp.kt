@@ -31,6 +31,7 @@ class SinusApp : Application() {
         super.onCreate()
         appContext = applicationContext
         if (pl.sinusoide.sinuschat.util.RestartActivity.isRestartProcess()) return
+        pl.sinusoide.sinuschat.ui.TwoPane.install(this)
         val crashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             pl.sinusoide.sinuschat.util.LinkLog.crash(this, e)
@@ -42,6 +43,7 @@ class SinusApp : Application() {
         DbKeyManager.initTransparent(this)
         if (android.os.Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) {
             pl.sinusoide.sinuschat.util.SafeMode.checkOnStart(this)
+            pl.sinusoide.sinuschat.util.AppExecutor.io { pl.sinusoide.sinuschat.util.LastPreviews.dropOldFile(this) }
             pl.sinusoide.sinuschat.data.SinusChatDatabase.warmUp(this)
             if (SetupActivity.isSetupDone(this)) pl.sinusoide.sinuschat.pclink.PcLinkServer.init(this)
         }
@@ -68,11 +70,13 @@ class SinusApp : Application() {
                     svc.start(app)
                 }
                 pl.sinusoide.sinuschat.pclink.PcLinkService.update(app)
+                if (SetupActivity.isSetupDone(app)) pl.sinusoide.sinuschat.bt.BtService.sync(app)
             }
             override fun onStop(owner: LifecycleOwner) {
                 isForeground = false
                 UserStatusManager.onBackground(this@SinusApp)
                 LockManager.onAppBackground()
+                pl.sinusoide.sinuschat.decoy.Decoy.onBackground(this@SinusApp)
                 pl.sinusoide.sinuschat.push.NetReturn.sync(this@SinusApp)
             }
         })
@@ -108,11 +112,13 @@ class SinusApp : Application() {
                 if (a !is pl.sinusoide.sinuschat.call.IncomingCallActivity && !(a is pl.sinusoide.sinuschat.call.GroupCallActivity &&
                         a.intent?.getIntExtra("mode", -1) == pl.sinusoide.sinuschat.call.GroupCallActivity.MODE_INCOMING))
                     UserStatusManager.onForegroundIfIdle(this@SinusApp)
+                pl.sinusoide.sinuschat.ui.PaperUi.install(a)
                 if (a is pl.sinusoide.sinuschat.util.CropActivity) return
                 ThemeManager.applyBackdrop(a)
                 pl.sinusoide.sinuschat.ui.FlowGlass.install(a)
                 pl.sinusoide.sinuschat.ui.RetroShape.install(a)
                 pl.sinusoide.sinuschat.ui.A11y.install(a)
+                pl.sinusoide.sinuschat.ui.PcInput.install(a)
                 if (a is pl.sinusoide.sinuschat.call.CallActivity || a is pl.sinusoide.sinuschat.call.GroupCallActivity || a is SetupActivity ||
                     a is pl.sinusoide.sinuschat.messenger.QrScanActivity ||
                     a is pl.sinusoide.sinuschat.messenger.ViewOnceActivity) return

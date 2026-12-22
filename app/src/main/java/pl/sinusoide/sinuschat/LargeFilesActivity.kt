@@ -162,7 +162,7 @@ class LargeFilesActivity : AppCompatActivity() {
         if (n == 0) return
         val freed = items.filter { selected.contains(it.file.absolutePath) }.sumOf { it.bytes }
         val filePlural = resources.getQuantityString(R.plurals.files_plural, n)
-        androidx.appcompat.app.AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.delete_from_device_q))
             .setMessage(getString(R.string.delete_large_files_desc, n, filePlural, StorageUsage.formatSize(freed)))
             .setPositiveButton(getString(R.string.delete_forever)) { _, _ -> doDelete() }

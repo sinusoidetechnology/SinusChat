@@ -29,6 +29,7 @@ object BlockList {
         val app = context.applicationContext
         prefs(app).edit().remove(key(hash)).apply()
         pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
+        AppExecutor.io { pl.sinusoide.sinuschat.crypto.ProfileCrypto.refreshContact(app, hash) }
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

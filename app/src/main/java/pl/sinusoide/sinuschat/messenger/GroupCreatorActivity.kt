@@ -671,7 +671,7 @@ class GroupCreatorActivity : AppCompatActivity() {
             btnRemovePhoto.visibility = View.VISIBLE
         }
 
-        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.Theme_SinusChat_Dialog)
+        val dialog = pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setView(dialogView)
             .create()
 
@@ -692,6 +692,7 @@ class GroupCreatorActivity : AppCompatActivity() {
         }
 
         dialog.show()
+        pl.sinusoide.sinuschat.ui.PaperUi.dialog(dialog)
     }
 
     private fun pickAvatarColor() {

@@ -63,7 +63,7 @@ object LoginLock {
         val labels = PERIODS.map { activity.getString(R.string.login_lock_days, it) }.toTypedArray()
         var picked = PERIODS.indexOf(current).takeIf { it >= 0 } ?: 0
         var chosen = false
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(activity, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.login_lock_wait_title)
             .setSingleChoiceItems(labels, picked) { _, which -> picked = which }
             .setPositiveButton(R.string.login_lock_save) { _, _ -> chosen = true; onPick(PERIODS[picked]) }

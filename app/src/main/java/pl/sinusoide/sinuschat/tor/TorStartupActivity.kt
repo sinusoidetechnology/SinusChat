@@ -29,14 +29,11 @@ class TorStartupActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btn_tor_done).setOnClickListener { finish() }
 
-        val slot = findViewById<android.widget.FrameLayout>(R.id.tor_ring_slot)
-        slot.addView(pl.sinusoide.sinuschat.ui.SineProgressRing(this).apply {
-            color = pl.sinusoide.sinuschat.ui.ThemeUi.accent(this@TorStartupActivity)
-            disc = 0
-            showCancel = false
-            isClickable = false
+        sync = pl.sinusoide.sinuschat.ui.LinkSyncView(this).apply {
             progress = { TorCircuits.lastProgress?.let { it.coerceIn(0, 100) / 100f } }
-        }, 0, android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+        findViewById<android.widget.FrameLayout>(R.id.tor_ring_slot)
+            .addView(sync, android.widget.FrameLayout.LayoutParams(-1, -1))
         progressText = findViewById(R.id.tor_progress_text)
         TorCircuits.addListener(progressChanged)
 
@@ -45,7 +42,6 @@ class TorStartupActivity : AppCompatActivity() {
         if (TorManager.isReady) {
             showSuccess()
         } else {
-            showStarting()
             TorManager.onReady {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) showSuccess()
@@ -54,11 +50,13 @@ class TorStartupActivity : AppCompatActivity() {
         }
     }
 
+    private var sync: pl.sinusoide.sinuschat.ui.LinkSyncView? = null
     private var progressText: android.widget.TextView? = null
+    private var ready = false
 
     private val progressChanged: () -> Unit = {
         val p = TorCircuits.lastProgress
-        progressText?.text = if (p == null) getString(R.string.tor_startup_building)
+        if (!ready) progressText?.text = if (p == null) getString(R.string.tor_startup_building)
             else getString(R.string.tor_startup_progress, p.coerceIn(0, 100))
     }
 
@@ -67,14 +65,30 @@ class TorStartupActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun showStarting() {
-        findViewById<View>(R.id.group_tor_starting).visibility = View.VISIBLE
-        findViewById<View>(R.id.group_tor_success).visibility = View.GONE
-    }
-
     private fun showSuccess() {
-        findViewById<View>(R.id.group_tor_starting).visibility = View.GONE
-        findViewById<View>(R.id.group_tor_success).visibility = View.VISIBLE
+        if (ready) return
+        ready = true
+        sync?.succeed()
+        val title = findViewById<android.widget.TextView>(R.id.tor_title)
+        val desc = findViewById<android.widget.TextView>(R.id.tor_desc)
+        val done = findViewById<View>(R.id.btn_tor_done)
+        progressText?.visibility = View.GONE
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            title.setText(R.string.tor_ready_title)
+            desc.setText(R.string.tor_ready_desc)
+            done.visibility = View.VISIBLE
+        } else {
+            title.animate().alpha(0f).setDuration(110).withEndAction {
+                title.setText(R.string.tor_ready_title)
+                desc.setText(R.string.tor_ready_desc)
+                title.animate().alpha(1f).setDuration(170).start()
+                desc.animate().alpha(1f).setDuration(170).start()
+            }.start()
+            desc.animate().alpha(0f).setDuration(110).start()
+            done.alpha = 0f
+            done.visibility = View.VISIBLE
+            done.animate().alpha(1f).setStartDelay(420).setDuration(220).start()
+        }
         notifyTorReady()
     }
 

@@ -425,7 +425,7 @@ class ChangeEmailActivity : AppCompatActivity() {
         val green = androidx.core.content.ContextCompat.getColor(this, R.color.sinuschat_success)
         val accent = ThemeUi.accent(this)
         val secondary = ThemeUi.textSecondary(this)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_HORIZONTAL

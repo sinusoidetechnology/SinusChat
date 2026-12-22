@@ -85,6 +85,26 @@ object PushManager {
         cb(result)
     }
 
+    fun pickDistributor(activity: Activity, done: (Result) -> Unit) {
+        val app = activity.applicationContext
+        if (!hasDistributor(app)) { done(Result.NO_DISTRIBUTOR); return }
+        try {
+            UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok ->
+                main.post {
+                    val pkg = savedDistributor(app)
+                    done(when {
+                        !ok -> Result.NO_DISTRIBUTOR
+                        pkg != null && isStopped(app, pkg) -> Result.DISTRIBUTOR_STOPPED
+                        else -> Result.OK
+                    })
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "UP distributor: ${e.message}")
+            done(Result.FAILED)
+        }
+    }
+
     fun enableUnified(activity: Activity, done: (Result) -> Unit) {
         val app = activity.applicationContext
         if (!hasDistributor(app)) { done(Result.NO_DISTRIBUTOR); return }
@@ -94,22 +114,13 @@ object PushManager {
             AppExecutor.main {
                 if (vapid == null) { done(Result.SERVER_UNAVAILABLE); return@main }
                 upPrefs(app).edit().putString("vapid", vapid).apply()
-                try {
-                    UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok ->
-                        main.post {
-                            if (!ok) { done(Result.NO_DISTRIBUTOR); return@post }
-                            val pkg = savedDistributor(app)
-                            if (pkg != null && isStopped(app, pkg)) { done(Result.DISTRIBUTOR_STOPPED); return@post }
-                            finishUp(Result.FAILED)
-                            upPending = done
-                            main.postDelayed(upTimeout, UP_TIMEOUT_MS)
-                            try { UnifiedPush.register(app, vapid = vapid) }
-                            catch (e: Exception) { Log.w(TAG, "UP register: ${e.message}"); finishUp(Result.FAILED) }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "UP distributor: ${e.message}")
-                    done(Result.FAILED)
+                pickDistributor(activity) { picked ->
+                    if (picked != Result.OK) { done(picked); return@pickDistributor }
+                    finishUp(Result.FAILED)
+                    upPending = done
+                    main.postDelayed(upTimeout, UP_TIMEOUT_MS)
+                    try { UnifiedPush.register(app, vapid = vapid) }
+                    catch (e: Exception) { Log.w(TAG, "UP register: ${e.message}"); finishUp(Result.FAILED) }
                 }
             }
         }
@@ -216,11 +227,20 @@ object PushManager {
         if (!ApiClient.isAuthenticated(app)) return
         when (NotificationPrefs.pushMode(app)) {
             PushMode.NO_GOOGLE -> if (syncedKey(app) != "ntfy") AppExecutor.io { registerWithServer(app, PushMode.NO_GOOGLE, null) }
-            PushMode.UNIFIED -> AppExecutor.main {
-                val vapid = upPrefs(app).getString("vapid", null)
-                val distributor = try { UnifiedPush.getAckDistributor(app) } catch (_: Throwable) { null }
-                if (vapid == null || distributor == null) { onUpLost(app, "brak dystrybutora UnifiedPush"); return@main }
-                try { UnifiedPush.register(app, vapid = vapid) } catch (e: Exception) { Log.w(TAG, "UP register: ${e.message}") }
+            PushMode.UNIFIED -> AppExecutor.io {
+                val vapid = upPrefs(app).getString("vapid", null) ?: run {
+                    val config = ApiClient.getObject("/api/push/config", app) ?: return@io
+                    val fresh = config.optString("vapid").takeIf { it.length in 80..100 }
+                    if (fresh == null) { onUpLost(app, "serwer bez UnifiedPush"); return@io }
+                    upPrefs(app).edit().putString("vapid", fresh).apply()
+                    fresh
+                }
+                AppExecutor.main {
+                    val distributor = try { UnifiedPush.getAckDistributor(app) ?: UnifiedPush.getSavedDistributor(app) }
+                        catch (_: Throwable) { null }
+                    if (distributor == null) { onUpLost(app, "brak dystrybutora UnifiedPush"); return@main }
+                    try { UnifiedPush.register(app, vapid = vapid) } catch (e: Exception) { Log.w(TAG, "UP register: ${e.message}") }
+                }
             }
             PushMode.FCM -> AppExecutor.main {
                 if (!ensureFirebase(app)) return@main
@@ -230,6 +250,12 @@ object PushManager {
                 }
             }
         }
+    }
+
+    fun retryUnified(ctx: Context) {
+        val app = ctx.applicationContext
+        if (NotificationPrefs.pushMode(app) != PushMode.UNIFIED || syncedKey(app).startsWith("up:")) return
+        syncOnStart(app)
     }
 
     fun onNewToken(ctx: Context, token: String) {

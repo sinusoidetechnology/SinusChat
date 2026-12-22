@@ -73,6 +73,8 @@ class SetupStepFragment : Fragment() {
 
     private var notifyBatteryFree = false
 
+    private var notifyHasUp = false
+
     private var doneLogo: View? = null
 
     private var privacyOptions: pl.sinusoide.sinuschat.ui.PrivacyOptionsView? = null
@@ -762,12 +764,52 @@ class SetupStepFragment : Fragment() {
             NotificationPrefs.setPushMode(ctx, NotificationPrefs.PushMode.FCM)
             refresh()
         }
+        val upSelected = mode == NotificationPrefs.PushMode.UNIFIED
+        notifyHasUp = pl.sinusoide.sinuschat.push.PushManager.hasDistributor(ctx)
+        val upName = pl.sinusoide.sinuschat.push.PushManager.savedDistributor(ctx)
+            ?.let { pl.sinusoide.sinuschat.push.PushManager.appLabel(ctx, it) }
+        option(getString(R.string.setup_notify_up), when {
+            upSelected && upName != null -> getString(R.string.setup_notify_up_sub) + "\n" + getString(R.string.notif_up_using, upName)
+            !notifyHasUp -> getString(R.string.notif_up_no_distributor)
+            else -> getString(R.string.setup_notify_up_sub)
+        }, upSelected, enabled = notifyHasUp || upSelected) { chooseUnified() }
         notifyBatteryFree = batteryFree(ctx)
         if (mode == NotificationPrefs.PushMode.NO_GOOGLE && !notifyBatteryFree) {
             smallNote(getString(R.string.setup_notify_battery_note))
             secondary(getString(R.string.setup_notify_battery_btn)) { askBattery() }
         }
         primary(getString(R.string.next)) { askNotificationConsents() }
+    }
+
+    private fun chooseUnified() {
+        val act = activity ?: return
+        if (NotificationPrefs.pushMode(act) == NotificationPrefs.PushMode.UNIFIED) return
+        pl.sinusoide.sinuschat.push.PushManager.pickDistributor(act) { result ->
+            if (!isAdded) return@pickDistributor
+            when (result) {
+                pl.sinusoide.sinuschat.push.PushManager.Result.OK -> {
+                    NotificationPrefs.setPushMode(act, NotificationPrefs.PushMode.UNIFIED)
+                    refresh()
+                }
+                pl.sinusoide.sinuschat.push.PushManager.Result.DISTRIBUTOR_STOPPED -> askOpenDistributor()
+                pl.sinusoide.sinuschat.push.PushManager.Result.NO_DISTRIBUTOR ->
+                    PopupHelper.show(act, getString(R.string.notif_up_no_distributor))
+                else -> PopupHelper.showError(act, getString(R.string.notif_up_failed))
+            }
+        }
+    }
+
+    private fun askOpenDistributor() {
+        val act = activity ?: return
+        val pkg = pl.sinusoide.sinuschat.push.PushManager.savedDistributor(act) ?: return
+        val name = pl.sinusoide.sinuschat.push.PushManager.appLabel(act, pkg)
+        pl.sinusoide.sinuschat.ui.ConfirmSheet.show(act, R.drawable.ic_link, ThemeUi.accent(act),
+            getString(R.string.notif_up_open_title, name), getString(R.string.notif_up_open_desc, name),
+            getString(R.string.notif_up_open_btn, name), onConfirm = {
+                act.packageManager.getLaunchIntentForPackage(pkg)?.let {
+                    try { startActivity(it) } catch (_: Exception) {}
+                }
+            })
     }
 
     private fun internet() {
@@ -1620,11 +1662,12 @@ class SetupStepFragment : Fragment() {
         else ThemeUi.border(requireContext()))
     }
 
-    private fun option(title: String, sub: String?, selected: Boolean = false, onClick: () -> Unit) {
+    private fun option(title: String, sub: String?, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
         val ctx = requireContext()
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            alpha = if (enabled) 1f else 0.55f
             setPadding((16 * dp).toInt(), (15 * dp).toInt(), (14 * dp).toInt(), (15 * dp).toInt())
             background = card().apply {
                 if (selected) setStroke((2 * dp).toInt(), ThemeUi.accent(ctx))
@@ -1773,7 +1816,8 @@ class SetupStepFragment : Fragment() {
             Translations.addListener(translateChanged)
             translateList?.refresh()
         }
-        if (step == Step.NOTIFY && isAdded && notifyBatteryFree != batteryFree(requireContext())) refresh()
+        if (step == Step.NOTIFY && isAdded && (notifyBatteryFree != batteryFree(requireContext()) ||
+                notifyHasUp != pl.sinusoide.sinuschat.push.PushManager.hasDistributor(requireContext()))) refresh()
         if (step != Step.LOCK || !isAdded) return
         val ctx = requireContext()
         if (lockHasPin != pl.sinusoide.sinuschat.LockManager.hasPin(ctx) ||
@@ -1835,7 +1879,7 @@ class SetupStepFragment : Fragment() {
                           items: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
         val ctx = requireContext()
         val accent = ThemeUi.accent(ctx)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -1884,7 +1928,7 @@ class SetupStepFragment : Fragment() {
     private fun askBatterySheet(onClose: () -> Unit = {}) {
         val ctx = requireContext()
         val accent = ThemeUi.accent(ctx)
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(ctx, R.style.Theme_SinusChat_BottomSheet)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

@@ -20,7 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import pl.sinusoide.sinuschat.ui.FlowGlass
 import pl.sinusoide.sinuschat.ui.ThemeUi
@@ -345,7 +345,7 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun runBackup() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         sheet.setCancelable(false)
         val (root, desc) = sheetRoot(R.drawable.ic_backup, getString(R.string.backup_running), "")
         sheet.setContentView(root)
@@ -380,7 +380,7 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun chooseTarget() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_where_save, getString(R.string.backup_folder_title),
             getString(R.string.backup_target_desc))
         val current = BackupPrefs.target(this)
@@ -472,7 +472,7 @@ class BackupActivity : AppCompatActivity() {
             BackupPrefs.YEAR to getString(R.string.backup_yearly)
         )
         val current = BackupPrefs.intervalSec(this)
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_timer, getString(R.string.backup_interval_title),
             getString(R.string.backup_interval_desc))
         val list = listContainer()
@@ -496,7 +496,7 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun chooseCustomInterval() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_timer, getString(R.string.backup_custom),
             getString(R.string.auto_delete_custom_desc))
         val input = EditText(this).apply {
@@ -555,7 +555,7 @@ class BackupActivity : AppCompatActivity() {
     }
 
     private fun chooseRemind() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val (root, _) = sheetRoot(R.drawable.ic_notifications, getString(R.string.backup_remind_row),
             getString(R.string.backup_remind_desc))
         val current = BackupPrefs.remindMode(this)
@@ -603,7 +603,7 @@ class BackupActivity : AppCompatActivity() {
                     return@main
                 }
                 val mine = BackupManager.belongsToMe(this, manifest)
-                val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+                val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
                 val (root, _) = sheetRoot(
                     if (mine) R.drawable.ic_shield else R.drawable.ic_warning,
                     getString(R.string.backup_verify_ok),

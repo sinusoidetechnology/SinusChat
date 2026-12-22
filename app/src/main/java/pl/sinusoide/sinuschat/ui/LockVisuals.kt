@@ -37,7 +37,8 @@ class LockPalette private constructor(
     val accent2: Int,
     val onAccent: Int,
     val sparkCore: Int,
-    val retro: Boolean = false
+    val retro: Boolean = false,
+    val aero: Boolean = false
 ) {
     val orb: Int get() = if (dark) Color.WHITE else accent
     val onOrb: Int get() = if (dark) 0xFF101820.toInt() else onAccent
@@ -47,18 +48,20 @@ class LockPalette private constructor(
             (ctx.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
 
-        fun of(ctx: Context): LockPalette {
+        fun of(ctx: Context, lock: Boolean = false): LockPalette {
             val accent = ThemeUi.accent(ctx)
-            if (ThemeUi.isFlow(ctx)) return glass(accent)
-            if (pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx)) return LockPalette(
+            val retroTheme = pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx)
+            if (retroTheme && lock) return LockPalette(
                 flow = false, dark = false,
-                background = RetroUi.PANEL,
+                background = RetroUi.INK,
                 fill = Color.WHITE, fillPressed = 0xFFC4E5F6.toInt(),
                 rimTop = RetroUi.FIELD, rimBottom = RetroUi.FIELD,
-                text = RetroUi.NAVY, textSecondary = 0xFF46607F.toInt(),
+                text = RetroUi.NAVY, textSecondary = 0xFFD5E6F8.toInt(),
                 accent = RetroUi.ACCENT, accent2 = RetroUi.ACCENT, onAccent = Color.WHITE,
                 sparkCore = Color.BLACK, retro = true
             )
+            if (retroTheme) return glass(accent, aero = true)
+            if (ThemeUi.isFlow(ctx)) return glass(accent)
             val dark = isDark(ctx)
             val card = ThemeUi.card(ctx)
             val border = ThemeUi.border(ctx)
@@ -75,13 +78,13 @@ class LockPalette private constructor(
             )
         }
 
-        fun glass(accent: Int) = LockPalette(
-            flow = true, dark = true,
-            background = FlowBackdropDrawable.INK,
+        fun glass(accent: Int, aero: Boolean = false) = LockPalette(
+            flow = true, dark = true, aero = aero,
+            background = if (aero) RetroUi.INK else FlowBackdropDrawable.INK,
             fill = 0x17FFFFFF, fillPressed = 0x33FFFFFF,
             rimTop = 0x40FFFFFF, rimBottom = 0x0AFFFFFF,
             text = Color.WHITE, textSecondary = 0xB3FFFFFF.toInt(),
-            accent = accent, accent2 = 0xFF7C5CFF.toInt(), onAccent = Color.WHITE,
+            accent = if (accent == PaperUi.INK) Color.WHITE else accent, accent2 = 0xFF7C5CFF.toInt(), onAccent = Color.WHITE,
             sparkCore = Color.WHITE
         )
 
@@ -96,6 +99,7 @@ class LockPalette private constructor(
 class AuroraBackgroundView(context: Context, private val palette: LockPalette) : View(context) {
 
     private val dark = palette.dark
+    private val paper = PaperUi.active(context)
     private val animated = palette.flow
     private val basePaint = Paint()
     private val blobPaints = List(3) { Paint(Paint.ANTI_ALIAS_FLAG) }
@@ -135,11 +139,24 @@ class AuroraBackgroundView(context: Context, private val palette: LockPalette) :
         if (running) invalidate()
     }
 
+    private val aeroWall = if (palette.aero) AeroWallpaperDrawable() else null
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
+        aeroWall?.let {
+            it.setBounds(0, 0, width, height)
+            it.draw(canvas)
+            if (glow > 0.01f) {
+                glowPaint.shader = RadialGradient(w / 2f, h * 0.3f, maxOf(w, h) * 0.6f,
+                    intArrayOf(Color.argb((70 * glow).toInt(), 160, 214, 255), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, w, h, glowPaint)
+            }
+            return
+        }
         canvas.drawRect(0f, 0f, w, h, basePaint)
         if (!animated) {
-            if (glow > 0.01f) {
+            if (glow > 0.01f && !paper) {
                 val c = palette.accent
                 glowPaint.shader = RadialGradient(w / 2f, h * 0.3f, maxOf(w, h) * 0.6f,
                     intArrayOf(Color.argb((90 * glow).toInt(), Color.red(c), Color.green(c), Color.blue(c)), Color.TRANSPARENT),
@@ -172,6 +189,7 @@ class AuroraBackgroundView(context: Context, private val palette: LockPalette) :
 class LockRingView(context: Context, private val palette: LockPalette) : FrameLayout(context) {
 
     private val accent = palette.accent
+    private val paper = PaperUi.active(context)
     private val d = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f * d }
@@ -194,12 +212,12 @@ class LockRingView(context: Context, private val palette: LockPalette) : FrameLa
     }
 
     fun setDanger(danger: Boolean) {
-        arcColor = if (danger) 0xFFE5484D.toInt() else accent
+        arcColor = if (danger && !paper) 0xFFE5484D.toInt() else accent
         invalidate()
     }
 
     fun playSuccess() {
-        arcColor = 0xFF3FB97A.toInt()
+        arcColor = if (paper) accent else 0xFF3FB97A.toInt()
         ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 420; interpolator = DecelerateInterpolator()
             addUpdateListener { success = it.animatedValue as Float; sweep = 110f + 250f * success; invalidate() }
@@ -207,7 +225,7 @@ class LockRingView(context: Context, private val palette: LockPalette) : FrameLa
         }
         icon.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(140).withEndAction {
             icon.setImageResource(pl.sinusoide.sinuschat.R.drawable.ic_lock_open)
-            icon.setColorFilter(0xFF3FB97A.toInt())
+            icon.setColorFilter(if (paper) accent else 0xFF3FB97A.toInt())
             icon.animate().scaleX(1.1f).scaleY(1.1f).alpha(1f).setDuration(220)
                 .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
         }.start()
@@ -231,7 +249,7 @@ class LockRingView(context: Context, private val palette: LockPalette) : FrameLa
         halo.shader = RadialGradient(cx, cy, r * 1.6f,
             intArrayOf(Color.argb((haloAlpha + 90 * success).toInt(), Color.red(hc), Color.green(hc), Color.blue(hc)), Color.TRANSPARENT),
             floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, r * 1.6f, halo)
+        if (!paper) canvas.drawCircle(cx, cy, r * 1.6f, halo)
         fill.color = palette.fill
         canvas.drawCircle(cx, cy, r, fill)
         rim.shader = LinearGradient(0f, cy - r, 0f, cy + r, palette.rimTop, palette.rimBottom, Shader.TileMode.CLAMP)
@@ -257,6 +275,7 @@ class PinFieldView(
 ) : View(context) {
 
     private val accent = palette.accent
+    private val paper = PaperUi.active(context)
 
     private val dotBorn = mutableListOf<Long>()
     private var removedAt = 0L
@@ -373,7 +392,7 @@ class PinFieldView(
     }
 
     fun flash(color: Int) {
-        stateColor = color
+        stateColor = if (paper) accent else color
         ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 900; startDelay = 150
             addUpdateListener { stateMix = it.animatedValue as Float; invalidate() }
@@ -383,7 +402,35 @@ class PinFieldView(
         invalidate()
     }
 
-    fun holdColor(color: Int) { stateColor = color; stateMix = 1f; invalidate() }
+    fun holdColor(color: Int) { stateColor = if (paper) accent else color; stateMix = 1f; invalidate() }
+
+    private fun drawRetro(canvas: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val sw = (1f + stateMix) * d
+        rect.set(sw / 2f, sw / 2f, w - sw / 2f, h - sw / 2f)
+        fill.shader = null
+        fill.color = Color.WHITE
+        canvas.drawRoundRect(rect, 2 * d, 2 * d, fill)
+        rim.shader = null
+        rim.color = if (stateMix > 0f) blend(palette.rimTop, stateColor, stateMix) else if (isSelected) RetroUi.FOCUS else palette.rimTop
+        rim.strokeWidth = sw
+        canvas.drawRoundRect(rect, 2 * d, 2 * d, rim)
+        if (!showDots) {
+            if (hasInput) {
+                dotPaint.shader = null
+                dotPaint.color = Color.BLACK
+                canvas.drawRect(8 * d, h * 0.3f, 9.5f * d, h * 0.7f, dotPaint)
+            }
+            return
+        }
+        val spacing = 13f * d
+        dotPaint.shader = null
+        dotPaint.color = Color.BLACK
+        dotPaint.alpha = 255
+        dotBorn.indices.forEach { i ->
+            canvas.drawCircle(10 * d + i * spacing, h / 2f, 3.6f * d, dotPaint)
+        }
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (palette.retro) { drawRetro(canvas); return }
@@ -422,40 +469,13 @@ class PinFieldView(
             spark.shader = RadialGradient(s.x, h / 2f, core * 4f,
                 intArrayOf(Color.argb((170 * alpha).toInt(), Color.red(c), Color.green(c), Color.blue(c)), Color.TRANSPARENT),
                 floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawCircle(s.x, h / 2f, core * 4f, spark)
+            if (!paper) canvas.drawCircle(s.x, h / 2f, core * 4f, spark)
             spark.shader = null
             val sc = palette.sparkCore
             spark.color = Color.argb((255 * alpha).toInt(), Color.red(sc), Color.green(sc), Color.blue(sc))
-            canvas.drawCircle(s.x, h / 2f, core * 0.55f, spark)
+            canvas.drawCircle(s.x, h / 2f, core * (if (paper) 0.85f else 0.55f), spark)
         }
         if (alive) postInvalidateOnAnimation()
-    }
-
-    private fun drawRetro(canvas: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        val sw = (1f + stateMix) * d
-        rect.set(sw / 2f, sw / 2f, w - sw / 2f, h - sw / 2f)
-        fill.shader = null
-        fill.color = Color.WHITE
-        canvas.drawRoundRect(rect, 2 * d, 2 * d, fill)
-        rim.shader = null
-        rim.color = if (stateMix > 0f) blend(palette.rimTop, stateColor, stateMix) else if (isSelected) RetroUi.FOCUS else palette.rimTop
-        rim.strokeWidth = sw
-        canvas.drawRoundRect(rect, 2 * d, 2 * d, rim)
-        if (!showDots) {
-            if (hasInput) {
-                dotPaint.color = Color.BLACK
-                canvas.drawRect(8 * d, h * 0.3f, 9.5f * d, h * 0.7f, dotPaint)
-            }
-            return
-        }
-        val spacing = 13f * d
-        dotPaint.shader = null
-        dotPaint.color = Color.BLACK
-        dotPaint.alpha = 255
-        dotBorn.indices.forEach { i ->
-            canvas.drawCircle(10 * d + i * spacing, h / 2f, 3.6f * d, dotPaint)
-        }
     }
 
     private fun drawDots(canvas: Canvas, w: Float, h: Float, now: Long) {
@@ -467,7 +487,7 @@ class PinFieldView(
         val seconds = now / 1e9f
 
         fun spark(x: Float, coreR: Float, glowR: Float, glowAlpha: Float, coreAlpha: Float) {
-            if (glowAlpha > 0.01f) {
+            if (glowAlpha > 0.01f && !paper) {
                 dotPaint.shader = RadialGradient(x, cy, glowR,
                     intArrayOf(Color.argb((255 * glowAlpha).toInt().coerceIn(0, 255),
                         Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor)), Color.TRANSPARENT),
@@ -549,6 +569,10 @@ class GlassKeyView(
         color = (palette.text and 0x00FFFFFF) or 0x99000000.toInt()
     }
     private val icon: Drawable? = iconRes?.let { ContextCompat.getDrawable(context, it)?.mutate() }
+    private val digitSize = digitPaint.textSize
+    private val lettersSize = lettersPaint.textSize
+    private var digitLift = 5f * d
+    private var lettersDrop = 17f * d
     private var press = 0f
     private var pressAnim: ValueAnimator? = null
 
@@ -580,7 +604,18 @@ class GlassKeyView(
             .start()
     }
 
+
     private val box = RectF()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val k = ((min(w, h) / 2f - 2 * d) / (37f * d)).coerceIn(0.5f, 1f)
+        val t = 0.55f + 0.45f * k
+        digitPaint.textSize = digitSize * t
+        lettersPaint.textSize = lettersSize * t
+        digitLift = 5f * d * t
+        lettersDrop = 17f * d * (0.4f + 0.6f * k)
+    }
 
     private fun drawRetro(canvas: Canvas) {
         val cx = width / 2f; val cy = height / 2f
@@ -637,9 +672,9 @@ class GlassKeyView(
             canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
         }
         if (digit != null) {
-            val dy = if (letters != null) -5f * d else 0f
+            val dy = if (letters != null) -digitLift else 0f
             canvas.drawText(digit, cx, cy - (digitPaint.descent() + digitPaint.ascent()) / 2f + dy, digitPaint)
-            if (letters != null) canvas.drawText(letters, cx, cy + 17f * d, lettersPaint)
+            if (letters != null) canvas.drawText(letters, cx, cy + lettersDrop, lettersPaint)
         }
         icon?.let {
             val s = (if (glass) 28f else 26f) * d

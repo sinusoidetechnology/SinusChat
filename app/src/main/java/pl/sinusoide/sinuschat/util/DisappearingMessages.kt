@@ -11,6 +11,16 @@ object DisappearingMessages {
 
     const val TRIGGER_READ = "read"
 
+    private val watchers = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    fun watch(w: () -> Unit) { watchers.add(w) }
+
+    fun unwatch(w: () -> Unit) { watchers.remove(w) }
+
+    private fun armed(rows: Int) {
+        if (rows > 0) for (w in watchers) try { w() } catch (_: Exception) {}
+    }
+
     fun setTtl(context: Context, conversationId: String, ttlMs: Long, trigger: String = TRIGGER_READ) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val e = p.edit()
@@ -137,7 +147,7 @@ object DisappearingMessages {
         row.addView(numberPicker, lp)
         row.addView(unitPicker, lp)
 
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
             .setTitle(context.getString(pl.sinusoide.sinuschat.R.string.custom_time))
             .setView(row)
             .setPositiveButton("Ustaw") { _, _ ->
@@ -156,6 +166,7 @@ object DisappearingMessages {
             try { MediaManager.deleteMessageMedia(context, m.conversationId, m.id) } catch (_: Exception) {}
             try { MediaManager.voiceCacheFile(context, m.id).delete() } catch (_: Exception) {}
         }
+        for ((conv, gone) in expired.groupBy { it.conversationId }) LocalChats.keepPlace(context, conv, gone.maxOf { it.timestampMs })
         val deleted = try { dao.deleteExpiredMessages(now) } catch (_: Exception) { 0 }
         if (deleted > 0) try { MediaManager.purgeOrphans(context) } catch (_: Exception) {}
         return deleted
@@ -166,8 +177,8 @@ object DisappearingMessages {
         if (ttl <= 0L || myHash.isEmpty()) return
         val since = getEnabledSince(context, conversationId)
         val expireAt = System.currentTimeMillis() + ttl
-        SinusChatDatabase.getInstance(context).messageDao()
-            .setExpiryForIncoming(conversationId, myHash, since, expireAt)
+        armed(SinusChatDatabase.getInstance(context).messageDao()
+            .setExpiryForIncoming(conversationId, myHash, since, expireAt))
     }
 
     fun applyOnReadAck(context: Context, conversationId: String, myHash: String, uptoMs: Long) {
@@ -175,7 +186,7 @@ object DisappearingMessages {
         if (ttl <= 0L || myHash.isEmpty() || uptoMs <= 0L) return
         val since = getEnabledSince(context, conversationId)
         val expireAt = System.currentTimeMillis() + ttl
-        SinusChatDatabase.getInstance(context).messageDao()
-            .setExpiryForReadOutgoing(conversationId, myHash, since, uptoMs, expireAt)
+        armed(SinusChatDatabase.getInstance(context).messageDao()
+            .setExpiryForReadOutgoing(conversationId, myHash, since, uptoMs, expireAt))
     }
 }

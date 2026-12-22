@@ -9,7 +9,6 @@ import android.net.Uri
 import android.util.Log
 import android.view.View
 import android.widget.GridLayout
-import androidx.appcompat.app.AlertDialog
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import java.io.File
 import java.io.FileOutputStream
@@ -61,8 +60,9 @@ object AvatarHelper {
     }
 
     fun setContactColor(context: Context, hash: String, color: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString("color_$hash", color).apply()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (BlockList.isBlocked(context, hash) && prefs.contains("color_$hash")) return
+        prefs.edit().putString("color_$hash", color).apply()
     }
 
     fun versionedUrl(url: String, versionMs: Long = System.currentTimeMillis()): String {
@@ -292,7 +292,8 @@ object AvatarHelper {
                 shape.shape = GradientDrawable.OVAL
                 shape.setColor(Color.parseColor(color))
                 if (color == currentColor) {
-                    shape.setStroke((3 * dp).toInt(), Color.WHITE)
+                    shape.setStroke((3 * dp).toInt(),
+                        if (ThemeManager.isPaper(context)) pl.sinusoide.sinuschat.ui.PaperUi.INK else Color.WHITE)
                 }
                 background = shape
                 setOnClickListener { onPicked(color) }
@@ -300,7 +301,9 @@ object AvatarHelper {
             grid.addView(btn)
         }
 
-        AlertDialog.Builder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperUi.keepColour(grid)
+        pl.sinusoide.sinuschat.ui.PaperShape.keep(grid)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
             .setTitle(title)
             .setView(grid)
             .setPositiveButton(context.getString(pl.sinusoide.sinuschat.R.string.done), null)

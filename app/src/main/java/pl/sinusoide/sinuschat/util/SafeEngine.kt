@@ -32,7 +32,8 @@ object SafeEngine {
         SHARE_GROUP_INVITE(R.string.safe_share_title, R.string.safe_share_group_msg, R.string.safe_share_action),
         CLOUD_BACKUP(R.string.safe_backup_title, R.string.safe_backup_msg, R.string.safe_backup_action),
         TOR_MODEL_DOWNLOAD(R.string.safe_tor_model_title, R.string.safe_tor_model_msg, R.string.safe_tor_model_action),
-        TOR_CALL(R.string.safe_tor_call_title, R.string.safe_tor_call_msg, R.string.safe_tor_call_action)
+        TOR_CALL(R.string.safe_tor_call_title, R.string.safe_tor_call_msg, R.string.safe_tor_call_action),
+        CALL_IP_EXPOSE(R.string.safe_call_ip_title, R.string.safe_call_ip_msg, R.string.safe_call_ip_action)
     }
 
     fun isEnabled(activity: Activity): Boolean = NotificationPrefs.safetyPrompts(activity)
@@ -184,7 +185,7 @@ object SafeEngine {
             f.card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
                 .setInterpolator(DecelerateInterpolator(1.6f)).start()
         }
-        try { f.dialog.show() } catch (_: Exception) {}
+        try { f.dialog.show(); pl.sinusoide.sinuschat.ui.PaperUi.dialog(f.dialog) } catch (_: Exception) {}
     }
 
     class Action(val label: String, val filled: Boolean = false, val keepOpen: Boolean = false, val run: () -> Unit)

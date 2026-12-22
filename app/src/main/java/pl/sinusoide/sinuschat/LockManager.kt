@@ -77,6 +77,8 @@ object LockManager {
     private const val KEY_SHUFFLE       = "shuffle_keypad"
     private const val KEY_PIN_LEN       = "pin_length"
     private const val KEY_DURESS_LEN    = "duress_length"
+    private const val KEY_DECOY_PIN     = "decoy_pin_hash"
+    private const val KEY_DECOY_LEN     = "decoy_length"
     private const val MAX_ATTEMPTS = 10
 
     private fun prefs(ctx: Context): SharedPreferences =
@@ -113,6 +115,7 @@ object LockManager {
 
     fun pinLength(ctx: Context): Int = prefs(ctx).getInt(KEY_PIN_LEN, 0)
     fun duressLength(ctx: Context): Int = prefs(ctx).getInt(KEY_DURESS_LEN, 0)
+    fun decoyLength(ctx: Context): Int = prefs(ctx).getInt(KEY_DECOY_LEN, 0)
 
     fun rememberPinLength(ctx: Context, length: Int) {
         if (pinLength(ctx) != length) prefs(ctx).edit().putInt(KEY_PIN_LEN, length).apply()
@@ -140,8 +143,10 @@ object LockManager {
         prefs(ctx).edit()
             .remove(KEY_PIN)
             .remove(KEY_DURESS_PIN)
+            .remove(KEY_DECOY_PIN)
             .remove(KEY_PIN_LEN)
             .remove(KEY_DURESS_LEN)
+            .remove(KEY_DECOY_LEN)
             .putBoolean(KEY_ENABLED, false)
             .putBoolean(KEY_BIO, false)
             .putBoolean(KEY_DURESS_ENABLED, false)
@@ -201,6 +206,25 @@ object LockManager {
     fun verifyDuressPin(ctx: Context, pin: String): Boolean {
         if (!isDuressEnabled(ctx)) return false
         return checkVerifier(ctx, KEY_DURESS_PIN, LABEL_DURESS, pin)
+    }
+
+    fun hasDecoyPin(ctx: Context): Boolean =
+        prefs(ctx).getString(KEY_DECOY_PIN, null) != null
+
+    fun setDecoyPin(ctx: Context, pin: String) {
+        prefs(ctx).edit()
+            .putString(KEY_DECOY_PIN, verifier(LABEL_DECOY, pin))
+            .putInt(KEY_DECOY_LEN, pin.length)
+            .commit()
+    }
+
+    fun removeDecoyPin(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_DECOY_PIN).remove(KEY_DECOY_LEN).commit()
+    }
+
+    fun verifyDecoyPin(ctx: Context, pin: String): Boolean {
+        if (!hasDecoyPin(ctx)) return false
+        return checkVerifier(ctx, KEY_DECOY_PIN, LABEL_DECOY, pin)
     }
 
     fun isWipeOnFailEnabled(ctx: Context): Boolean =
@@ -292,6 +316,7 @@ object LockManager {
     fun maxAttempts(): Int = MAX_ATTEMPTS
 
     fun wipeAllChats(ctx: Context) {
+        pl.sinusoide.sinuschat.decoy.Decoy.wipe(ctx)
         pl.sinusoide.sinuschat.messenger.PendingLink.clear()
         pl.sinusoide.sinuschat.util.ChatBubbles.clear(ctx)
         pl.sinusoide.sinuschat.util.Drafts.wipe(ctx)
@@ -396,6 +421,7 @@ object LockManager {
     private const val MAC_PREFIX = "m1:"
     private const val LABEL_PIN = "pin"
     private const val LABEL_DURESS = "duress"
+    private const val LABEL_DECOY = "decoy"
 
     private fun pinMac(label: String, pin: String): String? = try {
         val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

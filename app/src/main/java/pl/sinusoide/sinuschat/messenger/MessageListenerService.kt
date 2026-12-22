@@ -56,6 +56,8 @@ class MessageListenerService : Service() {
         private const val RING_HOLD_MS     = 60_000L
         private const val IDLE_CHECK_MS    = 2_000L
         private const val WAKE_BURST_MS    = 60_000L
+        private const val TOR_WAIT_MS      = 90_000L
+        private const val TOR_RETRY_MS     = 6_000L
 
         @Volatile var currentlyOpenConversationId: String? = null
 
@@ -235,6 +237,8 @@ class MessageListenerService : Service() {
     private var seenVisible = false
     private var hiddenAt = 0L
     private val pollsInFlight = java.util.concurrent.atomic.AtomicInteger()
+    private val pollRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pollAgain = false
 
     private val inbox = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val seenFrames = object : LinkedHashMap<String, Long>(256, 0.75f, false) {
@@ -259,6 +263,7 @@ class MessageListenerService : Service() {
                 pl.sinusoide.sinuschat.pclink.PcLinkServer.connectedCount() > 0 ||
                 now < ringHoldUntil ||
                 pollsInFlight.get() > 0 ||
+                torCatchingUp(now) ||
                 now - lastWakeMs < FCM_LINGER_MS ||
                 (hiddenAt != 0L && now - hiddenAt < FCM_BG_LINGER_MS)
             if (needed) {
@@ -268,6 +273,38 @@ class MessageListenerService : Service() {
             Log.d(TAG, "Tryb Google: nic więcej do odebrania — usługa kończy")
             leaveForeground()
             stopSelfResult(lastStartId)
+        }
+    }
+
+    @Volatile private var wakeServed = true
+    @Volatile private var lastPollTry = 0L
+    private var torHooked = false
+
+    private fun torCatchingUp(now: Long): Boolean {
+        if (wakeServed || !pl.sinusoide.sinuschat.util.PrivacySettings.isTorEnabled(this)) return false
+        if (now - lastWakeMs > TOR_WAIT_MS) return false
+        if (!pollRunning.get() && now - lastPollTry >= TOR_RETRY_MS) retryAfterWake()
+        return true
+    }
+
+    private fun retryAfterWake() {
+        if (wakeServed) return
+        if (!WebSocketManager.isConnected()) WebSocketManager.reconnectNow()
+        pollPendingMessages()
+    }
+
+    private fun waitForTor() {
+        wakeServed = false
+        if (!pl.sinusoide.sinuschat.util.PrivacySettings.isTorEnabled(this)) return
+        if (!inForeground) goForeground()
+        if (torHooked || pl.sinusoide.sinuschat.tor.TorManager.isReady) return
+        torHooked = true
+        trace("wait tor")
+        pl.sinusoide.sinuschat.tor.TorManager.onReady {
+            mainHandler.post {
+                torHooked = false
+                if (isRunning) { trace("tor ready"); retryAfterWake() }
+            }
         }
     }
 
@@ -405,6 +442,7 @@ class MessageListenerService : Service() {
         }
 
         if (intent?.action == ACTION_POLL_NOW && myPhoneHash.isNotEmpty()) {
+            if (onDemand(this) && !pl.sinusoide.sinuschat.SinusApp.isForeground) waitForTor()
             briefWake(KEEPALIVE_WAKE_MS)
             scheduleWatchdog()
             val live = WebSocketManager.isConnected()
@@ -629,6 +667,7 @@ class MessageListenerService : Service() {
             return
         }
         val src = when {
+            frame.optBoolean("_vault") -> "vault"
             frame.optBoolean("_inbox") -> "inbox"
             frame.has(RETRY_FIELD) -> "retry"
             frame.optBoolean("_poll") -> "poll"
@@ -661,6 +700,7 @@ class MessageListenerService : Service() {
             }
         } else frame
         if (frame.optString("type") == "message" || frame.optString("kind") == "sealed") json.put("_src", src)
+        if (pl.sinusoide.sinuschat.decoy.Decoy.divert(this, frame, json)) return
         val sealedKind = json.optString("kind")
         val sealedGroup = json.optBoolean("sealed", false) && GroupRepository.isGroup(json.optString("conversationId"))
         if (sealedGroup && sealedKind == HiddenGroups.KIND_SYNC && HiddenGroups.isHidden(json.optString("conversationId"))) {
@@ -840,9 +880,10 @@ class MessageListenerService : Service() {
                 pl.sinusoide.sinuschat.call.CallFrameKeys.decode(json.optString(pl.sinusoide.sinuschat.call.CallFrameKeys.FIELD_KEY))
                     ?.let { pl.sinusoide.sinuschat.call.CallFrameKeys.put(convId, it) }
                 val fromName = pl.sinusoide.sinuschat.util.ContactCache.getName(this, fromHash) ?: getString(R.string.caller_unknown)
+                val preview = isVideo && json.optBoolean("pv", false) && !isConversationRequest(convId)
                 AppExecutor.main {
                     pl.sinusoide.sinuschat.call.CallNotifier.showIncomingCall(
-                        this, convId, fromHash, fromName, isVideo, offerSDP
+                        this, convId, fromHash, fromName, isVideo, offerSDP, preview
                     )
                 }
                 pl.sinusoide.sinuschat.pclink.PcLinkCalls.onIncoming(this, convId, fromHash, fromName, isVideo, offerSDP)
@@ -1014,6 +1055,12 @@ class MessageListenerService : Service() {
             return
         }
 
+        if (content && msgId.isNotEmpty() && pl.sinusoide.sinuschat.util.DeleteGuard.isTombstoned(
+                this, convId, senderHash, msgId.substringBefore(MessageRepository.RESEND_MARK))) {
+            outcome("drop-deleted")
+            return
+        }
+
         pl.sinusoide.sinuschat.util.BlockList.clearBlockedByThem(this, senderHash)
         pl.sinusoide.sinuschat.util.BlockList.clearDeleted(this, senderHash)
 
@@ -1089,7 +1136,7 @@ class MessageListenerService : Service() {
                             } catch (e: Exception) {
                                 val (replyId, replyText) = groupReply(replyRaw)
                                 val tr = pl.sinusoide.sinuschat.util.Translations.parse(replyRaw)
-                                MessageEntity(
+                                Accounts.receive(this, MessageEntity(
                                     id = pendingMsgId, conversationId = convId,
                                     senderHash = senderHash, text = text,
                                     timestampMs = item.timestamp,
@@ -1098,7 +1145,7 @@ class MessageListenerService : Service() {
                                     replyToId = replyId,
                                     replyToText = replyText,
                                     trOrig = tr?.orig, trFrom = tr?.from, trTo = tr?.to
-                                )
+                                ), replyRaw)
                             }
                             MessageRepository.insertIncomingMessageBlocking(this, entity)
                             maybeNotify(convId, senderHash, entity)
@@ -1317,7 +1364,7 @@ class MessageListenerService : Service() {
                     }
                     val (replyId, replyText) = groupReply(side)
                     val tr = pl.sinusoide.sinuschat.util.Translations.parse(side)
-                    val entity = MessageEntity(
+                    val entity = Accounts.receive(this, MessageEntity(
                         id = msgId,
                         conversationId = convId,
                         senderHash = senderHash,
@@ -1328,7 +1375,7 @@ class MessageListenerService : Service() {
                         replyToId = replyId,
                         replyToText = replyText,
                         trOrig = tr?.orig, trFrom = tr?.from, trTo = tr?.to
-                    )
+                    ), side)
                     MessageRepository.insertIncomingMessageBlocking(this, entity)
                     outcome("ok")
                     MessageRepository.publishDelivered(this, convId, myPhoneHash, ts)
@@ -1551,7 +1598,7 @@ class MessageListenerService : Service() {
         if (type == MessageEntity.TYPE_ATTACHMENT && !viewOnce) {
             pl.sinusoide.sinuschat.util.VideoThumbs.saveFromPayload(this, convId, entity.id, attachmentName.orEmpty(), src)
         }
-        return entity
+        return Accounts.receive(this, entity, innerJson)
     }
 
     private fun opens(payload: JSONObject, secret: ByteArray?): Boolean {
@@ -1755,17 +1802,27 @@ class MessageListenerService : Service() {
             pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "pending", "pominięte, baza zamknięta")
             return
         }
+        if (!pollRunning.compareAndSet(false, true)) { pollAgain = true; return }
         pollsInFlight.incrementAndGet()
+        lastPollTry = android.os.SystemClock.elapsedRealtime()
         AppExecutor.io {
             try {
                 for (raw in pl.sinusoide.sinuschat.util.LockedInbox.drain(this)) {
                     try { handleIncoming(JSONObject(raw).put("_inbox", true)) } catch (_: Exception) {}
+                }
+                while (true) {
+                    val batch = pl.sinusoide.sinuschat.decoy.DecoyVault.drain(this)
+                    if (batch.isEmpty()) break
+                    for (raw in batch) {
+                        try { handleIncoming(JSONObject(raw).put("_vault", true)) } catch (_: Exception) {}
+                    }
                 }
                 val arr = ApiClient.getArray("/api/messages/pending?confirm=1", this) ?: run {
                     pl.sinusoide.sinuschat.util.LinkLog.addThrottled(this, "pending", "pobranie kolejki nieudane")
                     trace("poll fail")
                     return@io
                 }
+                wakeServed = true
                 if (arr.length() > 0) trace("poll ${arr.length()}")
                 try {
                     for (i in 0 until arr.length()) {
@@ -1779,7 +1836,9 @@ class MessageListenerService : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "polling error", e)
             } finally {
+                pollRunning.set(false)
                 pollsInFlight.decrementAndGet()
+                if (pollAgain) { pollAgain = false; AppExecutor.main { pollPendingMessages() } }
             }
         }
     }
@@ -1799,7 +1858,7 @@ class MessageListenerService : Service() {
     private fun isRepeatedFrame(frame: JSONObject): Boolean {
         val type = frame.optString("type")
         if (type != "message" && !(type.isEmpty() && frame.has("payloadB64"))) return false
-        if (frame.optBoolean("eph", false) || frame.has(RETRY_FIELD)) return false
+        if (frame.optBoolean("eph", false) || frame.has(RETRY_FIELD) || frame.optBoolean("_vault")) return false
         val id = frame.optString("id").ifEmpty { return false }.removeSuffix("_" + myPhoneHash.take(16))
         val key = frame.optString("conversationId") + "|" + id
         synchronized(seenFrames) {
@@ -1831,6 +1890,12 @@ class MessageListenerService : Service() {
     }
 
     private fun autoFetchMedia(entity: MessageEntity) {
+        if (entity.type == "voice" && !entity.isSystemMessage && entity.senderHash.isNotEmpty() &&
+            entity.senderHash != myPhoneHash && !entity.fileId.isNullOrEmpty() &&
+            pl.sinusoide.sinuschat.util.NetworkSettings.canDownloadNow(this)) {
+            AttachmentDownloader.fetchVoice(this, entity, auto = true)
+            return
+        }
         if (entity.type != MessageEntity.TYPE_ATTACHMENT || entity.viewOnce || entity.isSystemMessage) return
         if (entity.senderHash.isEmpty() || entity.senderHash == myPhoneHash) return
         if (entity.fileId.isNullOrEmpty() || entity.fileKey.isNullOrEmpty()) return

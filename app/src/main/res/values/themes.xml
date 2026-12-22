@@ -70,6 +70,8 @@
     </style>
     <style name="SinusChat_BottomSheetStyle" parent="Widget.Material3.BottomSheet.Modal">
         <item name="backgroundTint">?attr/sinuschat_sheet</item>
+        <item name="behavior_peekHeight">4000dp</item>
+        <item name="behavior_skipCollapsed">true</item>
     </style>
 
     <style name="Theme.SinusChat.Launch" parent="Base.Theme.SinusChat">
@@ -80,6 +82,15 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/sinuschat_background</item>
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_transparent</item>
+    </style>
+
+    <style name="Theme.SinusChat.Launch.Paper" parent="Theme.SinusChat.Launch">
+        <item name="android:windowBackground">@color/paper_sheet</item>
+        <item name="android:statusBarColor">@color/paper_sheet</item>
+        <item name="android:navigationBarColor">@color/paper_sheet</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/paper_sheet</item>
     </style>
 
     <style name="Theme.SinusChat" parent="Base.Theme.SinusChat">
@@ -110,6 +121,41 @@
         <item name="sinuschat_text_primary">#FFFFFF</item>
         <item name="sinuschat_text_secondary">#B8FFFFFF</item>
         <item name="sinuschat_text_muted">#85FFFFFF</item>
+    </style>
+
+    <style name="ShapeAppearance.SinusChat.Retro" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+
+    <style name="Theme.SinusChat.Dialog.Retro" parent="Theme.SinusChat.Dialog">
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="dialogCornerRadius">6dp</item>
+    </style>
+
+    <style name="Theme.SinusChat.Retro" parent="Theme.SinusChat.Flow">
+        <item name="android:windowBackground">@color/aero_backdrop_base</item>
+        <item name="materialAlertDialogTheme">@style/Theme.SinusChat.Dialog.Retro</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.SinusChat.Retro</item>
+        <item name="colorPrimary">#3C9BEA</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="sinuschat_background_solid">#0B3B78</item>
+        <item name="sinuschat_surface">#1AFFFFFF</item>
+        <item name="sinuschat_surface_variant">#21FFFFFF</item>
+        <item name="sinuschat_surface_elevated">#1FFFFFFF</item>
+        <item name="sinuschat_sheet">#F70B2F5E</item>
+        <item name="sinuschat_border">#3DFFFFFF</item>
+        <item name="sinuschat_bubble_other">#2EFFFFFF</item>
+        <item name="sinuschat_text_secondary">#C7FFFFFF</item>
+        <item name="sinuschat_text_muted">#99FFFFFF</item>
     </style>
 
     <style name="Theme.SinusChat.Light" parent="Theme.Material3.Light.NoActionBar">
@@ -147,40 +193,41 @@
         <item name="sinuschat_text_muted">#556479</item>
     </style>
 
-    <style name="ShapeAppearance.SinusChat.Retro" parent="">
-        <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">4dp</item>
-    </style>
-
-    <style name="Theme.SinusChat.Dialog.Retro" parent="Theme.SinusChat.Dialog">
-        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="dialogCornerRadius">6dp</item>
-    </style>
-
-    <style name="Theme.SinusChat.Retro" parent="Theme.SinusChat.Light">
-        <item name="materialAlertDialogTheme">@style/Theme.SinusChat.Dialog.Retro</item>
-        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerSmall">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.SinusChat.Retro</item>
-        <item name="colorPrimary">#2470C8</item>
+    <style name="Theme.SinusChat.Paper" parent="Theme.SinusChat.Light">
+        <item name="colorPrimary">#141414</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="sinuschat_background">#E4EDF8</item>
-        <item name="sinuschat_background_solid">#E4EDF8</item>
-        <item name="sinuschat_surface">#F5F9FD</item>
-        <item name="sinuschat_surface_variant">#D6E8F8</item>
+        <item name="colorPrimaryContainer">#141414</item>
+        <item name="colorOnPrimaryContainer">#FFFFFF</item>
+        <item name="colorPrimaryInverse">#FFFFFF</item>
+        <item name="colorSecondary">#2B2B2B</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E2E2E2</item>
+        <item name="colorOnSecondaryContainer">#141414</item>
+        <item name="colorTertiary">#2B2B2B</item>
+        <item name="colorOnTertiary">#FFFFFF</item>
+        <item name="colorTertiaryContainer">#E2E2E2</item>
+        <item name="colorOnTertiaryContainer">#141414</item>
+        <item name="colorError">#141414</item>
+        <item name="colorOnError">#FFFFFF</item>
+        <item name="colorOutline">#2B2B2B</item>
+        <item name="colorOutlineVariant">#C9C9C9</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FFFFFF</item>
+        <item name="colorSurfaceContainerHighest">#FFFFFF</item>
+        <item name="elevationOverlayEnabled">false</item>
+        <item name="sinuschat_background">#FFFFFF</item>
+        <item name="sinuschat_background_solid">#FFFFFF</item>
+        <item name="sinuschat_surface">#FFFFFF</item>
+        <item name="sinuschat_surface_variant">#FFFFFF</item>
         <item name="sinuschat_surface_elevated">#FFFFFF</item>
-        <item name="sinuschat_sheet">#F5F9FD</item>
-        <item name="sinuschat_border">#A5BCD9</item>
+        <item name="sinuschat_sheet">#FFFFFF</item>
+        <item name="sinuschat_border">#2B2B2B</item>
         <item name="sinuschat_bubble_other">#FFFFFF</item>
-        <item name="sinuschat_text_primary">#1B2B40</item>
-        <item name="sinuschat_text_secondary">#46607F</item>
-        <item name="sinuschat_text_muted">#58708C</item>
+        <item name="sinuschat_text_primary">#141414</item>
+        <item name="sinuschat_text_secondary">#4A4A4A</item>
+        <item name="sinuschat_text_muted">#5C5C5C</item>
     </style>
 
     <style name="Theme.SinusChat.Dynamic" parent="Theme.Material3.DayNight.NoActionBar">
@@ -214,6 +261,12 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="ThemeOverlay.SinusChat.OnDark" parent="">
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorControlActivated">#FFFFFF</item>
+        <item name="android:colorControlNormal">#FFFFFF</item>
     </style>
 
     <style name="ThemeOverlay.SinusChat.Translucent" parent="">

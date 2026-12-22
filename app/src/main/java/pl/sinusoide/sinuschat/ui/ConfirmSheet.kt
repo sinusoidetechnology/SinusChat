@@ -11,7 +11,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 
 object ConfirmSheet {
@@ -31,7 +31,7 @@ object ConfirmSheet {
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val d = activity.resources.displayMetrics.density
-        val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
         var confirmed = false
 
         val root = LinearLayout(activity).apply {

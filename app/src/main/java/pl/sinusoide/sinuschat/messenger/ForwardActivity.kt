@@ -124,7 +124,14 @@ class ForwardActivity : AppCompatActivity() {
     private var preview: View? = null
 
     private val lockLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (!DbKeyManager.needsPinUnlock(this)) start() else finish()
+        if (DbKeyManager.needsPinUnlock(this)) {
+            finish()
+            return@registerForActivityResult
+        }
+        start()
+        try {
+            (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(taskId, 0)
+        } catch (_: Exception) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -197,6 +204,10 @@ class ForwardActivity : AppCompatActivity() {
             if (m.size > ForwardSender.MAX_BYTES) { notes += getString(R.string.forward_too_large, m.name); continue }
             out += m
         }
+        if (out.count { it is ForwardSender.Item.Media && it.isImage } >= 2) {
+            val album = java.util.UUID.randomUUID().toString()
+            for (i in out.indices) (out[i] as? ForwardSender.Item.Media)?.takeIf { it.isImage }?.let { out[i] = it.copy(album = album) }
+        }
         val text = sharedText()
         var comment: String? = null
         if (!text.isNullOrBlank()) {
@@ -217,13 +228,15 @@ class ForwardActivity : AppCompatActivity() {
                 MessageEntity.TYPE_ATTACHMENT -> {
                     val name = m.attachmentName ?: ""
                     val file = MediaManager.getMediaFile(this, m.conversationId, m.id, name)
-                    if (file.exists() && file.length() > 0) out += ForwardSender.chatMedia(file, name) else missing = true
+                    if (file.exists() && file.length() > 0) out += ForwardSender.chatMedia(file, name).copy(album = m.albumId)
+                    else missing = true
                 }
                 MessageEntity.TYPE_VOICE -> {
                     val url = m.fileId
                     if (url.isNullOrEmpty()) missing = true
                     else out += ForwardSender.Item.Voice(m.id, url, m.attachmentName ?: "0s", m.fileKey)
                 }
+                MessageEntity.TYPE_ACCOUNT -> Accounts.of(m)?.let { out += ForwardSender.Item.Account(it) }
                 else -> if (m.text.isNotBlank()) out += ForwardSender.Item.Text(m.text)
             }
         }
@@ -252,6 +265,7 @@ class ForwardActivity : AppCompatActivity() {
             R.plurals.forward_videos to media.count { it.isVideo },
             R.plurals.forward_files to media.count { !it.isImage && !it.isVideo },
             R.plurals.forward_voices to list.count { it is ForwardSender.Item.Voice },
+            R.plurals.forward_accounts to list.count { it is ForwardSender.Item.Account },
             R.plurals.forward_texts to list.count { it is ForwardSender.Item.Text },
         ).filter { it.second > 0 }.map { (res, n) -> resources.getQuantityString(res, n, n) }
         if (parts.isEmpty()) return ""
@@ -639,6 +653,12 @@ class ForwardActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10f) })
         }
         if (voices.size > 2) card.addView(moreText("+${voices.size - 2}"))
+        val accounts = items.count { it is ForwardSender.Item.Account }
+        repeat(minOf(accounts, 2)) {
+            card.addView(fileRow(R.drawable.ic_key, getString(R.string.acct_title), null),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10f) })
+        }
+        if (accounts > 2) card.addView(moreText("+${accounts - 2}"))
         texts.take(2).forEach {
             card.addView(quote(it.text), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10f) })
         }

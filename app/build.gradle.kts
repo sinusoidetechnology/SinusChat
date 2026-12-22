@@ -12,11 +12,16 @@ val localProps = Properties().apply {
 
 fun fcmProp(key: String) = (localProps.getProperty(key) ?: "").trim().replace("\"", "")
 
+val appLocales: List<String> = listOf("pl") + (file("src/main/res").listFiles() ?: emptyArray())
+    .filter { it.isDirectory && it.name.matches(Regex("values-[a-z]{2}(-r[A-Z]{2})?")) && File(it, "strings.xml").exists() }
+    .map { it.name.removePrefix("values-") }
+    .sorted()
+
 android {
     namespace = "pl.sinusoide.sinuschat"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
+            minorApiLevel = 2
         }
     }
     ndkVersion = "30.0.16248370"
@@ -25,8 +30,8 @@ android {
         applicationId = "pl.sinusoide.sinuschat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.5.1"
+        versionCode = 31
+        versionName = "1.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val testServer = project.hasProperty("testserver")
@@ -88,18 +93,20 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("task", "tflite", "bin", "litertlm")
+        noCompress += listOf("task", "tflite", "litertlm")
+        localeFilters += appLocales
     }
 
     packaging {
         resources {
             excludes += setOf(
                 "META-INF/LICENSE", "META-INF/NOTICE",
-                "*.dylib", "**/*.dylib", "*.dll", "**/*.dll"
+                "*.dylib", "**/*.dylib", "*.dll", "**/*.dll",
+                "org/bouncycastle/pqc/crypto/picnic/**"
             )
         }
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
             excludes += setOf("**/libsignal_jni_testing.so")
             pickFirsts += setOf("lib/arm64-v8a/libc++_shared.so")
         }
@@ -130,6 +137,7 @@ dependencies {
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.3")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.window:window:1.4.0")
     implementation("androidx.coordinatorlayout:coordinatorlayout:1.2.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
 
@@ -142,15 +150,15 @@ dependencies {
 
     implementation("androidx.biometric:biometric:1.1.0")
 
-    implementation("com.google.firebase:firebase-messaging:24.1.0")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
 
-    implementation("org.signal:libsignal-android:0.101.1")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
-    implementation("org.conscrypt:conscrypt-android:2.6.0")
+    implementation("org.signal:libsignal-android:0.110.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
 
     implementation("pl.sinusoide.sinuschat:link:1.0")
 
-    implementation("io.github.webrtc-sdk:android:144.7559.04")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("com.google.crypto.tink:tink-android:1.24.0")
@@ -158,7 +166,7 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 
-    implementation("com.googlecode.libphonenumber:libphonenumber:8.13.50")
+    implementation("com.googlecode.libphonenumber:libphonenumber:9.0.46")
 
     implementation("com.github.bumptech.glide:glide:4.16.0")
 
@@ -166,7 +174,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
-    implementation("net.zetetic:sqlcipher-android:4.17.0")
+    implementation("net.zetetic:sqlcipher-android:4.22.0")
     implementation("androidx.sqlite:sqlite:2.4.0")
 
     implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.7.0")
@@ -176,8 +184,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
 
-    implementation("info.guardianproject:tor-android:0.4.9.14")
-    implementation("info.guardianproject:jtorctl:0.4.5.7")
+    implementation("info.guardianproject:tor-android:0.4.9.18.1")
 
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.media3:media3-transformer:1.11.1")

@@ -21,7 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import pl.sinusoide.sinuschat.crypto.DbCrypto
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
@@ -71,6 +71,10 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
     private lateinit var duressTitle: TextView
     private lateinit var duressRemoveRow: View
     private lateinit var duressRemoveDivider: View
+    private lateinit var decoyIcon: ImageView
+    private lateinit var decoyTitle: TextView
+    private lateinit var decoyExtra: List<View>
+    private lateinit var decoyChatsDesc: TextView
     private lateinit var wipeSwitch: MaterialSwitch
     private lateinit var autoSwitch: MaterialSwitch
     private lateinit var shuffleSwitch: MaterialSwitch
@@ -285,6 +289,25 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
             addView(duressRemoveRow)
 
             addView(divider())
+            val decoyRow = navRow(R.drawable.ic_visibility_off, cAccent, getString(R.string.lock_decoy),
+                getString(R.string.lock_decoy_desc), cPrimary) { onDecoyClicked() }
+            decoyIcon = decoyRow.findViewWithTag("icon")
+            decoyTitle = decoyRow.findViewWithTag("title")
+            addView(decoyRow)
+            val chatsDivider = divider()
+            addView(chatsDivider)
+            val chatsRow = navRow(R.drawable.ic_chat, cAccent, getString(R.string.lock_decoy_chats),
+                getString(R.string.lock_decoy_chats_desc, 0), cPrimary) { onDecoyChats() }
+            decoyChatsDesc = chatsRow.findViewWithTag("subtitle")
+            addView(chatsRow)
+            val removeDivider = divider()
+            addView(removeDivider)
+            val removeRow = navRow(R.drawable.ic_visibility, cRed, getString(R.string.lock_decoy_remove),
+                getString(R.string.lock_decoy_remove_desc), cRed) { onRemoveDecoy() }
+            addView(removeRow)
+            decoyExtra = listOf(chatsDivider, chatsRow, removeDivider, removeRow)
+
+            addView(divider())
             val wipeRow = switchRow(R.drawable.ic_danger, cRed,
                 getString(R.string.reset_after_10_attempts), getString(R.string.reset_after_10_attempts_desc)) { checked ->
                 onWipeToggled(checked)
@@ -351,6 +374,18 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
         duressRemoveDivider.visibility = duressRemoveRow.visibility
         stylePill(pillDuress, getString(if (duress) R.string.lock_pill_duress_on else R.string.lock_pill_duress_off),
             if (duress) cYellow else cSecondary)
+
+        val decoy = pl.sinusoide.sinuschat.decoy.Decoy.isConfigured(this) && !DbKeyManager.isDecoySession()
+        decoyTitle.text = getString(if (decoy) R.string.lock_decoy_change else R.string.lock_decoy)
+        decoyIcon.setImageResource(if (decoy) R.drawable.ic_changecode else R.drawable.ic_visibility_off)
+        decoyExtra.forEach { it.visibility = if (decoy) View.VISIBLE else View.GONE }
+        if (decoy) {
+            val app = applicationContext
+            pl.sinusoide.sinuschat.util.AppExecutor.io {
+                val n = pl.sinusoide.sinuschat.decoy.Decoy.chats(app).size
+                runOnUiThread { if (!isFinishing) decoyChatsDesc.text = getString(R.string.lock_decoy_chats_desc, n) }
+            }
+        }
 
         setSilently(wipeSwitch, LockManager.isWipeOnFailEnabled(this))
 
@@ -423,6 +458,41 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun confirmReal(action: () -> Unit) {
+        onAuthSuccess = action
+        authLauncher.launch(Intent(this, ScreenLockActivity::class.java)
+            .putExtra(ScreenLockActivity.EXTRA_MODE, ScreenLockActivity.MODE_CONFIRM))
+    }
+
+    private fun onDecoyClicked() {
+        val configured = pl.sinusoide.sinuschat.decoy.Decoy.isConfigured(this) && !DbKeyManager.isDecoySession()
+        confirmReal {
+            if (configured) ScreenLockActivity.start(this, ScreenLockActivity.MODE_SET_DECOY)
+            else startActivity(Intent(this, pl.sinusoide.sinuschat.decoy.DecoyChatsActivity::class.java))
+        }
+    }
+
+    private fun onDecoyChats() {
+        confirmReal {
+            startActivity(Intent(this, pl.sinusoide.sinuschat.decoy.DecoyChatsActivity::class.java)
+                .putExtra(pl.sinusoide.sinuschat.decoy.DecoyChatsActivity.EXTRA_EDIT, true))
+        }
+    }
+
+    private fun onRemoveDecoy() {
+        confirmReal {
+            val app = applicationContext
+            pl.sinusoide.sinuschat.util.AppExecutor.io {
+                val ok = pl.sinusoide.sinuschat.decoy.Decoy.disable(app)
+                runOnUiThread {
+                    refresh()
+                    if (ok) PopupHelper.showSuccess(this, getString(R.string.lock_decoy_removed))
+                    else PopupHelper.showError(this, getString(R.string.lock_decoy_failed))
+                }
+            }
+        }
+    }
+
     private fun onRemoveDuress() {
         onAuthSuccess = {
             LockManager.removeDuressPin(this)
@@ -461,7 +531,10 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
             pl.sinusoide.sinuschat.util.AppExecutor.io {
                 val ok = !DbKeyManager.isEnabled(appCtx) ||
                     (DbKeyManager.cachedKey() != null && DbKeyManager.rewrapWithCachedKey(appCtx, ""))
-                if (ok) LockManager.removePin(appCtx)
+                if (ok) {
+                    pl.sinusoide.sinuschat.decoy.Decoy.disable(appCtx)
+                    LockManager.removePin(appCtx)
+                }
                 runOnUiThread {
                     if (ok) {
                         PopupHelper.showSuccess(this, getString(R.string.lock_disabled_msg))
@@ -475,7 +548,7 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
     }
 
     private fun chooseRelock() {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = sheetHead(R.drawable.ic_lock_clock, cAccent, getString(R.string.lock_auto_title),
             getString(R.string.lock_auto_sheet_desc))
         val labels = resources.getStringArray(R.array.lock_auto_options)
@@ -624,7 +697,7 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
     }
 
     private fun confirmSheet(icon: Int, color: Int, title: String, desc: String, action: String, onConfirm: () -> Unit) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val root = sheetHead(icon, color, title, desc)
         root.addView(TextView(this).apply {
             text = action; textSize = 16f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD

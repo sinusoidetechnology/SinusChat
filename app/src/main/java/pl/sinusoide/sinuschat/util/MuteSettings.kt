@@ -94,7 +94,7 @@ object MuteSettings {
         row.addView(numberPicker, lp)
         row.addView(unitPicker, lp)
 
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(context, pl.sinusoide.sinuschat.R.style.Theme_SinusChat_Dialog)
             .setTitle(context.getString(pl.sinusoide.sinuschat.R.string.mute_custom))
             .setView(row)
             .setPositiveButton("OK") { _, _ ->

@@ -15,7 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.ui.ThemeColors
 import pl.sinusoide.sinuschat.ui.ThemeUi
@@ -33,7 +33,7 @@ object LocalNameSheet {
         val current = ContactCache.getNick(activity, hash).orEmpty()
         val real = ContactCache.realName(activity, hash)?.takeIf { it.isNotBlank() }
             ?: fallbackName.takeIf { current.isEmpty() || it != current }.orEmpty()
-        val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet_Input)
+        val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet_Input)
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL

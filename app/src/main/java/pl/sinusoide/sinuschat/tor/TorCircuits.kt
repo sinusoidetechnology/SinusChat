@@ -106,6 +106,10 @@ object TorCircuits {
         }
     } catch (_: Throwable) { null }
 
+    private fun circuitReady(): Boolean = try {
+        control()?.getInfo("status/circuit-established")?.trim() != "0"
+    } catch (_: Throwable) { true }
+
     fun awaitBootstrap(timeoutMs: Long, onDone: () -> Unit) {
         val start = SystemClock.elapsedRealtime()
         var seen = false
@@ -115,7 +119,7 @@ object TorCircuits {
                     val p = bootstrapProgress()
                     if (p != null) { seen = true; lastProgress = p }
                     val elapsed = SystemClock.elapsedRealtime() - start
-                    val done = (p != null && p >= 100) || elapsed > timeoutMs || (!seen && elapsed > 15_000L)
+                    val done = (p != null && p >= 100 && circuitReady()) || elapsed > timeoutMs || (!seen && elapsed > 15_000L)
                     notifyChanged()
                     if (done) main.post(onDone) else main.postDelayed(this, 500L)
                 }
@@ -215,6 +219,35 @@ object TorCircuits {
         worker.execute {
             val r = try { currentBlocking() } catch (t: Throwable) { null }
             main.post { done(r) }
+        }
+    }
+
+    fun setNetwork(enabled: Boolean, done: (Boolean) -> Unit) {
+        worker.execute {
+            val ok = try {
+                val c = control() ?: throw IllegalStateException("brak sterowania")
+                c.setConf("DisableNetwork", if (enabled) "0" else "1")
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "Przełączenie sieci Tora: ${t.javaClass.simpleName}")
+                false
+            }
+            if (!enabled && ok) lastProgress = null
+            notifyChanged()
+            main.post { done(ok) }
+        }
+    }
+
+    fun restartNetwork() {
+        worker.execute {
+            try {
+                val c = control() ?: return@execute
+                c.setConf("DisableNetwork", "1")
+                c.setConf("DisableNetwork", "0")
+                Log.i(TAG, "Nowa sieć, Tor odnawia połączenia")
+            } catch (t: Throwable) {
+                Log.w(TAG, "Odnowienie sieci: ${t.javaClass.simpleName}")
+            }
         }
     }
 

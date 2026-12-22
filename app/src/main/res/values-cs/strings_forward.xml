@@ -54,6 +54,12 @@
         <item quantity="many">%d hlasovky</item>
         <item quantity="other">%d hlasovek</item>
     </plurals>
+    <plurals name="forward_accounts">
+        <item quantity="one">účet</item>
+        <item quantity="few">%d účty</item>
+        <item quantity="many">%d účtu</item>
+        <item quantity="other">%d účtů</item>
+    </plurals>
     <plurals name="forward_texts">
         <item quantity="one">zpráva</item>
         <item quantity="few">%d zprávy</item>

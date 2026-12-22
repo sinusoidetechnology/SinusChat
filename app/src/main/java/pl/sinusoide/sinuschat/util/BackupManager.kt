@@ -26,7 +26,6 @@ object BackupManager {
         "sinuschat_prefs",
         "sinuschat_conv_cache",
         "sinuschat_contact_cache",
-        "sinuschat_last_msg_cache",
         "sinuschat_accepted_convs",
         "sinuschat_avatar_prefs",
         "sinuschat_blocked",
@@ -77,6 +76,7 @@ object BackupManager {
         withMedia: Boolean,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): Stats {
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isDecoySession()) throw IllegalStateException("backup unavailable")
         val app = ctx.applicationContext
         val db = SinusChatDatabase.getInstance(app)
 
@@ -212,6 +212,7 @@ object BackupManager {
             .put("trLocal", m.trLocal)
             .put("trFrom", m.trFrom)
             .put("trTo", m.trTo)
+            .put("account", m.account)
     }
 
     internal fun messageFrom(o: JSONObject): MessageEntity {
@@ -241,7 +242,8 @@ object BackupManager {
             trOrig = str("trOrig"),
             trLocal = str("trLocal"),
             trFrom = str("trFrom"),
-            trTo = str("trTo")
+            trTo = str("trTo"),
+            account = str("account")
         )
     }
 

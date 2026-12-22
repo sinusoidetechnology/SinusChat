@@ -12,7 +12,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.ui.ThemeUi
@@ -38,7 +38,7 @@ object DeleteChatSheet {
         val d = activity.resources.displayMetrics.density
         val secondary = ThemeUi.textSecondary(activity)
         val primary = ThemeUi.textPrimary(activity)
-        val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
         var confirmed = false
 
         val root = LinearLayout(activity).apply {

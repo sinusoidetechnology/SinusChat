@@ -45,6 +45,7 @@ class LockIconView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
 
     private val swing = PathInterpolator(0.45f, 0f, 0.2f, 1f)
     private val snap = OvershootInterpolator(1.4f)
@@ -76,7 +77,7 @@ class LockIconView @JvmOverloads constructor(
         if (startNs == 0L) startNs = System.nanoTime()
         val ms = (System.nanoTime() - startNs) / 1_000_000f
 
-        glow.alpha = (255 * (ms / 500f).coerceIn(0f, 1f)).toInt()
+        glow.alpha = (glowMax * (ms / 500f).coerceIn(0f, 1f)).toInt()
         canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
 
         val turn = ((ms - HOLD_MS) / SWING_MS).coerceIn(0f, 1f)

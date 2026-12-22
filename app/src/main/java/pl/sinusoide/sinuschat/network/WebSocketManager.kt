@@ -244,6 +244,12 @@ object WebSocketManager {
         }
     }
 
+    fun rebufferCall(msgs: List<JSONObject>) {
+        val h = onCallEvent
+        if (h != null) msgs.forEach { m -> mainHandler.post { h.invoke(m) } }
+        else msgs.forEach { callEventBuffer.add(it) }
+    }
+
     fun send(json: JSONObject): Boolean {
         val c = appCtx
         if (c != null && pl.sinusoide.sinuschat.call.CallSignal.trySend(c, json)) return true
@@ -253,7 +259,7 @@ object WebSocketManager {
     fun dispatchCall(msg: JSONObject) {
         val c = appCtx
         when (msg.optString("type")) {
-            "call_answer", "call_ice", "call_reject", "call_end", "call_reoffer", "call_reanswer" -> {
+            "call_answer", "call_ice", "call_reject", "call_end", "call_reoffer", "call_reanswer", "call_accept" -> {
                 val route: (JSONObject) -> Unit = { m -> AppExecutor.main { routeCallEvent(m) } }
                 if (c != null) pl.sinusoide.sinuschat.call.CallCrypto.open(c, msg, route) else route(msg)
             }
@@ -387,6 +393,7 @@ object WebSocketManager {
                         AppExecutor.io {
                             ApiClient.refreshTokenIfOld(ctx)
                             pl.sinusoide.sinuschat.util.AccountMove.retryPending(ctx)
+                            pl.sinusoide.sinuschat.push.PushManager.retryUnified(ctx)
                         }
                     }
                     "auth_error" -> {
@@ -415,6 +422,7 @@ object WebSocketManager {
                         val heartbeat = msg.optLong("heartbeatMs", 0L)
                         val lastSeen = msg.optLong("lastSeenMs", 0L)
                         if (userHash.isNotEmpty()) {
+                            pl.sinusoide.sinuschat.util.PresenceCache.put(userHash, heartbeat > 0)
                             pl.sinusoide.sinuschat.pclink.PcLinkHub.onPresence(userHash, heartbeat, lastSeen)
                             AppExecutor.main { onPresenceCallback?.invoke(userHash, heartbeat, lastSeen) }
                         }
@@ -475,7 +483,7 @@ object WebSocketManager {
                             AppExecutor.io { pl.sinusoide.sinuschat.util.GroupEnded.mark(c, gId, reason) }
                         }
                     }
-                    "call_answer", "call_ice", "call_reoffer", "call_reanswer", "call_offer", "call_screen" -> {
+                    "call_answer", "call_ice", "call_reoffer", "call_reanswer", "call_offer", "call_screen", "call_accept" -> {
                         Log.w(TAG, "Odrzucam ${msg.optString("type")} poza kopertą postkwantową")
                     }
                     "call_reject", "call_end" -> {

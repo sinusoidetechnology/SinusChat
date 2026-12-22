@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.Glide
@@ -598,7 +597,7 @@ class GroupProfileActivity : AppCompatActivity() {
         var uploadedUrl: String? = null
         fun hasPhoto() = pendingPhoto != null || (!removePhoto && !currentAvatarUrl.isNullOrEmpty())
 
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet_Input)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet_Input)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -776,6 +775,7 @@ class GroupProfileActivity : AppCompatActivity() {
                 marginEnd = (10 * d).toInt()
             })
         }
+        pl.sinusoide.sinuschat.ui.PaperUi.keepColour(swatches)
         root.clipChildren = false
         root.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -953,7 +953,7 @@ class GroupProfileActivity : AppCompatActivity() {
         row(getString(R.string.group_notice_leave), leave) { leave = it }
         row(getString(R.string.group_notice_email), email) { email = it }
         row(getString(R.string.group_notice_key), key) { key = it }
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.group_notices)
             .setView(android.widget.ScrollView(this).apply { addView(root) })
             .setPositiveButton(R.string.save) { _, _ ->
@@ -1028,7 +1028,7 @@ class GroupProfileActivity : AppCompatActivity() {
                 text = getString(R.string.community_perms_fixed); textSize = 13f; setTextColor(tc.text2)
                 setPadding((12*dp).toInt(), (8*dp).toInt(), (12*dp).toInt(), (8*dp).toInt())
             }, 0)
-            AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+            pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
                 .setTitle(R.string.group_permissions)
                 .setView(android.widget.ScrollView(this).apply { addView(root) })
                 .setPositiveButton(android.R.string.ok, null)
@@ -1036,7 +1036,7 @@ class GroupProfileActivity : AppCompatActivity() {
             return
         }
 
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(R.string.group_permissions)
             .setView(android.widget.ScrollView(this).apply { addView(root) })
             .setPositiveButton(R.string.save) { _, _ ->
@@ -1115,7 +1115,7 @@ class GroupProfileActivity : AppCompatActivity() {
             return
         }
         val d = dp
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val red = ContextCompat.getColor(this, R.color.sinuschat_error)
         val green = 0xFF2ECC71.toInt()
         val accent = tc.accent
@@ -1364,7 +1364,7 @@ class GroupProfileActivity : AppCompatActivity() {
     }
 
     private fun confirmClearChat() {
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.clear_chat))
             .setMessage(getString(R.string.delete_all_group_local_q))
             .setPositiveButton(getString(R.string.clear_word)) { _, _ ->
@@ -1383,7 +1383,7 @@ class GroupProfileActivity : AppCompatActivity() {
 
     private fun confirmLeave() {
         val d = dp
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = pl.sinusoide.sinuschat.ui.PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         val red = ContextCompat.getColor(this, R.color.sinuschat_error)
         val secondary = tc.text2
         val accent = tc.accent

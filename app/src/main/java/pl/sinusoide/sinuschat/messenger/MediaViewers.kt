@@ -13,7 +13,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import pl.sinusoide.sinuschat.R
@@ -161,7 +160,7 @@ object MediaViewers {
         }
         val elapsed = timeText()
         val remaining = timeText()
-        val wave = WaveformView(activity).apply { setColors(ThemeUi.accent(activity), 0x73FFFFFF) }
+        val wave = WaveformView(activity).apply { setColors(if (pl.sinusoide.sinuschat.util.ThemeManager.isPaper(activity)) Color.WHITE else ThemeUi.accent(activity), 0x73FFFFFF) }
         val play = ImageButton(activity).apply {
             setImageResource(R.drawable.ic_play_voice); setColorFilter(Color.WHITE)
             background = android.graphics.drawable.GradientDrawable().apply {
@@ -182,7 +181,7 @@ object MediaViewers {
         bottom.alpha = 0f
         root.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
-        var video: VideoView? = null
+        var video: pl.sinusoide.sinuschat.ui.ClipView? = null
         var videoPage: FrameLayout? = null
         var player: android.media.MediaPlayer? = null
         var playing = false
@@ -202,7 +201,7 @@ object MediaViewers {
             val r = "-" + VideoThumbs.formatDuration((dur - pos).coerceAtLeast(0).toLong())
             if (remaining.text.toString() != r) remaining.text = r
         }
-        fun smoothPos(v: VideoView, dur: Int): Int {
+        fun smoothPos(v: pl.sinusoide.sinuschat.ui.ClipView, dur: Int): Int {
             val cur = v.currentPosition.coerceIn(0, dur)
             val now = clock()
             if (!v.isPlaying || anchorAt == 0L) { anchorPos = cur; anchorAt = now; return cur }
@@ -243,7 +242,7 @@ object MediaViewers {
         fun detachVideo() {
             val v = video ?: return
             try { v.stopPlayback() } catch (_: Exception) {}
-            (v.parent as? ViewGroup)?.removeView(v)
+            (v.view.parent as? ViewGroup)?.removeView(v.view)
             pageBadge(videoPage)?.visibility = View.VISIBLE
             videoPage?.findViewWithTag<View>("poster")?.visibility = View.VISIBLE
             video = null; videoPage = null; player = null
@@ -255,8 +254,8 @@ object MediaViewers {
         }
         fun attachVideo(page: FrameLayout, m: MessageEntity, file: File) {
             detachVideo()
-            val v = VideoView(activity)
-            page.addView(v, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            val v = pl.sinusoide.sinuschat.ui.ClipView.of(activity)
+            page.addView(v.view, 1, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             video = v
             videoPage = page
             pageBadge(page)?.visibility = View.GONE
@@ -479,6 +478,7 @@ object MediaViewers {
         }
         pager.setCurrentItem(first, false)
         dialog.show()
+        pl.sinusoide.sinuschat.ui.PaperUi.dialog(dialog)
         root.postDelayed({ reveal() }, 260)
         if (first == 0) pager.post { applyPage(0) }
         wave.postOnAnimation(ticker)

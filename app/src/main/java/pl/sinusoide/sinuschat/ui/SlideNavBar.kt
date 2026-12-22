@@ -48,8 +48,9 @@ class SlideNavBar @JvmOverloads constructor(
     }
 
     private val density = resources.displayMetrics.density
-    private val flow = !isInEditMode && ThemeManager.isFlow(context)
     private val retro = !isInEditMode && ThemeManager.isRetro(context)
+    private val flow = !isInEditMode && ThemeManager.isFlow(context) && !retro
+    private val paper = !isInEditMode && ThemeManager.isPaper(context)
     private var colorActive = 0
     private var colorInactive = 0
 
@@ -106,7 +107,12 @@ class SlideNavBar @JvmOverloads constructor(
         clipToPadding = false
 
         val tv = android.util.TypedValue()
-        if (flow) {
+        if (retro) {
+            background = TaskbarDrawable(density)
+            colorActive = Color.WHITE
+            colorInactive = 0xE6FFFFFF.toInt()
+            setPadding((4 * density).toInt(), (5 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+        } else if (flow) {
             background = null
             colorActive = Color.WHITE
             colorInactive = 0x99FFFFFF.toInt()
@@ -116,12 +122,6 @@ class SlideNavBar @JvmOverloads constructor(
             capsulePaint.color = 0x17FFFFFF
             capsuleRimPaint.strokeWidth = 1f * density
             pillPaint.color = 0x1FFFFFFF
-        } else if (retro) {
-            background = RetroUi.bottomBar(context)
-            colorActive = RetroUi.NAVY
-            colorInactive = 0xFF3D5E8C.toInt()
-            val p = (3 * density).toInt()
-            setPadding(p, (4 * density).toInt(), p, (3 * density).toInt())
         } else {
             colorActive = pl.sinusoide.sinuschat.ui.ThemeUi.attrOrNull(context, androidx.appcompat.R.attr.colorPrimary) ?: Color.parseColor("#5288C1")
             colorInactive = pl.sinusoide.sinuschat.ui.ThemeUi.attrOrNull(context, R.attr.sinuschat_text_muted) ?: Color.parseColor("#7A8B9E")
@@ -129,6 +129,11 @@ class SlideNavBar @JvmOverloads constructor(
             pillPaint.color = (colorActive and 0x00FFFFFF) or 0x2A000000
             linePaint.color = pl.sinusoide.sinuschat.ui.ThemeUi.attrOrNull(context, R.attr.sinuschat_border) ?: 0x1FFFFFFF
             linePaint.strokeWidth = density.coerceAtLeast(1f)
+            if (paper) {
+                pillPaint.color = PaperUi.INK
+                colorActive = Color.WHITE
+                colorInactive = PaperUi.LINE
+            }
         }
         rimPaint.strokeWidth = 1f * density
 
@@ -154,16 +159,9 @@ class SlideNavBar @JvmOverloads constructor(
             contentDescription = tab.label
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                if (index == selectedIndex) { if (!retro) bounceIcon(index) } else select(index, notify = true)
+                if (index == selectedIndex) bounceIcon(index) else select(index, notify = true)
             }
-            if (retro) {
-                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    val m = (2 * density).toInt()
-                    setMargins(m, 0, m, 0)
-                }
-                background = RetroUi.button(context)
-            } else setOnTouchListener { v, e ->
+            setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN ->
                         v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start()
@@ -178,7 +176,12 @@ class SlideNavBar @JvmOverloads constructor(
         val iconSize = (24 * density).toInt()
         val textOnly = tab.iconRes == 0
         val iconFrame = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
-        val icon = ImageView(context).apply { if (!textOnly) setImageResource(tab.iconRes) }
+        val icon = ImageView(context).apply {
+            if (!textOnly) {
+                val aero = if (retro) RetroUi.icon(context, tab.iconRes, RetroUi.tabColor(tab.iconRes)) else null
+                if (aero != null) setImageDrawable(aero) else setImageResource(tab.iconRes)
+            }
+        }
         iconFrame.addView(icon, LayoutParams(iconSize, iconSize, Gravity.CENTER))
 
         val badge = TextView(context).apply {
@@ -207,6 +210,7 @@ class SlideNavBar @JvmOverloads constructor(
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, if (textOnly) (5 * density).toInt() else (4 * density).toInt(), 0,
                 if (textOnly) (5 * density).toInt() else 0)
+            if (retro) setShadowLayer(3 * density, 0f, 1 * density, 0xCC000000.toInt())
         }
         if (!textOnly) cell.addView(iconFrame, LinearLayout.LayoutParams(iconSize * 2, iconSize))
         cell.addView(label, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -262,10 +266,6 @@ class SlideNavBar @JvmOverloads constructor(
         selectedIndex = index
         hoverIndex = index
         applyState(animateIcon = true)
-        if (retro) {
-            if (notify) onTabSelected?.invoke(index)
-            return
-        }
         if (flow) setPositionSpring(stiffness = 360f, damping = 0.8f)
         else setPositionSpring(stiffness = 520f, damping = 0.86f)
         targetCx = cellCenter(index)
@@ -275,18 +275,22 @@ class SlideNavBar @JvmOverloads constructor(
 
     private fun applyState(animateIcon: Boolean) {
         val lit = if (dragging) hoverIndex else selectedIndex
-        icons.forEachIndexed { i, iv -> iv.setColorFilter(if (i == lit) colorActive else colorInactive) }
-        labels.forEachIndexed { i, tv ->
-            val on = i == lit
-            tv.setTextColor(if (on) colorActive else colorInactive)
-            tv.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        }
-        if (retro) {
-            cells.forEachIndexed { i, c -> c.background = if (i == lit) RetroUi.pressed(context) else RetroUi.button(context) }
-            return
-        }
+        colorTabs(if (paper) underPill() else lit)
+        labels.forEachIndexed { i, tv -> tv.typeface = if (i == lit) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
         if (animateIcon) bounceIcon(selectedIndex)
     }
+
+    private var coloredIndex = -1
+
+    private fun colorTabs(lit: Int) {
+        coloredIndex = lit
+        icons.forEachIndexed { i, iv -> iv.setColorFilter(if (i == lit) colorActive else colorInactive) }
+        labels.forEachIndexed { i, tv -> tv.setTextColor(if (i == lit) colorActive else colorInactive) }
+    }
+
+    private fun underPill(): Int =
+        if (!initialized || cells.isEmpty() || width == 0) selectedIndex
+        else ((cx - paddingLeft) / cellWidth()).toInt().coerceIn(0, cells.size - 1)
 
     private fun bounceIcon(index: Int) {
         val icon = icons.getOrNull(index) ?: return
@@ -526,7 +530,7 @@ class SlideNavBar @JvmOverloads constructor(
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (retro || cells.isEmpty() || width == 0) { super.dispatchDraw(canvas); return }
+        if (cells.isEmpty() || width == 0) { super.dispatchDraw(canvas); return }
         if (!initialized) snapToSelected()
 
         if (animating) {
@@ -535,7 +539,7 @@ class SlideNavBar @JvmOverloads constructor(
         }
 
         if (flow) drawCapsule(canvas)
-        else canvas.drawLine(0f, 0f, width.toFloat(), 0f, linePaint)
+        else if (!retro) canvas.drawLine(0f, 0f, width.toFloat(), 0f, linePaint)
 
         val baseTop = (row.top + row.paddingTop).toFloat() + 1 * density
         val baseBottom = (row.bottom - row.paddingBottom).toFloat() - 1 * density
@@ -551,12 +555,27 @@ class SlideNavBar @JvmOverloads constructor(
         pillRect.set(centerX - w / 2f, cy - h / 2f, centerX + w / 2f, cy + h / 2f)
         val r = h / 2f
 
+        if (retro) {
+            val bw = cellWidth() - 6 * density
+            pillRect.set(cx - bw / 2f, baseTop - 3 * density, cx + bw / 2f, baseBottom + 3 * density)
+            RetroUi.drawTaskButton(canvas, pillRect, RetroUi.tabColor(tabs.getOrNull(selectedIndex)?.iconRes ?: 0),
+                density, pillPaint, rimPaint)
+            super.dispatchDraw(canvas)
+            return
+        }
+
         val strength = lensStrength()
         if (flow) {
             val lift = ((scale - 1f) / 0.2f).coerceIn(0f, 1f)
             pillPaint.color = Color.argb((0x1F + 0x10 * lift).toInt(), 255, 255, 255)
         }
-        canvas.drawRoundRect(pillRect, r, r, pillPaint)
+        if (paper) {
+            val under = underPill()
+            if (under != coloredIndex) colorTabs(under)
+            val half = (cellWidth() - 6 * density) / 2f
+            pillRect.set(cx - half, baseTop - 2 * density, cx + half, baseBottom + 2 * density)
+            canvas.drawRoundRect(pillRect, 14 * density, 14 * density, pillPaint)
+        } else canvas.drawRoundRect(pillRect, r, r, pillPaint)
 
         if (flow) {
             updateLensEffect(strength)

@@ -42,6 +42,7 @@ class ShieldIconView @JvmOverloads constructor(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val nib = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = PEN
@@ -88,7 +89,7 @@ class ShieldIconView @JvmOverloads constructor(
         if (startNs == 0L) startNs = System.nanoTime()
         val ms = (System.nanoTime() - startNs) / 1_000_000f
 
-        glow.alpha = (255 * ((ms - 600f) / 600f).coerceIn(0f, 1f)).toInt()
+        glow.alpha = (glowMax * ((ms - 600f) / 600f).coerceIn(0f, 1f)).toInt()
         canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
 
         val enter = ((ms - ENTER_MS) / POP_MS).coerceIn(0f, 1f)

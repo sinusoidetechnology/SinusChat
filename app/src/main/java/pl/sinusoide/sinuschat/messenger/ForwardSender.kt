@@ -33,12 +33,14 @@ object ForwardSender {
     sealed class Item {
         data class Text(val text: String) : Item()
 
-        data class Media(val uri: Uri, val name: String, val mime: String, val size: Long) : Item() {
+        data class Media(val uri: Uri, val name: String, val mime: String, val size: Long, val album: String? = null) : Item() {
             val isImage get() = mime.startsWith("image/")
             val isVideo get() = mime.startsWith("video/")
         }
 
         data class Voice(val messageId: String, val url: String, val duration: String, val fileKey: String? = null) : Item()
+
+        class Account(val card: pl.sinusoide.sinuschat.link.AccountCard) : Item()
     }
 
     data class Target(val conversationId: String, val otherHash: String, val isGroup: Boolean, val name: String)
@@ -118,11 +120,14 @@ object ForwardSender {
                 progress(done + 1)
             }
             if (ready.isEmpty()) return Outcome(sent, failed, skipped)
+            val albumKeys = ready.filterIsInstance<Item.Media>().filter { it.isImage && it.album != null }
+                .groupBy { it.album!! }.filterValues { it.size >= 2 }.keys
 
             for ((i, t) in targets.withIndex()) {
+                val albums = albumKeys.associateWith { UUID.randomUUID().toString() }
                 val reason = try {
-                    if (t.isGroup) sendToGroup(ctx, t, ready, myHash) { progress(done + 1) }
-                    else sendToPerson(ctx, t, ready, myHash) { progress(done + 1) }
+                    if (t.isGroup) sendToGroup(ctx, t, ready, myHash, albums) { progress(done + 1) }
+                    else sendToPerson(ctx, t, ready, myHash, albums) { progress(done + 1) }
                 } catch (e: Exception) {
                     Log.e(TAG, "Wysyłka do ${t.conversationId} nieudana", e)
                     ctx.getString(R.string.forward_fail_generic)
@@ -136,7 +141,7 @@ object ForwardSender {
         return Outcome(sent, failed, skipped)
     }
 
-    private fun sendToPerson(ctx: Context, t: Target, items: List<Item>, myHash: String, step: () -> Unit): String? {
+    private fun sendToPerson(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, step: () -> Unit): String? {
         if (BlockList.isBlocked(ctx, t.otherHash)) return ctx.getString(R.string.forward_fail_blocked)
         val secret = E2EManager.getSharedSecretCached(ctx, t.otherHash)
             ?: E2EManager.fetchAndCacheKey(ctx, t.otherHash)?.let { E2EManager.computeSharedSecret(ctx, it) }
@@ -156,7 +161,7 @@ object ForwardSender {
                     MessageEntity(
                         id = id, conversationId = t.conversationId, senderHash = myHash, timestampMs = now,
                         type = MessageEntity.TYPE_ATTACHMENT, fileId = up.fileId, fileKey = up.fileKey,
-                        attachmentName = up.fileName)
+                        attachmentName = up.fileName, albumId = albumFor(item, albums))
                 }
                 is Item.Voice -> {
                     val file = voiceFile(ctx, item) ?: return ctx.getString(R.string.forward_fail_voice)
@@ -170,6 +175,7 @@ object ForwardSender {
                         timestampMs = now, type = MessageEntity.TYPE_VOICE, fileId = url, fileKey = voiceKey,
                         attachmentName = item.duration)
                 }
+                is Item.Account -> Accounts.entity(ctx, t.conversationId, myHash, item.card)
             }
             MessageRepository.sendNowBlocking(ctx, entity, secret, t.otherHash)
             step()
@@ -177,7 +183,7 @@ object ForwardSender {
         return null
     }
 
-    private fun sendToGroup(ctx: Context, t: Target, items: List<Item>, myHash: String, step: () -> Unit): String? {
+    private fun sendToGroup(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, step: () -> Unit): String? {
         val gid = t.conversationId
         val access = GroupRepository.sendAccessBlocking(ctx, gid)
         if (access != null && !access.canWrite) return ctx.getString(R.string.group_cant_write)
@@ -188,13 +194,14 @@ object ForwardSender {
         for (item in items) {
             val ok = when (item) {
                 is Item.Text -> GroupRepository.sendTextBlocking(ctx, gid, myHash, item.text)
+                is Item.Account -> GroupRepository.sendEntityBlocking(ctx, Accounts.entity(ctx, gid, myHash, item.card))
                 is Item.Media -> {
                     val src = sourceFile(item) ?: return ctx.getString(R.string.cant_read_file)
                     val up = FileUploader.uploadEncryptedFileBlocking(ctx, src, item.name, recipients)
                         ?: return ctx.getString(R.string.forward_fail_upload)
                     val id = UUID.randomUUID().toString()
                     keepLocalCopy(ctx, src, gid, id, up.fileName)
-                    GroupRepository.sendAttachmentBlocking(ctx, gid, myHash, id, up.fileId, up.fileKey, up.fileName)
+                    GroupRepository.sendAttachmentBlocking(ctx, gid, myHash, id, up.fileId, up.fileKey, up.fileName, albumFor(item, albums))
                 }
                 is Item.Voice -> {
                     val file = voiceFile(ctx, item) ?: return ctx.getString(R.string.forward_fail_voice)
@@ -210,6 +217,9 @@ object ForwardSender {
         if (!hadUnread) MessageRepository.publishRead(ctx, gid, myHash, System.currentTimeMillis())
         return null
     }
+
+    private fun albumFor(item: Item.Media, albums: Map<String, String>): String? =
+        item.album?.takeIf { item.isImage }?.let { albums[it] }
 
     private val lastKeyShare = HashMap<String, Long>()
 

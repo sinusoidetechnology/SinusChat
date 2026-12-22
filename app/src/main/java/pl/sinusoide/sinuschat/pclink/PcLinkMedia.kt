@@ -12,6 +12,7 @@ import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.link.LinkConnection
 import pl.sinusoide.sinuschat.link.LinkFrame
+import pl.sinusoide.sinuschat.messenger.Accounts
 import pl.sinusoide.sinuschat.messenger.AttachmentDownloader
 import pl.sinusoide.sinuschat.messenger.AttachmentSender
 import pl.sinusoide.sinuschat.messenger.GroupRepository
@@ -146,6 +147,11 @@ object PcLinkMedia {
             LinkFrame.MEDIA_THUMB -> {
                 val jpeg = thumbnail(ctx, msg) ?: run { conn.send(LinkFrame.MediaError(f.req, LinkFrame.ERROR_GONE)); return }
                 streamBytes(conn, f.req, "thumb.jpg", "image/jpeg", jpeg, flag)
+            }
+            LinkFrame.MEDIA_KEY -> {
+                val card = Accounts.of(msg)
+                val data = card?.fileBytes() ?: run { conn.send(LinkFrame.MediaError(f.req, LinkFrame.ERROR_GONE)); return }
+                streamBytes(conn, f.req, card.fileName, Accounts.KEY_MIME, data, flag)
             }
             LinkFrame.MEDIA_VOICE -> {
                 val wav = voiceWav(ctx, msg) ?: run { conn.send(LinkFrame.MediaError(f.req, LinkFrame.ERROR_GONE)); return }

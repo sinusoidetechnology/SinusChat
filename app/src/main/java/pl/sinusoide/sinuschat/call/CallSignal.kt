@@ -19,7 +19,7 @@ object CallSignal {
     private const val PERSIST_TTL_S = 60
     private const val LIVE_MAX_B64 = 3_000
     private val TYPES = setOf("call_offer", "call_answer", "call_ice", "call_reject", "call_end",
-        "call_reoffer", "call_reanswer", "call_screen")
+        "call_reoffer", "call_reanswer", "call_screen", "call_accept")
     private val PERSIST = setOf("call_offer", "call_end", "call_reject")
     private val CONTROL = setOf("call_end", "call_reject")
     val PROTECTED = TYPES - CONTROL

@@ -11,7 +11,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.AvatarHelper
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -23,7 +23,7 @@ class GroupJoinSheet(
     private val onClosed: () -> Unit = {}
 ) {
     private val dp = activity.resources.displayMetrics.density
-    private val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+    private val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
     private var opened = false
     private var busy = false
 

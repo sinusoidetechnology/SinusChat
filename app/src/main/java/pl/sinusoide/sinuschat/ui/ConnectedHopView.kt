@@ -26,6 +26,7 @@ class ConnectedHopView @JvmOverloads constructor(
     private val phone = RectF(13.4f, 7.4f, 23f, 21f)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val ease = PathInterpolator(0.45f, 0f, 0.2f, 1f)
     private val bounce = OvershootInterpolator(2.2f)
     private val m = Matrix()
@@ -60,7 +61,7 @@ class ConnectedHopView @JvmOverloads constructor(
         val ms = if (still) 1250f else (System.nanoTime() - startNs) / 1_000_000f
         val g = span(ms, 500f, 1100f)
         if (g > 0f) {
-            glow.alpha = (255 * g).toInt()
+            glow.alpha = (glowMax * g).toInt()
             canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
         }
         val s = minOf(width, height) * 0.6f / content.width()

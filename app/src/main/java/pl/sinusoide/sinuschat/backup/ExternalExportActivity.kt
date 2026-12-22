@@ -18,7 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import pl.sinusoide.sinuschat.LockManager
 import pl.sinusoide.sinuschat.R
@@ -158,7 +158,7 @@ class ExternalExportActivity : AppCompatActivity() {
     }
 
     private fun export(key: RecoveryKey) {
-        val sheet = BottomSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
         sheet.setCancelable(false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

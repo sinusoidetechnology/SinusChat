@@ -31,6 +31,8 @@ class NfcContactService : HostApduService() {
             return UNKNOWN_CMD
         }
         
+        pl.sinusoide.sinuschat.bt.BtPairCode.nfcPayload?.let { return it.toByteArray(Charsets.UTF_8) + SELECT_OK }
+
         if (!active) {
             Log.d(TAG, "NFC service not active (user not in ADD screen) -> 6A82")
             return UNKNOWN_CMD

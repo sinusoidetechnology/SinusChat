@@ -77,6 +77,7 @@ class IconDrawView @JvmOverloads constructor(
         strokeMiter = 4f
     }
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowMax = if (PaperUi.active(context)) 0 else 255
     private val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
@@ -191,7 +192,7 @@ class IconDrawView @JvmOverloads constructor(
 
         val g = span(ms, end - 350f, end + 350f)
         if (g > 0f) {
-            glow.alpha = (255 * g).toInt()
+            glow.alpha = (glowMax * g).toInt()
             canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 2f, glow)
         }
 
@@ -499,8 +500,8 @@ class IconDrawView @JvmOverloads constructor(
         fun bluetooth(ctx: Context): Drawing = Drawing(
             RectF(2f, 2f, 22f, 22f),
             listOf(
-                Part(poly(5.7f, 5.7f, 12.4f, 12.4f, 16.4f, 16.3f, 11.6f, 21.4f, 11.5f, 12.2f), 2.4f, accent = false, fromMs = 120f, toMs = 1500f),
-                Part(poly(5.7f, 18.3f, 12.4f, 11.6f, 16.4f, 7.7f, 11.6f, 2.6f, 11.5f, 11.8f), 2.4f, accent = false, fromMs = 120f, toMs = 1500f)
+                Part(poly(5.7f, 5.7f, 12f, 12f, 16.3f, 16.3f, 12f, 20.6f, 12f, 12f), 2.6f, accent = false, fromMs = 120f, toMs = 1500f),
+                Part(poly(5.7f, 18.3f, 12f, 12f, 16.3f, 7.7f, 12f, 3.4f, 12f, 12f), 2.6f, accent = false, fromMs = 120f, toMs = 1500f)
             ),
             vectorPath(ctx, R.drawable.ic_bluetooth),
             pops = listOfNotNull(vectorPath(ctx, R.drawable.ic_bluetooth)?.let { Pop(it, 1500f, 1501f, startScale = 1f) }),

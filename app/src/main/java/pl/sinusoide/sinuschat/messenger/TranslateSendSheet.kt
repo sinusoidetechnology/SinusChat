@@ -10,7 +10,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.ui.ThemeUi
 import pl.sinusoide.sinuschat.util.Translations
@@ -31,7 +31,7 @@ object TranslateSendSheet {
         val primary = ThemeUi.textPrimary(activity)
         val secondary = ThemeUi.textSecondary(activity)
         val accent = ThemeUi.accent(activity)
-        val sheet = BottomSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
+        val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL

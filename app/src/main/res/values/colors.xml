@@ -13,6 +13,8 @@
     <color name="sinuschat_text_disabled">#3E4B5E</color>
 
     <color name="flow_backdrop_base">#04121A</color>
+    <color name="aero_backdrop_base">#0B3B78</color>
+    <color name="paper_sheet">#F6F5F0</color>
 
     <color name="fixed_black">#000000</color>
     <color name="fixed_dark_bg">#0B0B0B</color>

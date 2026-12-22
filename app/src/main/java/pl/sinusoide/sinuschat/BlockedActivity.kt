@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -15,7 +16,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.bumptech.glide.Glide
+import com.bumptech.glide.signature.ObjectKey
 import pl.sinusoide.sinuschat.messenger.GroupInvites
+import pl.sinusoide.sinuschat.util.AvatarHelper
 import pl.sinusoide.sinuschat.util.BlockList
 import pl.sinusoide.sinuschat.util.ContactCache
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -106,7 +110,8 @@ class BlockedActivity : AppCompatActivity() {
             val c = card()
             people.forEachIndexed { i, h ->
                 if (i > 0) c.addView(divider())
-                c.addView(row(R.drawable.ic_person, personName(h)) {
+                val name = personName(h)
+                c.addView(row(personAvatar(h, name), name) {
                     BlockList.unblock(this, h)
                     PopupHelper.show(this, getString(R.string.unblocked_toast))
                     render()
@@ -121,7 +126,7 @@ class BlockedActivity : AppCompatActivity() {
             val c = card()
             groups.forEachIndexed { i, g ->
                 if (i > 0) c.addView(divider())
-                c.addView(row(R.drawable.ic_group, g.name.ifEmpty { getString(R.string.group) }) {
+                c.addView(row(groupIcon(), g.name.ifEmpty { getString(R.string.group) }) {
                     GroupInvites.unblock(this, g.groupId)
                     PopupHelper.show(this, getString(R.string.blocked_group_unblocked))
                     render()
@@ -137,15 +142,44 @@ class BlockedActivity : AppCompatActivity() {
         })
     }
 
-    private fun row(icon: Int, title: String, onUnblock: () -> Unit) = LinearLayout(this).apply {
+    private fun personAvatar(hash: String, name: String): View {
+        val size = (44 * dp).toInt()
+        val box = FrameLayout(this)
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val letter = android.graphics.drawable.BitmapDrawable(resources,
+            AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(name), AvatarHelper.getContactColor(this, hash), size))
+        val url = ContactCache.getAvatarUrl(this, hash)
+        if (url.isNullOrEmpty()) img.setImageDrawable(letter)
+        else Glide.with(this).load(url).signature(ObjectKey(url)).circleCrop()
+            .placeholder(letter).error(letter).into(img)
+        box.addView(img, FrameLayout.LayoutParams(size, size))
+        val badge = (18 * dp).toInt()
+        box.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_block); setColorFilter(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(cRed); setStroke((2 * dp).toInt(), cCard)
+            }
+            val p = (3 * dp).toInt(); setPadding(p, p, p, p)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(badge, badge, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = -(3 * dp).toInt(); bottomMargin = -(3 * dp).toInt()
+        })
+        box.clipChildren = false
+        return box
+    }
+
+    private fun groupIcon(): View = ImageView(this).apply {
+        setImageResource(R.drawable.ic_group); setColorFilter(cRed)
+        background = GradientDrawable().apply { cornerRadius = 12 * dp; setColor((cRed and 0x00FFFFFF) or 0x24000000) }
+        val p = (10 * dp).toInt(); setPadding(p, p, p, p)
+    }
+
+    private fun row(lead: View, title: String, onUnblock: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding((14 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
-        addView(ImageView(this@BlockedActivity).apply {
-            setImageResource(icon); setColorFilter(cRed)
-            background = GradientDrawable().apply { cornerRadius = 12 * dp; setColor((cRed and 0x00FFFFFF) or 0x24000000) }
-            val p = (9 * dp).toInt(); setPadding(p, p, p, p)
-        }, LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt()).apply { marginEnd = (14 * dp).toInt() })
+        clipChildren = false
+        setPadding((14 * dp).toInt(), (11 * dp).toInt(), (12 * dp).toInt(), (11 * dp).toInt())
+        addView(lead, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply { marginEnd = (14 * dp).toInt() })
         addView(TextView(this@BlockedActivity).apply {
             text = title; textSize = 16f; setTextColor(cPrimary)
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -176,7 +210,7 @@ class BlockedActivity : AppCompatActivity() {
     private fun divider() = View(this).apply {
         setBackgroundColor(pl.sinusoide.sinuschat.ui.ThemeUi.divider(context))
         layoutParams = LinearLayout.LayoutParams(-1, (1 * dp).toInt().coerceAtLeast(1)).apply {
-            marginStart = (68 * dp).toInt()
+            marginStart = (72 * dp).toInt()
         }
     }
 

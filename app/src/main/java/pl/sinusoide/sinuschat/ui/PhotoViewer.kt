@@ -72,6 +72,7 @@ object PhotoViewer {
         bind(img)
         dialog.setContentView(root)
         dialog.show()
+        PaperUi.dialog(dialog)
         root.animate().alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
         img.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(DecelerateInterpolator(1.8f)).start()
     }

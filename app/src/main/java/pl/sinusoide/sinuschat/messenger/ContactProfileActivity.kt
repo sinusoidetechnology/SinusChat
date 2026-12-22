@@ -15,7 +15,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.*
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -43,6 +42,7 @@ class ContactProfileActivity : AppCompatActivity() {
     private var conversationId = ""
     private var myPhoneHash = ""
     private var currentTtlMs = 0L
+    private var bt = false
     
     private lateinit var avatarView: ImageView
     private lateinit var nameView: TextView
@@ -64,6 +64,8 @@ class ContactProfileActivity : AppCompatActivity() {
         otherUserName = intent.getStringExtra("otherUserName") ?: getString(R.string.user_generic)
         conversationId = intent.getStringExtra("conversationId") ?: ""
         myPhoneHash = SetupActivity.getUserPhoneHash(this)
+        bt = intent.getBooleanExtra("bt", false)
+        if (bt) conversationId = pl.sinusoide.sinuschat.bt.BtStore.separateConv(myPhoneHash, otherUserHash)
 
         buildUI()
         
@@ -136,8 +138,10 @@ class ContactProfileActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setPadding(0, 0, 0, (20*dp).toInt())
         }
-        actions.addView(actionButton(getString(R.string.call_audio), R.drawable.ic_call_answer) { startCall(false) })
-        actions.addView(actionButton(getString(R.string.action_video), R.drawable.ic_call_video_on) { startCall(true) })
+        if (!bt) {
+            actions.addView(actionButton(getString(R.string.call_audio), R.drawable.ic_call_answer) { startCall(false) })
+            actions.addView(actionButton(getString(R.string.action_video), R.drawable.ic_call_video_on) { startCall(true) })
+        }
         actions.addView(actionButton(getString(R.string.search), R.drawable.ic_search) { openContactSearch() })
         content.addView(actions)
 
@@ -147,7 +151,7 @@ class ContactProfileActivity : AppCompatActivity() {
             LocalNameSheet.show(this, otherUserHash, realName ?: otherUserName) { applyName() }
         })
 
-        content.addView(bottomRow(getString(R.string.media_links_docs), R.drawable.ic_image, false, tc.accent) {
+        if (!bt) content.addView(bottomRow(getString(R.string.media_links_docs), R.drawable.ic_image, false, tc.accent) {
             startActivity(Intent(this, MediaGalleryActivity::class.java).apply {
                 putExtra("conversationId", conversationId)
                 putExtra("otherUserName", otherUserName)
@@ -156,7 +160,11 @@ class ContactProfileActivity : AppCompatActivity() {
 
         content.addView(bottomRow(getString(R.string.chat_theme_title), R.drawable.ic_palette, false, tc.accent) {
             pl.sinusoide.sinuschat.ui.ChatThemeSheet.show(this, conversationId, otherUserHash, realName ?: otherUserName,
-                { cb -> themePhotoCallback = cb; pickThemePhoto.launch("image/*") }) {}
+                { cb -> themePhotoCallback = cb; pickThemePhoto.launch("image/*") }, bluetooth = bt) {}
+        })
+
+        content.addView(bottomRow(getString(if (bt) R.string.bt_settings_title else R.string.bt_title), R.drawable.ic_bluetooth, false, tc.accent) {
+            startActivity(pl.sinusoide.sinuschat.bt.BtSetupActivity.intent(this, otherUserHash, realName ?: otherUserName, settings = bt))
         })
 
         val disRow = LinearLayout(this).apply {
@@ -177,7 +185,7 @@ class ContactProfileActivity : AppCompatActivity() {
         }
         disCol.addView(disappearingSubtitle)
         disRow.addView(disCol)
-        content.addView(disRow)
+        if (!bt) content.addView(disRow)
 
         val muteRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -199,7 +207,7 @@ class ContactProfileActivity : AppCompatActivity() {
         muteRow.addView(muteCol)
         content.addView(muteRow)
 
-        pl.sinusoide.sinuschat.ui.TranslateBlockRow.create(this, conversationId, false, otherUserHash,
+        if (!bt) pl.sinusoide.sinuschat.ui.TranslateBlockRow.create(this, conversationId, false, otherUserHash,
             { realName ?: otherUserName }, tc.text, tc.text2, tc.accent)?.let { content.addView(it) }
 
         content.addView(bottomRow(getString(R.string.verify_key_title), R.drawable.ic_shield, false, tc.accent) {
@@ -303,8 +311,18 @@ class ContactProfileActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyBtStatus() {
+        if (pl.sinusoide.sinuschat.bt.BtLink.isConnected(otherUserHash)) applyStatusText(true, 0L)
+        else applyStatusText(false, pl.sinusoide.sinuschat.bt.BtStore.peer(this, otherUserHash)?.seenAt ?: 0L)
+    }
+
+    private val btListener = object : pl.sinusoide.sinuschat.bt.BtLink.Listener {
+        override fun onState() { runOnUiThread { if (!isFinishing && !isDestroyed) applyBtStatus() } }
+    }
+
     private fun refreshStatus() {
         if (otherUserHash.isEmpty()) return
+        if (bt) { applyBtStatus(); return }
         AppExecutor.io {
             val doc = ApiClient.getObject("/api/user/$otherUserHash", this) ?: return@io
             val heartbeatMs = doc.optLong("last_heartbeat_ms", 0)
@@ -320,11 +338,13 @@ class ContactProfileActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (bt) pl.sinusoide.sinuschat.bt.BtLink.addListener(btListener)
         statusHandler.post(statusRunnable)
     }
 
     override fun onPause() {
         super.onPause()
+        if (bt) pl.sinusoide.sinuschat.bt.BtLink.removeListener(btListener)
         statusHandler.removeCallbacks(statusRunnable)
     }
 
@@ -379,6 +399,7 @@ class ContactProfileActivity : AppCompatActivity() {
             avatarView.setImageDrawable(placeholder)
         }
 
+        if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, otherUserHash)) return
         AppExecutor.io {
             try {
                 val doc = ApiClient.getObject("/api/user/$otherUserHash", this) ?: return@io
@@ -402,7 +423,7 @@ class ContactProfileActivity : AppCompatActivity() {
                         ContactCache.saveName(this, otherUserHash, fresh)
                     }
                     applyName()
-                    applyStatusText(isOnline, lastSeenMs)
+                    if (!bt) applyStatusText(isOnline, lastSeenMs)
                     
                     updateClickable(!avatarUrl.isNullOrEmpty(), avatarUrl)
 
@@ -475,7 +496,8 @@ class ContactProfileActivity : AppCompatActivity() {
     }
 
     private fun openContactSearch() {
-        ChatActivity.pendingOpenSearch = true
+        if (bt) pl.sinusoide.sinuschat.bt.BtChatActivity.pendingOpenSearch = true
+        else ChatActivity.pendingOpenSearch = true
         finish()
     }
 
@@ -576,7 +598,7 @@ class ContactProfileActivity : AppCompatActivity() {
     }
 
     private fun confirmClearChat() {
-        AlertDialog.Builder(this, R.style.Theme_SinusChat_Dialog)
+        pl.sinusoide.sinuschat.ui.PaperPlainBuilder(this, R.style.Theme_SinusChat_Dialog)
             .setTitle(getString(R.string.clear_chat))
             .setMessage(getString(R.string.clear_chat_local_desc))
             .setPositiveButton(getString(R.string.clear_word)) { _, _ ->

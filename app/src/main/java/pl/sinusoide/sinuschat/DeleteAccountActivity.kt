@@ -267,6 +267,7 @@ class DeleteAccountActivity : AppCompatActivity() {
             deleteNow()
         }
         dialog.show()
+        pl.sinusoide.sinuschat.ui.PaperUi.dialog(dialog)
     }
 
     private fun deleteNow() {

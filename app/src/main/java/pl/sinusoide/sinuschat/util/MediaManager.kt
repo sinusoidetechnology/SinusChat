@@ -176,6 +176,7 @@ object MediaManager {
     }
 
     fun purgeOrphans(context: Context, minAgeMs: Long = 10 * 60_000L): Long {
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isDecoySession()) return 0L
         val root = File(context.filesDir, MEDIA_DIR)
         if (!root.exists()) return 0L
         val ids = try {

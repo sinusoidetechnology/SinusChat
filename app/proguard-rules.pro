@@ -3,6 +3,7 @@
 
 -keep class org.webrtc.** { *; }
 -keep class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.JniZeroJni
 -keep class org.signal.libsignal.** { *; }
 -keep class net.zetetic.database.** { *; }
 -keep class org.torproject.** { *; }
@@ -18,8 +19,14 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
--keep class org.bouncycastle.pqc.crypto.mlkem.** { *; }
--keep class org.bouncycastle.pqc.crypto.mldsa.** { *; }
+-keep class org.bouncycastle.crypto.kems.mlkem.** { *; }
+-keep class org.bouncycastle.crypto.kems.MLKEM* { *; }
+-keep class org.bouncycastle.crypto.signers.mldsa.** { *; }
+-keep class org.bouncycastle.crypto.signers.MLDSA* { *; }
+-keep class org.bouncycastle.crypto.generators.MLKEM* { *; }
+-keep class org.bouncycastle.crypto.generators.MLDSA* { *; }
+-keep class org.bouncycastle.crypto.params.MLKEM* { *; }
+-keep class org.bouncycastle.crypto.params.MLDSA* { *; }
 -dontwarn org.bouncycastle.**
 -keep class org.conscrypt.** { *; }
 -dontwarn org.conscrypt.**

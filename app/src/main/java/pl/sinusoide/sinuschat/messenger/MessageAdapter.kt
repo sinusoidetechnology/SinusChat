@@ -46,7 +46,11 @@ class MessageAdapter(
     var onUploadRetry: ((MessageEntity) -> Unit)? = null
     var onMediaDownload: ((MessageEntity) -> Unit)? = null
     var onCodeOpen: ((MessageEntity, java.io.File) -> Unit)? = null
+    var onAccountCopy: ((String) -> Unit)? = null
+    var onAccountSave: ((MessageEntity) -> Unit)? = null
     private val expandedCode = HashSet<String>()
+    private val openAccounts = HashSet<String>()
+    private val shownPasswords = HashSet<String>()
 
     var senderName: ((String) -> String?)? = null
     private val letterCache = HashMap<String, Bitmap>()
@@ -119,42 +123,6 @@ class MessageAdapter(
     private var flowCache: Boolean? = null
     private fun flowUi(ctx: android.content.Context): Boolean =
         flowCache ?: pl.sinusoide.sinuschat.util.ThemeManager.isFlow(ctx).also { flowCache = it }
-    private fun applyRetroRow(
-        holder: VH, item: MessageEntity, isMine: Boolean,
-        params: FrameLayout.LayoutParams, bubbleLp: LinearLayout.LayoutParams
-    ) {
-        val ctx = holder.itemView.context
-        params.width = ViewGroup.LayoutParams.MATCH_PARENT
-        params.gravity = Gravity.START
-        params.marginStart = 0
-        holder.bubbleContainer!!.layoutParams = params
-        bubbleLp.width = ViewGroup.LayoutParams.MATCH_PARENT
-        bubbleLp.gravity = Gravity.START
-        holder.bubble!!.layoutParams = bubbleLp
-        holder.bubble.background = android.graphics.drawable.ColorDrawable(
-            if (isMine) pl.sinusoide.sinuschat.ui.RetroUi.ROW_MINE else pl.sinusoide.sinuschat.ui.RetroUi.ROW_OTHER)
-        holder.bubble.elevation = 0f
-        holder.senderAvatar?.visibility = View.GONE
-        holder.senderName?.let { tv ->
-            val who = if (isMine) ctx.getString(R.string.retro_me)
-                else senderName?.invoke(item.senderHash)?.takeIf { it.isNotBlank() } ?: ctx.getString(R.string.chat_partner)
-            val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.timestampMs))
-            tv.setTypeface(null, android.graphics.Typeface.NORMAL)
-            tv.text = android.text.SpannableStringBuilder(who).apply {
-                setSpan(android.text.style.ForegroundColorSpan(pl.sinusoide.sinuschat.ui.RetroUi.NAVY), 0, length, 0)
-                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
-                val start = length
-                append(" ($time)")
-                setSpan(android.text.style.ForegroundColorSpan(pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE), start, length, 0)
-            }
-            tv.visibility = View.VISIBLE
-        }
-        holder.time!!.visibility = View.GONE
-    }
-
-    private var retroCache: Boolean? = null
-    private fun retroUi(ctx: android.content.Context): Boolean =
-        retroCache ?: pl.sinusoide.sinuschat.util.ThemeManager.isRetro(ctx).also { retroCache = it }
     private val waveformCache = mutableMapOf<String, FloatArray>()
     private var currentlyPlayingId: String? = null
 
@@ -166,6 +134,12 @@ class MessageAdapter(
     private var voiceResumeAfterScrub = false
 
     private fun voiceTime(sec: Int) = "%d:%02d".format(sec / 60, sec % 60)
+
+    fun hidePasswords() {
+        val ids = shownPasswords.toList()
+        shownPasswords.clear()
+        for (id in ids) currentList.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
 
     fun stopAllVoice() {
         voicePlayers.values.forEach { try { it.stop() } catch (_: Exception) {} }
@@ -205,6 +179,7 @@ class MessageAdapter(
         return android.graphics.drawable.GradientDrawable().apply {
             setColor(color)
             cornerRadii = if (mine) floatArrayOf(r, r, r, r, s, s, r, r) else floatArrayOf(s, s, r, r, r, r, r, r)
+            chatPalette?.outline?.takeIf { it != 0 && !mine }?.let { setStroke(d.toInt().coerceAtLeast(1), it) }
         }
     }
 
@@ -257,6 +232,7 @@ class MessageAdapter(
     companion object {
         private const val BADGE_TAG = "upload_badge"
         private const val ALBUM_PROGRESS_TAG = "album_progress"
+        private const val ALBUM_DOWNLOAD_TAG = "album_download"
         private const val ALBUM_PAYLOAD = "album"
         private const val VIDEO_CHIP_TAG = "video_chip"
         private const val GONE_TAG = "media_gone"
@@ -300,6 +276,7 @@ class MessageAdapter(
         val docIcon: ImageView? = view.findViewById(R.id.msg_doc_icon)
         val docExpand: ImageView? = view.findViewById(R.id.msg_doc_expand)
         val codeBox: LinearLayout? = view.findViewById(R.id.msg_code_box)
+        val accountBox: LinearLayout? = view.findViewById(R.id.msg_account)
 
         val linkPreview: LinearLayout? = view.findViewById(R.id.msg_link_preview)
         val linkImage: ImageView? = view.findViewById(R.id.msg_link_image)
@@ -389,6 +366,7 @@ class MessageAdapter(
         holder.docIcon?.visibility = View.VISIBLE
         holder.docExpand?.let { it.animate().cancel(); it.rotation = 0f; it.visibility = View.GONE; it.setOnClickListener(null) }
         holder.codeBox?.let { CodePreview.reset(it) }
+        holder.accountBox?.let { AccountBubble.reset(it) }
         (holder.docIcon?.parent as? FrameLayout)?.let { f ->
             for (i in f.childCount - 1 downTo 0) if (f.getChildAt(i).tag == BADGE_TAG) f.removeViewAt(i)
         }
@@ -412,7 +390,7 @@ class MessageAdapter(
             holder.systemIcon?.setImageResource(iconRes)
             val pal = chatPalette
             val pill = holder.systemText?.parent as? View
-            if (pal != null && !flowUi(holder.itemView.context) && !retroUi(holder.itemView.context)) {
+            if (pal != null && !flowUi(holder.itemView.context)) {
                 val d = holder.itemView.context.resources.displayMetrics.density
                 pill?.background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(pal.pill)
@@ -521,7 +499,18 @@ class MessageAdapter(
                 setBackgroundResource(0)
                 setColorFilter(if (isMine) android.graphics.Color.WHITE else pl.sinusoide.sinuschat.ui.ThemeUi.accent(ctx))
             }
-            voiceContainer.addView(btnPlay, (36*dp).toInt().let {
+            val voiceFg = if (isMine) android.graphics.Color.WHITE else pl.sinusoide.sinuschat.ui.ThemeUi.accent(ctx)
+            val voiceReady = AttachmentDownloader.hasVoice(ctx, item)
+            val voiceLoading = !voiceReady && AttachmentDownloader.isActive(item.id)
+            val playSlot = FrameLayout(ctx)
+            playSlot.addView(btnPlay, FrameLayout.LayoutParams(-1, -1))
+            if (voiceLoading) {
+                btnPlay.visibility = View.INVISIBLE
+                playSlot.addView(downloadRing(ctx, item, voiceFg, 0), FrameLayout.LayoutParams(-1, -1).apply {
+                    val m = (4 * dp).toInt(); setMargins(m, m, m, m)
+                })
+            }
+            voiceContainer.addView(playSlot, (36*dp).toInt().let {
                 android.widget.LinearLayout.LayoutParams(it, it)
             })
 
@@ -583,6 +572,9 @@ class MessageAdapter(
             if (currentPlayer?.isPlaying == true) {
                 waveform.resumeAnimation()
                 btnPlay.setImageResource(R.drawable.ic_pause)
+            } else if (!voiceReady) {
+                btnPlay.setImageResource(R.drawable.ic_download)
+                btnPlay.contentDescription = ctx.getString(R.string.msg_click_to_download)
             } else {
                 btnPlay.setImageResource(R.drawable.ic_play_voice)
             }
@@ -618,6 +610,10 @@ class MessageAdapter(
             }
 
             btnPlay.setOnClickListener {
+                if (!AttachmentDownloader.hasVoice(ctx, item)) {
+                    AttachmentDownloader.fetchVoice(ctx, item)
+                    return@setOnClickListener
+                }
                 val existing = voicePlayers[item.id]
                 val views = voiceViews[item.id]
                 if (existing != null && existing.isPlaying) {
@@ -926,6 +922,11 @@ class MessageAdapter(
                 else if (gone) explainGone(ctx, item)
                 else onAttachmentClick?.invoke(item)
             }
+        } else if (item.type == MessageEntity.TYPE_ACCOUNT) {
+            holder.image!!.visibility = View.GONE
+            holder.docCard!!.visibility = View.GONE
+            holder.text!!.visibility = View.GONE
+            bindAccount(holder, item, isMine)
         } else if (item.text.startsWith("geo:")) {
             holder.docCard!!.visibility = View.GONE
             holder.image!!.visibility = View.VISIBLE
@@ -999,10 +1000,20 @@ class MessageAdapter(
 
         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.timestampMs))
         holder.time!!.text = timeStr
-        if (item.edited) {
-            holder.time.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_edit, 0, 0, 0)
+        val viaBt = item.id.startsWith(pl.sinusoide.sinuschat.bt.BtStore.ID_PREFIX) &&
+            !pl.sinusoide.sinuschat.bt.BtStore.isSeparate(conversationId)
+        if (item.edited || viaBt) {
+            val metaPx = (12 * ctx.resources.displayMetrics.density).toInt()
+            val pencil = if (item.edited) androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_edit)!!.mutate()
+                .also { it.setBounds(0, 0, metaPx, metaPx) } else null
+            val bt = if (viaBt) androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_bluetooth)!!.mutate()
+                .also { it.setBounds(0, 0, metaPx, metaPx) } else null
+            holder.time.setCompoundDrawablesRelative(pencil, null, bt, null)
             holder.time.compoundDrawablePadding = (3 * ctx.resources.displayMetrics.density).toInt()
-            holder.time.contentDescription = ctx.getString(R.string.a11y_edited, timeStr)
+            holder.time.contentDescription = listOfNotNull(
+                if (item.edited) ctx.getString(R.string.a11y_edited, timeStr) else timeStr,
+                if (viaBt) ctx.getString(R.string.bt_icon_desc) else null
+            ).joinToString(", ")
         } else {
             holder.time.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
             holder.time.contentDescription = null
@@ -1040,10 +1051,9 @@ class MessageAdapter(
             reactionsLp?.gravity = Gravity.END
 
             if (flowUi(ctx)) holder.bubble.background = pl.sinusoide.sinuschat.ui.FlowGlass.bubble(ctx, mine = true)
-            else if (retroUi(ctx)) holder.bubble.background = android.graphics.drawable.ColorDrawable(pl.sinusoide.sinuschat.ui.RetroUi.ROW_MINE)
             else chatPalette?.let { holder.bubble.background = bubbleShape(ctx, it.mine, true) } ?: holder.bubble.setBackgroundResource(R.drawable.bg_bubble_mine)
-            holder.text?.setTextColor(if (flowUi(ctx) || retroUi(ctx)) pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx) else Color.WHITE)
-            holder.time.setTextColor(if (retroUi(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE else chatPalette?.mineTime ?: Color.parseColor("#B0D4F1"))
+            holder.text?.setTextColor(if (flowUi(ctx)) pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx) else Color.WHITE)
+            holder.time.setTextColor(chatPalette?.mineTime ?: Color.parseColor("#B0D4F1"))
             holder.statusIcon!!.visibility = View.VISIBLE
             holder.statusIcon.contentDescription = ctx.getString(when (item.status) {
                 "read" -> R.string.a11y_status_read
@@ -1072,7 +1082,7 @@ class MessageAdapter(
                 "delivered" -> { holder.statusIcon.setImageResource(R.drawable.ic_check_double)
                                  tint(holder.statusIcon, "#AAAAAA") }
                 "read"      -> { holder.statusIcon.setImageResource(R.drawable.ic_check_double)
-                                 tint(holder.statusIcon, chatPalette?.takeIf { !flowUi(ctx) && !retroUi(ctx) }?.let { String.format("#%08X", it.read) } ?: "#5288C1") }
+                                 tint(holder.statusIcon, chatPalette?.takeIf { !flowUi(ctx) }?.let { String.format("#%08X", it.read) } ?: "#5288C1") }
                 else        -> { holder.statusIcon.setImageResource(R.drawable.ic_check)
                                  tint(holder.statusIcon, "#AAAAAA") }
             }
@@ -1086,10 +1096,9 @@ class MessageAdapter(
             reactionsLp?.gravity = Gravity.START
 
             if (flowUi(ctx)) holder.bubble.background = pl.sinusoide.sinuschat.ui.FlowGlass.bubble(ctx, mine = false)
-            else if (retroUi(ctx)) holder.bubble.background = android.graphics.drawable.ColorDrawable(pl.sinusoide.sinuschat.ui.RetroUi.ROW_OTHER)
             else chatPalette?.let { holder.bubble.background = bubbleShape(ctx, it.other, false) } ?: holder.bubble.setBackgroundResource(R.drawable.bg_bubble_other)
             holder.text?.setTextColor(pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx))
-            holder.time.setTextColor(if (retroUi(ctx)) pl.sinusoide.sinuschat.ui.RetroUi.TIME_MINE else Color.parseColor("#999999"))
+            holder.time.setTextColor(Color.parseColor("#999999"))
             holder.statusIcon!!.visibility = View.GONE
         }
         holder.bubbleContainer.layoutParams = params
@@ -1098,7 +1107,6 @@ class MessageAdapter(
         if (replyLp != null) holder.replyQuote.layoutParams = replyLp
         if (pinLp != null) holder.pinIndicator.layoutParams = pinLp
         if (reactionsLp != null) holder.reactionsScroll.layoutParams = reactionsLp
-        if (retroUi(ctx)) applyRetroRow(holder, item, isMine, params, bubbleLp)
 
         holder.reactionsRow!!.removeAllViews()
         if (item.reactions.isEmpty()) { holder.reactionsScroll!!.visibility = View.GONE } else {
@@ -1125,11 +1133,15 @@ class MessageAdapter(
         }
 
         val gd = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+            private var doubleTapAt = 0L
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                doubleTapAt = android.os.SystemClock.uptimeMillis()
                 if (!isSelectionMode) { onDoubleTap?.invoke(item) }
                 return true
             }
             override fun onLongPress(e: MotionEvent) {
+                if (android.os.SystemClock.uptimeMillis() - doubleTapAt <
+                    android.view.ViewConfiguration.getLongPressTimeout() + 600L) return
                 if (isSelectionMode) {
                     toggleSelection(item.id)
                 } else {
@@ -1545,6 +1557,32 @@ class MessageAdapter(
         if (expanded && file != null) CodePreview.fill(box, item.id, file, fileName, dark, false, open, press)
     }
 
+    private fun bindAccount(holder: VH, item: MessageEntity, isMine: Boolean) {
+        val box = holder.accountBox ?: return
+        val card = Accounts.of(item) ?: run {
+            holder.text?.text = item.text
+            holder.text?.visibility = View.VISIBLE
+            return
+        }
+        val ctx = box.context
+        val T = pl.sinusoide.sinuschat.ui.ThemeUi
+        val flow = flowUi(ctx)
+        val accent = chatPalette?.takeIf { !flow }?.accent ?: T.accent(ctx)
+        val look = if (isMine) AccountBubble.Look(
+            text = if (flow) T.textPrimary(ctx) else Color.WHITE, soft = 0xCCFFFFFF.toInt(),
+            icon = Color.WHITE, disc = 0x40FFFFFF, fill = 0x26FFFFFF, line = 0x33FFFFFF)
+        else AccountBubble.Look(
+            text = T.textPrimary(ctx), soft = if (flow || T.isDark(ctx)) (T.textPrimary(ctx) and 0x00FFFFFF) or 0xBF000000.toInt() else T.textSecondary(ctx),
+            icon = if (flow) Color.WHITE else accent, disc = if (flow) 0x40FFFFFF else (accent and 0x00FFFFFF) or 0x2E000000,
+            fill = if (flow || T.isDark(ctx)) 0x14FFFFFF else 0x0D000000, line = T.divider(ctx))
+        AccountBubble.bind(box, card, AccountBubble.Host(
+            id = item.id, open = openAccounts, shown = shownPasswords, look = look,
+            tap = { act -> if (isSelectionMode) toggleSelection(item.id) else act() },
+            press = { if (isSelectionMode) toggleSelection(item.id) else onLongPress?.invoke(item, holder.itemView) },
+            copy = { onAccountCopy?.invoke(it) },
+            save = { onAccountSave?.invoke(item) }))
+    }
+
     private val videoPlaceholders = HashMap<Int, Bitmap>()
     private fun videoPlaceholder(info: pl.sinusoide.sinuschat.util.VideoThumbs.Info?): Bitmap {
         val w = info?.width ?: 0
@@ -1585,8 +1623,94 @@ class MessageAdapter(
         }
         collect(box.getChildAt(0))
         tiles.sortBy { it.getTag(R.id.album_tile) as Int }
-        tiles.forEachIndexed { i, tile -> shown.getOrNull(i)?.let { refreshTile(tile, it, item, members, isMine, holder) } }
+        val missing = albumMissing(ctx, members, isMine)
+        tiles.forEachIndexed { i, tile -> shown.getOrNull(i)?.let { refreshTile(tile, it, item, members, isMine, holder, missing.isNotEmpty()) } }
         refreshAlbumProgress(box, members, isMine, d)
+        refreshAlbumDownload(box, members, missing, isMine, d)
+    }
+
+    private fun albumHave(ctx: android.content.Context, m: MessageEntity): Boolean =
+        MediaManager.getMediaFile(ctx, conversationId, m.id, m.attachmentName ?: "").let { it.exists() && it.length() > 0 }
+
+    private fun albumMissing(ctx: android.content.Context, members: List<MessageEntity>, isMine: Boolean) =
+        members.filter {
+            !albumUploading(it, isMine) && !albumFailed(it, isMine) && !it.fileId.isNullOrEmpty() &&
+                !pl.sinusoide.sinuschat.util.MediaGone.isGone(ctx, it.id) && !albumHave(ctx, it)
+        }
+
+    private fun refreshAlbumDownload(box: FrameLayout, members: List<MessageEntity>, missing: List<MessageEntity>,
+                                     isMine: Boolean, d: Float) {
+        val ctx = box.context
+        val old = box.findViewWithTag<LinearLayout>(ALBUM_DOWNLOAD_TAG)
+        if (missing.isEmpty() || members.any { albumUploading(it, isMine) }) {
+            old?.let { box.removeView(it) }
+            return
+        }
+        val panel = old ?: LinearLayout(ctx).apply {
+            tag = ALBUM_DOWNLOAD_TAG
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(FrameLayout(ctx), LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt()))
+            addView(TextView(ctx).apply {
+                textSize = 12.5f
+                setTextColor(Color.WHITE)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10 * d; setColor(0x8C000000.toInt())
+                }
+                setPadding((9 * d).toInt(), (3 * d).toInt(), (9 * d).toInt(), (3 * d).toInt())
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * d).toInt() })
+            box.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        val slot = panel.getChildAt(0) as FrameLayout
+        val label = panel.getChildAt(1) as TextView
+        val wanted = members.filter { albumHave(ctx, it) || it in missing }
+        val busy = missing.any { AttachmentDownloader.isActive(it.id) }
+        if (busy) {
+            val ring = slot.getChildAt(0) as? pl.sinusoide.sinuschat.ui.SineProgressRing
+                ?: pl.sinusoide.sinuschat.ui.SineProgressRing(ctx).apply {
+                    color = Color.WHITE
+                    disc = 0x73000000
+                    showCancel = false
+                    isClickable = false
+                    slot.removeAllViews()
+                    slot.addView(this, FrameLayout.LayoutParams(-1, -1))
+                }
+            val ids = wanted.map { it.id }
+            val haveIds = wanted.filter { it !in missing }.map { it.id }.toSet()
+            ring.progress = {
+                var sum = 0f
+                for (id in ids) sum += when {
+                    id in haveIds -> 1f
+                    AttachmentDownloader.isActive(id) -> AttachmentDownloader.progressOf(id) ?: 0f
+                    else -> 0f
+                }
+                sum / ids.size.coerceAtLeast(1)
+            }
+            slot.setOnClickListener(null)
+            slot.isClickable = false
+            label.text = ctx.getString(R.string.album_download_count, wanted.size - missing.size, wanted.size)
+        } else {
+            if (slot.getChildAt(0) !is ImageView) {
+                slot.removeAllViews()
+                slot.addView(ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_download)
+                    setColorFilter(Color.WHITE)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0x73000000)
+                    }
+                    val p = (14 * d).toInt(); setPadding(p, p, p, p)
+                }, FrameLayout.LayoutParams(-1, -1))
+            }
+            label.text = ctx.getString(R.string.album_download_all, missing.size)
+            val start = View.OnClickListener {
+                if (isSelectionMode) return@OnClickListener
+                missing.forEach { m -> onMediaDownload?.invoke(m) }
+            }
+            slot.setOnClickListener(start)
+            label.setOnClickListener(start)
+            slot.contentDescription = label.text
+        }
     }
 
     private fun buildAlbum(grid: LinearLayout, shown: List<MessageEntity>, more: Int, d: Float) {
@@ -1647,7 +1771,7 @@ class MessageAdapter(
         isMine && m.fileId.isNullOrEmpty() && m.status == MessageEntity.STATUS_FAILED
 
     private fun refreshTile(tile: FrameLayout, m: MessageEntity, item: MessageEntity, members: List<MessageEntity>,
-                            isMine: Boolean, holder: VH) {
+                            isMine: Boolean, holder: VH, central: Boolean) {
         val ctx = tile.context
         val d = ctx.resources.displayMetrics.density
         val file = MediaManager.getMediaFile(ctx, conversationId, m.id, m.attachmentName ?: "")
@@ -1665,6 +1789,7 @@ class MessageAdapter(
         when {
             albumFailed(m, isMine) -> tile.addView(retryBadge(ctx, m, Color.WHITE, 0x73000000, 11), 1, lp)
             albumUploading(m, isMine) -> Unit
+            central && !pl.sinusoide.sinuschat.util.MediaGone.isGone(ctx, m.id) -> Unit
             !have && AttachmentDownloader.isActive(m.id) -> tile.addView(downloadRing(ctx, m, Color.WHITE, 0x73000000), 1, lp)
             !have -> tile.addView(ImageView(ctx).apply {
                 tag = BADGE_TAG

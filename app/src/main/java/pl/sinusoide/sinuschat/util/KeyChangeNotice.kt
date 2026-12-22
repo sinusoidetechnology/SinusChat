@@ -33,7 +33,7 @@ object KeyChangeNotice {
         AppExecutor.local {
             try {
                 val dao = pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(app).messageDao()
-                if (dao.getLastMessage(convId)?.type == "sys_key_change") return@local
+                if (dao.getLastMessage(convId, System.currentTimeMillis())?.type == "sys_key_change") return@local
                 dao.insert(MessageEntity(
                     id = "sys_keychange_${hash}_$stamp",
                     conversationId = convId, senderHash = "",
