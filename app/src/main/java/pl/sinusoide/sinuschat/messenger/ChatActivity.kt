@@ -911,25 +911,24 @@ open class ChatActivity : AppCompatActivity() {
         val off = previewOffFor(text)
         linkPreviewDraft.visibility = View.GONE
         isLinkPreviewClosedByUser = false
+        val site = draftLinkData
         draftLinkData = null
         inputMessage.text.clear()
         val reply = replyingTo
         cancelReply()
-        sendGroupText(text, reply, off)
+        sendGroupText(text, reply, off) { SitePreviews.pack(site, it) }
     }
 
-    private fun sendGroupText(text: String, reply: MessageEntity?, previewOff: Boolean = false) {
+    private fun sendGroupText(text: String, reply: MessageEntity?, previewOff: Boolean = false, preview: (String) -> String? = { null }) {
         val tr = takeOutTranslation(text)
         val body = withPreviewChoice(tr?.translated ?: text, previewOff)
         val replyId = reply?.id?.removeSuffix("_" + myPhoneHash.take(16))
         val replyText = reply?.let { ReplyLabel.of(this, it) }
-        val replyJson = GroupRepository.sideJson(replyId, replyText,
-            tr?.let { Translations.toJson(it.orig, it.from, it.to) })
 
         val msgId = java.util.UUID.randomUUID().toString()
         val now   = System.currentTimeMillis()
 
-        val entity = pl.sinusoide.sinuschat.data.MessageEntity(
+        val base = pl.sinusoide.sinuschat.data.MessageEntity(
             id             = msgId,
             conversationId = conversationId,
             senderHash     = myPhoneHash,
@@ -945,15 +944,16 @@ open class ChatActivity : AppCompatActivity() {
         )
 
         AppExecutor.local {
+            val entity = base.copy(preview = preview(body))
             pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this).messageDao().insert(entity)
             MessageRepository.claim(msgId)
-            AppExecutor.send { sendGroupTextClaimed(entity, body, replyJson) }
+            AppExecutor.send { sendGroupTextClaimed(entity, body, GroupRepository.sideOf(entity)) }
         }
     }
 
     private fun openAccountForm() {
         if (blockedFromSending()) return
-        accountForm = AccountForm.show(this, pick = { pickKey.launch("*/*") }) { card ->
+        accountForm = AccountForm.show(this, pick = { pickKey.launch("*/*") }, pickImage = { pickAccountImage.launch("image/*") }) { card ->
             if (blockedFromSending()) false
             else {
                 val reply = replyingTo
@@ -1168,6 +1168,9 @@ open class ChatActivity : AppCompatActivity() {
     private val pickKey = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { accountForm?.onFile(it) }
     }
+    private val pickAccountImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { accountForm?.onImage(it) }
+    }
     private val requestPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) pendingAction?.invoke()
         pendingAction = null
@@ -1190,7 +1193,11 @@ open class ChatActivity : AppCompatActivity() {
             return
         }
         if (DbKeyManager.needsPinUnlock(this)) {
-            ScreenLockActivity.start(this, ScreenLockActivity.MODE_UNLOCK)
+            val back = if (javaClass != ChatActivity::class.java) null else Intent(this, ChatActivity::class.java).apply {
+                intent.extras?.let { putExtras(it) }
+                if (savedInstanceState != null) { removeExtra("FORWARDED_TEXT"); removeExtra("FORWARDED_URIS") }
+            }
+            ScreenLockActivity.start(this, ScreenLockActivity.MODE_UNLOCK, nextIntent = back)
             super.onCreate(null)
             finish()
             return
@@ -1282,16 +1289,13 @@ open class ChatActivity : AppCompatActivity() {
         val expiryConv = conversationId
         AppExecutor.io { MessageRepository.refreshExpiryNotices(applicationContext, expiryConv) }
         
-        val forwardedText = intent.getStringExtra("FORWARDED_TEXT")
-        if (forwardedText != null) {
-            inputMessage.setText(forwardedText)
-        } else {
-            pl.sinusoide.sinuschat.util.Drafts.get(this, conversationId)?.let {
-                inputMessage.setText(it)
-                inputMessage.setSelection(inputMessage.text.length)
-            }
+        val forwardedText = intent.getStringExtra("FORWARDED_TEXT").takeIf { savedInstanceState == null }
+        val draft = pl.sinusoide.sinuschat.util.Drafts.get(this, conversationId)?.toString()?.takeIf { it.isNotBlank() }
+        listOfNotNull(draft, forwardedText).joinToString("\n").takeIf { it.isNotEmpty() }?.let {
+            inputMessage.setText(it)
+            inputMessage.setSelection(inputMessage.text.length)
         }
-        val forwardedUris = androidx.core.content.IntentCompat.getParcelableArrayListExtra(intent, "FORWARDED_URIS", Uri::class.java)
+        val forwardedUris = if (savedInstanceState != null) null else androidx.core.content.IntentCompat.getParcelableArrayListExtra(intent, "FORWARDED_URIS", Uri::class.java)
         forwardedUris?.forEach { uri ->
             val type = contentResolver.getType(uri) ?: ""
             val kind = when {
@@ -1398,7 +1402,7 @@ open class ChatActivity : AppCompatActivity() {
         draftLinkData = pl.sinusoide.sinuschat.util.LinkPreviewHelper.PreviewData(url, null, null, null, null)
         linkPreviewDraft.visibility = View.VISIBLE
         linkDraftTitle.text = getString(R.string.link_preview_tap)
-        linkDraftDesc.text = ""
+        linkDraftDesc.text = getString(R.string.link_preview_shared)
         linkDraftHost.text = pl.sinusoide.sinuschat.util.LinkPreviewHelper.hostOf(url)
         linkDraftFavicon.setImageDrawable(null)
         linkDraftImage.setImageResource(R.drawable.ic_link)
@@ -1965,8 +1969,8 @@ open class ChatActivity : AppCompatActivity() {
                 val ok = try {
                     when (m.type) {
                         MessageEntity.TYPE_TEXT -> {
-                            if (group) sendGroupText(m.text, null)
-                            else MessageRepository.sendText(app, conversationId, myPhoneHash, otherUserHash, secret!!, m.text)
+                            if (group) sendGroupText(m.text, null) { m.preview }
+                            else MessageRepository.sendText(app, conversationId, myPhoneHash, otherUserHash, secret!!, m.text) { m.preview }
                             true
                         }
                         MessageEntity.TYPE_ATTACHMENT -> resendAttachment(app, m, target)
@@ -2716,7 +2720,7 @@ open class ChatActivity : AppCompatActivity() {
                 exitSelectionMode()
             })
             val link = if (msg.type == MessageEntity.TYPE_TEXT && !pl.sinusoide.sinuschat.util.LinkPreviewHelper.previewDisabled(msg.text))
-                pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(msg.text)?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) }
+                pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(msg.text)?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) && SitePreviews.of(msg, it, isMine) == null }
                 else null
             if (link != null) add(pl.sinusoide.sinuschat.ui.GlassMenu.Item(R.drawable.ic_refresh, getString(R.string.link_preview_reload)) {
                 exitSelectionMode()
@@ -3292,7 +3296,7 @@ open class ChatActivity : AppCompatActivity() {
             Opt(R.drawable.ic_image, getString(R.string.gallery), 0xFF5AA9F0.toInt(), 0xFF2F7ED8.toInt()) { pickImage.launch("image/*") },
             Opt(R.drawable.ic_call_video_on, getString(R.string.video), 0xFF8B7CF0.toInt(), 0xFF5B4FD0.toInt()) { pickVideo.launch("video/*") },
             Opt(R.drawable.ic_document, getString(R.string.document), 0xFFC37CF0.toInt(), 0xFF9442C9.toInt()) { pickFile.launch("*/*") },
-            Opt(R.drawable.ic_location, getString(R.string.location), 0xFF5ED38A.toInt(), 0xFF2FA862.toInt()) { shareLocation() },
+            Opt(R.drawable.ic_location, getString(R.string.location), 0xFF5ED38A.toInt(), 0xFF2FA862.toInt()) { openLocationSheet() },
             Opt(R.drawable.ic_key, getString(R.string.acct_title), 0xFFFFB35C.toInt(), 0xFFE67E22.toInt()) { openAccountForm() }
         )
 
@@ -3912,8 +3916,11 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun sendAfterTrackerCheck(text: String?) {
         if (text != null) {
+            val site = SitePreviews.loaded(draftLinkData)
             inputMessage.setText(text)
             inputMessage.setSelection(inputMessage.text.length)
+            val url = pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(text)
+            if (site != null && url != null) draftLinkData = pl.sinusoide.sinuschat.util.LinkPreviewHelper.PreviewData(url, site.title, site.description, site.image, site.icon)
         }
         trackerApproved = inputMessage.text.toString()
         sendMessage()
@@ -3978,6 +3985,7 @@ open class ChatActivity : AppCompatActivity() {
         val previewOff = previewOffFor(inputMessage.text.toString())
         linkPreviewDraft.visibility = View.GONE
         isLinkPreviewClosedByUser = false
+        val site = draftLinkData
         draftLinkData = null
 
         if (sharedSecret == null) {
@@ -3991,8 +3999,9 @@ open class ChatActivity : AppCompatActivity() {
             val queuedReply = replyingTo
             cancelReply()
             val queuedTr = takeOutTranslation(queued)
-            MessageRepository.queueText(this, conversationId, myPhoneHash, withPreviewChoice(queuedTr?.translated ?: queued, previewOff),
-                queuedReply?.id, queuedReply?.let { ReplyLabel.of(this, it) }, queuedTr?.wire())
+            val queuedBody = withPreviewChoice(queuedTr?.translated ?: queued, previewOff)
+            MessageRepository.queueText(this, conversationId, myPhoneHash, queuedBody,
+                queuedReply?.id, queuedReply?.let { ReplyLabel.of(this, it) }, queuedTr?.wire()) { SitePreviews.pack(site, queuedBody) }
             return
         }
         val secret = sharedSecret!!
@@ -4007,6 +4016,7 @@ open class ChatActivity : AppCompatActivity() {
 
         val expiresAt: Long? = null
         val tr = takeOutTranslation(text)
+        val body = withPreviewChoice(tr?.translated ?: text, previewOff)
 
         MessageRepository.sendText(
             context = this,
@@ -4014,11 +4024,12 @@ open class ChatActivity : AppCompatActivity() {
             myHash = myPhoneHash,
             otherHash = otherUserHash,
             sharedSecret = secret,
-            text = withPreviewChoice(tr?.translated ?: text, previewOff),
+            text = body,
             replyToId = reply?.id,
             replyToText = reply?.let { ReplyLabel.of(this, it) },
             expiresAtMs = expiresAt,
-            translation = tr?.wire()
+            translation = tr?.wire(),
+            preview = { SitePreviews.pack(site, body) }
         )
     }
 
@@ -4363,6 +4374,15 @@ open class ChatActivity : AppCompatActivity() {
         else PopupHelper.showError(this, getString(R.string.no_permission))
     }
 
+    private fun openLocationSheet() {
+        if (blockedFromSending()) return
+        LocationSheet.show(this, onDevice = { shareLocation() }) { point ->
+            val target = if (blockedFromSending()) null else sendTarget()
+            if (target != null) LocationShare.send(this, target, point)
+            target != null
+        }
+    }
+
     private fun shareLocation() {
         pl.sinusoide.sinuschat.util.SafeEngine.guard(this, pl.sinusoide.sinuschat.util.SafeEngine.Risk.SEND_LOCATION) { shareLocationConfirmed() }
     }
@@ -4388,13 +4408,13 @@ open class ChatActivity : AppCompatActivity() {
             }
 
             val target = sendTarget() ?: return
-            val map = locationMapBytes()
+            val map = LocationShare.mapBytes(this)
             val reserved = AttachmentSender.reserve(this, target, AttachmentSender.LOCATION_PENDING, map)
             pending = reserved
             val deliver = { lat: Double, lon: Double ->
-                val latS = "%.6f".format(java.util.Locale.US, lat)
-                val lonS = "%.6f".format(java.util.Locale.US, lon)
-                AttachmentSender.complete(this, target, reserved, "location_${latS}_${lonS}.png", map)
+                val point = pl.sinusoide.sinuschat.link.GeoPoint.of(lat, lon)
+                if (point != null) AttachmentSender.complete(this, target, reserved, point.fileName, map)
+                else AttachmentSender.abandon(this, reserved)
             }
 
             var bestKnown: android.location.Location? = null
@@ -4455,53 +4475,6 @@ open class ChatActivity : AppCompatActivity() {
             pending?.let { AttachmentSender.abandon(this, it) }
             PopupHelper.showError(this, getString(R.string.location_error))
         }
-    }
-
-    private fun locationMapBytes(): ByteArray {
-        val dp = resources.displayMetrics.density
-        val width = (300 * dp).toInt()
-        val height = (180 * dp).toInt()
-        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-
-        canvas.drawColor(android.graphics.Color.parseColor("#D6E4FF"))
-
-        paint.color = android.graphics.Color.parseColor("#F0F5FF")
-        paint.strokeWidth = 4 * dp
-        val step = (40 * dp).toInt()
-        for (i in 0..width step step) canvas.drawLine(i.toFloat(), 0f, i.toFloat(), height.toFloat(), paint)
-        for (i in 0..height step step) canvas.drawLine(0f, i.toFloat(), width.toFloat(), i.toFloat(), paint)
-
-        paint.style = android.graphics.Paint.Style.FILL
-        val random = java.util.Random(42)
-        for (i in 0..12) {
-            paint.color = if (random.nextBoolean()) android.graphics.Color.parseColor("#ADC9FF")
-                          else android.graphics.Color.parseColor("#94B8FF")
-            val w = (20 + random.nextInt(40)) * dp
-            val h = (20 + random.nextInt(40)) * dp
-            val l = random.nextInt(width).toFloat()
-            val t = random.nextInt(height).toFloat()
-            canvas.drawRect(l, t, l + w, t + h, paint)
-        }
-
-        paint.color = android.graphics.Color.parseColor("#330044CC")
-        canvas.drawCircle(width / 2f, height / 2f + (15 * dp), 6 * dp, paint)
-
-        val icon = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_location)?.mutate()
-        icon?.setTint(android.graphics.Color.parseColor("#0055FF"))
-        if (icon != null) {
-            val size = (56 * dp).toInt()
-            val left = (width - size) / 2
-            val top = (height - size) / 2 - (10 * dp).toInt()
-            icon.setBounds(left, top, left + size, top + size)
-            icon.draw(canvas)
-        }
-
-        val stream = java.io.ByteArrayOutputStream()
-        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream)
-        bitmap.recycle()
-        return stream.toByteArray()
     }
 
     private fun takeCaption(text: String): Boolean {

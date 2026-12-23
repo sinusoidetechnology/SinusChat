@@ -550,13 +550,14 @@ object GroupRepository {
         ApiClient.getObject("/api/user/$userHash", context)?.optBoolean("signal", false) == true
 
     fun sendTextBlocking(context: Context, groupId: String, myHash: String, text: String,
-                         replyId: String? = null, replyText: String? = null, id: String? = null): Boolean =
+                         replyId: String? = null, replyText: String? = null, id: String? = null,
+                         preview: String? = null): Boolean =
         sendEntityBlocking(context, pl.sinusoide.sinuschat.data.MessageEntity(
             id = id ?: java.util.UUID.randomUUID().toString(), conversationId = groupId, senderHash = myHash, text = text,
             timestampMs = System.currentTimeMillis(),
             status = pl.sinusoide.sinuschat.data.MessageEntity.STATUS_PENDING,
             type = pl.sinusoide.sinuschat.data.MessageEntity.TYPE_TEXT,
-            replyToId = replyId, replyToText = replyText))
+            replyToId = replyId, replyToText = replyText, preview = preview))
 
     fun sendEntityBlocking(context: Context, msg: pl.sinusoide.sinuschat.data.MessageEntity): Boolean {
         val msgId = msg.id
@@ -719,8 +720,7 @@ object GroupRepository {
 
     fun sideOf(msg: pl.sinusoide.sinuschat.data.MessageEntity): String? {
         val side = sideJson(msg.replyToId, msg.replyToText, MessageRepository.wireTranslation(msg))
-        if (msg.type != pl.sinusoide.sinuschat.data.MessageEntity.TYPE_ACCOUNT) return side
-        return (side?.let { JSONObject(it) } ?: JSONObject()).also { Accounts.putInto(it, msg) }.toString()
+        return (side?.let { JSONObject(it) } ?: JSONObject()).also { Accounts.putInto(it, msg) }.takeIf { it.length() > 0 }?.toString()
     }
 
     fun sideJson(replyId: String?, replyText: String?, translation: JSONObject?, capOf: String? = null): String? {

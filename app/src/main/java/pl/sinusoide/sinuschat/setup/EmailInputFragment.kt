@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.setup
 
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.Editable
@@ -25,7 +26,7 @@ class EmailInputFragment : Fragment() {
 
     private lateinit var inputEmail: EditText
     private lateinit var btnNext: Button
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var errorText: TextView
     private lateinit var titleView: TextView
     private lateinit var subtitleView: TextView
@@ -378,7 +379,7 @@ class EmailInputFragment : Fragment() {
     private fun bottomSpacer(): View? {
         val root = view as? LinearLayout ?: return null
         return root.getChildAt(root.indexOfChild(btnNext) - 1)
-            ?.takeIf { it !is TextView && it !is Button && it !is ScrollView && it !is ProgressBar }
+            ?.takeIf { it !is TextView && it !is Button && it !is ScrollView && it !is SineSpinner }
     }
 
     private fun secure(on: Boolean) {

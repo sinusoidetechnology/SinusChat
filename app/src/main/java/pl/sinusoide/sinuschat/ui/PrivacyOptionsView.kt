@@ -123,6 +123,14 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 PrivacySettings.setNotificationReplyEnabled(context, it)
             })
             addView(divider())
+            if (pl.sinusoide.sinuschat.util.ShareTargets.isSupported()) {
+                addView(switchRow(R.drawable.ic_forward, cOrange,
+                    R.string.priv_share_title, R.string.priv_share_desc,
+                    PrivacySettings.isShareTargetsEnabled(context)) {
+                    PrivacySettings.setShareTargetsEnabled(context, it)
+                })
+                addView(divider())
+            }
             addView(switchRow(R.drawable.ic_chat_dashed, cOrange,
                 R.string.priv_hidelast_title, R.string.priv_hidelast_desc,
                 PrivacySettings.isHideLastMessageEnabled(context)) {

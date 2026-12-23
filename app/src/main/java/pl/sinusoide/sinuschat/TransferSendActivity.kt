@@ -10,7 +10,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -33,7 +33,7 @@ class TransferSendActivity : AppCompatActivity() {
     private lateinit var moveIcon: MoveDataIconView
     private lateinit var body: LinearLayout
     private var sender: DeviceTransfer.Sender? = null
-    private var bar: ProgressBar? = null
+    private var bar: SineSpinner? = null
     private var detail: TextView? = null
     private val identity = pl.sinusoide.sinuschat.util.IdentityConfirm(this)
 
@@ -137,21 +137,14 @@ class TransferSendActivity : AppCompatActivity() {
         body.removeAllViews()
         body.addView(title(getString(R.string.transfer_send_sending)))
         body.addView(lead(getString(R.string.setup_transfer_keep_open)))
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            progressTintList = android.content.res.ColorStateList.valueOf(ThemeUi.accent(context))
-            indeterminateTintList = progressTintList
-        }
-        body.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (14 * dp).toInt() })
+        bar = SineSpinner(this)
+        body.addView(bar, LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply { topMargin = (14 * dp).toInt() })
         detail = note("")
         body.addView(detail)
     }
 
     private fun progress(done: Int, total: Int) {
-        val b = bar ?: return
-        b.isIndeterminate = false
-        b.max = total.coerceAtLeast(1)
-        b.progress = done.coerceAtMost(b.max)
+        bar?.set(done, total) ?: return
         detail?.text = getString(R.string.backup_progress, done.coerceAtMost(total), total)
     }
 

@@ -13,6 +13,7 @@ object ConversationCache {
             val shown = pl.sinusoide.sinuschat.decoy.Decoy.filter(context, arr) ?: arr
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY, shown.toString()).apply()
+            ShareTargets.request(context)
         } catch (_: Exception) {}
     }
 
@@ -24,6 +25,7 @@ object ConversationCache {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        ShareTargets.clear(context)
     }
 
     fun remove(context: Context, conversationId: String) {

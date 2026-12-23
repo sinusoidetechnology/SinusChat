@@ -74,6 +74,7 @@ class ForwardActivity : AppCompatActivity() {
         const val EXTRA_SUMMARY = "forward_summary"
 
         private const val MAX_TARGETS = 10
+        private const val EXTRA_SHORTCUT = "android.intent.extra.shortcut.ID"
 
         fun forMessages(ctx: Context, conversationId: String, ids: List<String>, secure: Boolean): Intent =
             Intent(ctx, ForwardActivity::class.java)
@@ -157,12 +158,17 @@ class ForwardActivity : AppCompatActivity() {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
         fromOtherApp = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
-        buildUi()
+        val direct = if (fromOtherApp) intent.getStringExtra(EXTRA_SHORTCUT)?.takeIf { it.isNotEmpty() } else null
+        if (direct == null) buildUi() else buildWaiting()
         AppExecutor.io {
             val loaded = try { loadItems() } catch (e: Exception) {
                 android.util.Log.e("ForwardActivity", "Odczyt udostępnionych rzeczy nieudany", e)
                 Loaded(emptyList(), null, emptyList())
             }
+            val straight = if (direct != null && loaded.items.isNotEmpty()) try { chatIntent(direct, loaded) } catch (e: Exception) {
+                android.util.Log.e("ForwardActivity", "Otwarcie czatu z udostępnienia nieudane", e)
+                null
+            } else null
             AppExecutor.main {
                 if (isFinishing || isDestroyed) return@main
                 if (loaded.items.isEmpty()) {
@@ -171,6 +177,13 @@ class ForwardActivity : AppCompatActivity() {
                     finish()
                     return@main
                 }
+                if (straight != null) {
+                    loaded.notes.forEach { Toast.makeText(applicationContext, it, Toast.LENGTH_LONG).show() }
+                    startActivity(straight)
+                    finish()
+                    return@main
+                }
+                if (direct != null) buildUi()
                 loaded.notes.forEach { PopupHelper.show(this, it) }
                 items = loaded.items
                 loaded.comment?.let { comment.setText(it) }
@@ -178,6 +191,50 @@ class ForwardActivity : AppCompatActivity() {
                 rows.refresh()
             }
         }
+    }
+
+    private fun buildWaiting() {
+        val ring = pl.sinusoide.sinuschat.ui.SineProgressRing(this).apply {
+            color = tc.accent
+            disc = 0
+            showCancel = false
+            isClickable = false
+            alpha = 0f
+            animate().alpha(1f).setStartDelay(300).setDuration(160).start()
+        }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(tc.bg)
+            addView(ring, FrameLayout.LayoutParams(px(52f), px(52f), Gravity.CENTER))
+        })
+    }
+
+    private fun chatIntent(shortcutId: String, loaded: Loaded): Intent? {
+        val myHash = SetupActivity.getUserPhoneHash(this)
+        val id = if (GroupRepository.isGroup(shortcutId)) shortcutId
+            else pl.sinusoide.sinuschat.util.AccountMove.currentConvId(this, shortcutId, myHash)
+        val chat = loadChats().firstOrNull { it.target.conversationId == id && it.blockedReason == null } ?: return null
+        val media = loaded.items.filterIsInstance<ForwardSender.Item.Media>()
+        val copies = ArrayList<Uri>()
+        for (m in media) {
+            val copy = pl.sinusoide.sinuschat.util.ShareTargets.copyIn(this, m.uri, m.name, ForwardSender.MAX_BYTES)
+            if (copy == null) {
+                copies.forEach { pl.sinusoide.sinuschat.util.ShareTargets.dropCopy(this, it) }
+                return null
+            }
+            copies += copy
+        }
+        val text = (loaded.items.filterIsInstance<ForwardSender.Item.Text>().map { it.text } + listOfNotNull(loaded.comment))
+            .joinToString("\n")
+        return Intent(this, ChatActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("conversationId", chat.target.conversationId)
+            .putExtra("otherUserName", chat.target.name)
+            .putExtra("otherUserHash", chat.target.otherHash)
+            .putExtra("isGroup", chat.target.isGroup)
+            .apply {
+                if (text.isNotEmpty()) putExtra("FORWARDED_TEXT", text)
+                if (copies.isNotEmpty()) putParcelableArrayListExtra("FORWARDED_URIS", copies)
+            }
     }
 
     private fun loadItems(): Loaded {
@@ -237,7 +294,7 @@ class ForwardActivity : AppCompatActivity() {
                     else out += ForwardSender.Item.Voice(m.id, url, m.attachmentName ?: "0s", m.fileKey)
                 }
                 MessageEntity.TYPE_ACCOUNT -> Accounts.of(m)?.let { out += ForwardSender.Item.Account(it) }
-                else -> if (m.text.isNotBlank()) out += ForwardSender.Item.Text(m.text)
+                else -> if (m.text.isNotBlank()) out += ForwardSender.Item.Text(m.text, m.preview)
             }
         }
         if (viewOnce) notes += getString(R.string.forward_view_once)

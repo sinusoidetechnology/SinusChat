@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import androidx.core.app.Person
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -158,12 +157,13 @@ object CallNotifier {
         if (silent) builder.setSilent(true)
         else builder.setFullScreenIntent(fullScreenPi, true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent) {
-            val caller = Person.Builder().setName(fromName).setImportant(true).build()
-            builder.setStyle(
-                NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi)
-            )
-        } else {
+        val face = {
+            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(
+                CallFace.person(ctx, fromHash, fromName), declinePi, answerPi))
+        }
+        val styled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent
+        if (styled) face()
+        else {
             builder.addAction(R.drawable.ic_call_end, ctx.getString(R.string.decline), declinePi)
             builder.addAction(R.drawable.ic_call_answer, ctx.getString(R.string.answer), answerPi)
         }
@@ -173,6 +173,12 @@ object CallNotifier {
         } catch (e: Exception) {
             Log.w(TAG, "Nie mogę pokazać dzwonka", e)
             pl.sinusoide.sinuschat.util.LinkLog.add(ctx, "call", "powiadomienie o połączeniu odrzucone: ${e.javaClass.simpleName}")
+        }
+        if (styled) CallFace.load(app, fromHash, fromName) {
+            if (ringing[conversationId] === ring && CallActivity.activeConversationId == null) try {
+                face()
+                NotificationManagerCompat.from(app).notify(NOTIF_ID, builder.setOnlyAlertOnce(true).build())
+            } catch (_: Exception) {}
         }
 
         CallRinger.start(ctx, conversationId, silent)

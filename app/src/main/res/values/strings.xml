@@ -51,7 +51,7 @@
     <string name="call_preview_seen">Widać Cię, zanim odbierze</string>
     <string name="call_route_direct">Bezpośrednio · rozmówca może widzieć Twoje IP</string>
     <string name="call_route_direct_warn">Połączenie bezpośrednie — IP nie jest ukryte</string>
-    <string name="block_fact_server">Wiadomości i połączenia od tej osoby odrzuci już serwer — nic nie będzie tam na Ciebie czekać</string>
+    <string name="block_fact_server">Twój telefon odrzuci wiadomości i połączenia od tej osoby. Nie zobaczysz ich ani nie dostaniesz powiadomienia</string>
     <string name="block_fact_profile">Nie zobaczy zmian Twojego imienia ani zdjęcia</string>
     <string name="block_fact_undo">Możesz odblokować w każdej chwili</string>
     <string name="block_and_delete_chat">Zablokuj i usuń czat</string>
@@ -1201,6 +1201,8 @@
     <string name="greet_welcome">Witaj, %s</string>
     <string name="greet_whats_new">Co nowego, %s?</string>
 
+    <string name="priv_share_title">Osoby w menu „Udostępnij”</string>
+    <string name="priv_share_desc">Ostatnie czaty z nazwą i zdjęciem widać w systemowym oknie udostępniania innych aplikacji</string>
     <string name="priv_qr_title">Blokuj pokazanie kodu QR</string>
     <string name="priv_qr_desc">Kod QR pokaże się dopiero po dotknięciu</string>
     <string name="priv_capture_title">Blokuj zrzuty i nagrywanie czatu</string>
@@ -2605,4 +2607,28 @@
     <string name="acct_hide">Ukryj hasło</string>
     <string name="acct_hidden">Hasło ukryte</string>
     <string name="acct_copy">Kopiuj: %1$s</string>
+    <string name="acct_label">Tytuł</string>
+    <string name="acct_optional">%1$s (opcjonalnie)</string>
+    <string name="acct_site">Link do strony</string>
+    <string name="acct_site_bad">To nie wygląda na link do strony</string>
+    <string name="acct_open">Otwórz stronę</string>
+    <string name="acct_icon_get">Pobierz ikonę strony</string>
+    <string name="acct_icon_note">Ze stroną połączy się tylko Twój telefon. Druga osoba dostanie gotową ikonę.</string>
+    <string name="acct_icon_loading">Pobieranie ikony…</string>
+    <string name="acct_icon_done">Ikona strony dodana</string>
+    <string name="acct_icon_failed">Nie udało się pobrać ikony</string>
+    <string name="acct_icon_remove">Usuń ikonę</string>
+    <string name="acct_image_pick">Wybierz własny obrazek</string>
+    <string name="acct_image_note">Na przykład logo albo zdjęcie</string>
+    <string name="acct_image_done">Twój obrazek dodany</string>
+    <string name="acct_image_bad">Nie udało się odczytać obrazka</string>
+    <string name="acct_image_remove">Usuń obrazek</string>
+    <string name="loc_device">Pobierz z urządzenia</string>
+    <string name="loc_device_note">Wyśle miejsce, w którym teraz jesteś</string>
+    <string name="loc_type">Wpisz współrzędne</string>
+    <string name="loc_type_note">Dowolne miejsce, na przykład skopiowane z mapy</string>
+    <string name="loc_field">Współrzędne</string>
+    <string name="loc_example">Na przykład 52.2297, 21.0122</string>
+    <string name="loc_bad">To nie wygląda na współrzędne</string>
+    <string name="link_preview_shared">Druga osoba dostanie gotowy podgląd</string>
 </resources>

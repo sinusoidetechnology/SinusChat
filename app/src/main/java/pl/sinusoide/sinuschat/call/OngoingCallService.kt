@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.Person
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import pl.sinusoide.sinuschat.R
@@ -29,6 +28,7 @@ class OngoingCallService : Service() {
         private const val ACTION_SPEAKER = "pl.sinusoide.sinuschat.CALL_SPEAKER"
 
         @Volatile private var peerName = ""
+        @Volatile private var peerId = ""
         @Volatile private var video = false
         @Volatile private var connectedAt = 0L
         @Volatile private var wanted = false
@@ -42,7 +42,8 @@ class OngoingCallService : Service() {
         @Volatile var onToggleMic: (() -> Unit)? = null
         @Volatile var onToggleSpeaker: (() -> Unit)? = null
 
-        fun start(ctx: Context, name: String, isVideo: Boolean) {
+        fun start(ctx: Context, id: String, name: String, isVideo: Boolean) {
+            peerId = id
             peerName = name.ifBlank { ctx.getString(R.string.caller_unknown) }
             video = isVideo
             connectedAt = 0L
@@ -54,6 +55,12 @@ class OngoingCallService : Service() {
                 ContextCompat.startForegroundService(ctx, Intent(ctx, OngoingCallService::class.java))
             } catch (e: Exception) {
                 Log.w(TAG, "start: ${e.message}")
+            }
+            val app = ctx.applicationContext
+            CallFace.load(app, id, peerName) {
+                if (running && wanted && peerId == id) try {
+                    NotificationManagerCompat.from(app).notify(NOTIF_ID, build(app))
+                } catch (_: Exception) {}
             }
         }
 
@@ -143,7 +150,7 @@ class OngoingCallService : Service() {
                     Intent(ctx, OngoingCallService::class.java).setAction(ACTION_SPEAKER),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             ).build()
-            val person = Person.Builder().setName(peerName).setImportant(true).build()
+            val person = CallFace.person(ctx, peerId, peerName)
             val connected = connectedAt > 0L
             val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
                 .setSmallIcon(if (video) R.drawable.ic_call_video_on else R.drawable.ic_call_answer)

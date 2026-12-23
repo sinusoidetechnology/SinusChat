@@ -366,7 +366,7 @@ class CallActivity : AppCompatActivity() {
         OngoingCallService.onHangUp = { endCall() }
         OngoingCallService.onToggleMic = { if (!isDestroyed) toggleMic() }
         OngoingCallService.onToggleSpeaker = { if (!isDestroyed) audio.toggleSpeaker() }
-        OngoingCallService.start(this, otherUserName, isVideo)
+        OngoingCallService.start(this, otherUserHash, otherUserName, isVideo)
         beginAudioSession()
         tvStatus.text = if (isCaller) getString(R.string.calling) else getString(R.string.connecting_server)
         if (!hasNetwork()) { failNoNetwork(); return }

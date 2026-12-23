@@ -145,7 +145,11 @@ object Decoy {
                 .remove(K_DIRTY)
                 .commit()
             key.fill(0)
-            if (ok) LockManager.setDecoyPin(app, pin)
+            if (ok) {
+                LockManager.setDecoyPin(app, pin)
+                pl.sinusoide.sinuschat.util.ShareTargets.clear(app)
+                pl.sinusoide.sinuschat.util.ShareTargets.request(app)
+            }
             ok
         } catch (e: Throwable) {
             Log.e(TAG, "Ustawienie zmyłki nieudane", e)
@@ -166,7 +170,10 @@ object Decoy {
         val key = realDecoyKey(app) ?: return false
         return try {
             if (!syncDown(app, key, chosen)) false
-            else prefs(app).edit().putString(K_SET, sealSet(key, chosen)).commit()
+            else prefs(app).edit().putString(K_SET, sealSet(key, chosen)).commit().also {
+                pl.sinusoide.sinuschat.util.ShareTargets.clear(app)
+                pl.sinusoide.sinuschat.util.ShareTargets.request(app)
+            }
         } finally { key.fill(0) }
     }
 
@@ -199,6 +206,7 @@ object Decoy {
             ids = emptySet()
         }
         DecoyVault.retireIfUnused(app)
+        pl.sinusoide.sinuschat.util.ShareTargets.request(app)
         return true
     }
 

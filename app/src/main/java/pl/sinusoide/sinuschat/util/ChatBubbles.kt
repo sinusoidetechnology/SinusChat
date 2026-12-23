@@ -54,6 +54,7 @@ object ChatBubbles {
     }
 
     fun clear(context: Context) {
+        ShareTargets.clear(context)
         if (!isSupported()) return
         try {
             ShortcutManagerCompat.removeAllDynamicShortcuts(context)
@@ -85,6 +86,7 @@ object ChatBubbles {
             .setIcon(person.icon ?: icon(context, hash, name))
             .setLocusId(LocusIdCompat(conversationId))
             .setIntent(intent)
+            .let { ShareTargets.mark(it) }
             .build()
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }
@@ -102,6 +104,7 @@ object ChatBubbles {
             .setIcon(icon)
             .setLocusId(LocusIdCompat(groupId))
             .setIntent(intent)
+            .let { ShareTargets.mark(it) }
             .build()
         ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
     }
@@ -133,7 +136,7 @@ object ChatBubbles {
     fun hideFromLauncher(context: Context, conversationId: String) {
         val app = context.applicationContext
         main.postDelayed({
-            try { ShortcutManagerCompat.removeDynamicShortcuts(app, listOf(conversationId)) } catch (_: Exception) {}
+            if (!ShareTargets.isPublished(app, conversationId)) try { ShortcutManagerCompat.removeDynamicShortcuts(app, listOf(conversationId)) } catch (_: Exception) {}
         }, HIDE_DELAY_MS)
     }
 

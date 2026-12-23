@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.messenger
 
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import pl.sinusoide.sinuschat.util.optStringOrNull
 
 import android.content.Intent
@@ -30,7 +31,7 @@ class NewChatActivity : AppCompatActivity() {
 
 
     private lateinit var recycler: RecyclerView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var emptyText: TextView
     private lateinit var manualSection: View
     private lateinit var inputEmail: EditText

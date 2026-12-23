@@ -48,7 +48,7 @@
     <string name="call_preview_seen">對方接聽前就能看到你</string>
     <string name="call_route_direct">直接連線 · 對方可能會看到你的 IP</string>
     <string name="call_route_direct_warn">直接連線：你的 IP 未隱藏</string>
-    <string name="block_fact_server">伺服器會拒絕對方的訊息和通話，不會有任何內容等著你</string>
+    <string name="block_fact_server">你的手機會拒絕對方的訊息和通話，你不會看到，也不會收到通知</string>
     <string name="block_fact_profile">對方將看不到你名稱或相片的變更</string>
     <string name="block_fact_undo">你隨時可以解除封鎖</string>
     <string name="block_and_delete_chat">封鎖並刪除聊天</string>
@@ -1126,6 +1126,8 @@
     <string name="greet_weekend">歡迎來到週末，%s</string>
     <string name="greet_welcome">歡迎，%s</string>
     <string name="greet_whats_new">%s，有什麼新鮮事？</string>
+    <string name="priv_share_title">「分享」選單中的聯絡人</string>
+    <string name="priv_share_desc">最近的聊天會以名稱和照片顯示在其他應用程式的系統分享視窗中</string>
     <string name="priv_qr_title">輕觸後才顯示 QR 碼</string>
     <string name="priv_qr_desc">輕觸後才會顯示 QR 碼</string>
     <string name="priv_capture_title">封鎖螢幕截圖與錄影</string>
@@ -2452,4 +2454,28 @@
     <string name="acct_hide">隱藏密碼</string>
     <string name="acct_hidden">密碼已隱藏</string>
     <string name="acct_copy">複製：%1$s</string>
+    <string name="acct_label">標題</string>
+    <string name="acct_optional">%1$s（選填）</string>
+    <string name="acct_site">網站連結</string>
+    <string name="acct_site_bad">這看起來不像網站連結</string>
+    <string name="acct_open">開啟網站</string>
+    <string name="acct_icon_get">取得網站圖示</string>
+    <string name="acct_icon_note">只有你的手機會連線到網站，對方會直接收到圖示。</string>
+    <string name="acct_icon_loading">正在取得圖示…</string>
+    <string name="acct_icon_done">已加入網站圖示</string>
+    <string name="acct_icon_failed">無法取得圖示</string>
+    <string name="acct_icon_remove">移除圖示</string>
+    <string name="acct_image_pick">選擇自己的圖片</string>
+    <string name="acct_image_note">例如標誌或照片</string>
+    <string name="acct_image_done">已加入你的圖片</string>
+    <string name="acct_image_bad">無法讀取圖片</string>
+    <string name="acct_image_remove">移除圖片</string>
+    <string name="loc_device">從裝置取得</string>
+    <string name="loc_device_note">傳送你目前所在的位置</string>
+    <string name="loc_type">輸入座標</string>
+    <string name="loc_type_note">任何地點，例如從地圖複製的座標</string>
+    <string name="loc_field">座標</string>
+    <string name="loc_example">例如 52.2297, 21.0122</string>
+    <string name="loc_bad">這看起來不像座標</string>
+    <string name="link_preview_shared">對方會直接收到預覽</string>
 </resources>

@@ -4,6 +4,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -17,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.link.AccountCard
+import pl.sinusoide.sinuschat.link.PictureCheck
 import pl.sinusoide.sinuschat.ui.ThemeUi
 import pl.sinusoide.sinuschat.util.MediaManager
 
@@ -34,6 +37,7 @@ object AccountBubble {
         val tap: (() -> Unit) -> Unit,
         val press: () -> Unit,
         val copy: (String) -> Unit,
+        val visit: (String) -> Unit,
         val save: () -> Unit
     )
 
@@ -51,8 +55,10 @@ object AccountBubble {
         fun px(v: Float) = (v * ctx.resources.displayMetrics.density).toInt()
 
         val title = TextView(ctx).apply {
-            setText(R.string.acct_title)
+            text = card.title.ifEmpty { ctx.getString(R.string.acct_title) }
             textSize = 14f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(look.text)
         }
@@ -67,6 +73,8 @@ object AccountBubble {
             setPadding(px(4f), px(4f), px(4f), px(4f))
             rotation = if (host.id in host.open) 180f else 0f
         }
+        val site = card.iconBytes()?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+        val photo = site != null && PictureCheck.isPhoto(card.iconBytes())
         val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -74,11 +82,15 @@ object AccountBubble {
             setPadding(px(10f), px(10f), px(8f), px(10f))
             isFocusable = true
             addView(FrameLayout(ctx).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(look.disc) }
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (site != null) Color.WHITE else look.disc) }
+                clipToOutline = photo
                 addView(ImageView(ctx).apply {
-                    setImageResource(R.drawable.ic_key)
-                    setColorFilter(look.icon)
-                }, FrameLayout.LayoutParams(px(22f), px(22f), Gravity.CENTER))
+                    if (site != null) setImageBitmap(site)
+                    else {
+                        setImageResource(R.drawable.ic_key)
+                        setColorFilter(look.icon)
+                    }
+                }, FrameLayout.LayoutParams(px(if (photo) 40f else if (site != null) 24f else 22f), px(if (photo) 40f else if (site != null) 24f else 22f), Gravity.CENTER))
             }, LinearLayout.LayoutParams(px(40f), px(40f)).apply { marginEnd = px(12f) })
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -91,7 +103,7 @@ object AccountBubble {
         fun label(open: Boolean) {
             val tip = ctx.getString(if (open) R.string.acct_tap_hide else R.string.acct_tap)
             hint.text = tip
-            header.contentDescription = ctx.getString(R.string.acct_title) + ". " + tip
+            header.contentDescription = listOf(ctx.getString(R.string.acct_title), card.title, tip).filter { it.isNotEmpty() }.joinToString(". ")
         }
 
         header.setOnClickListener {
@@ -124,6 +136,12 @@ object AccountBubble {
         body.removeAllViews()
         body.visibility = View.VISIBLE
 
+        if (card.site.isNotEmpty()) {
+            val name = ctx.getString(R.string.acct_site)
+            val row = row(body, look, name, card.site).first
+            row.addView(button(ctx, look, R.drawable.ic_language, ctx.getString(R.string.acct_open)) { host.tap { host.visit(card.site) } })
+            row.addView(button(ctx, look, R.drawable.ic_copy, ctx.getString(R.string.acct_copy, name)) { host.tap { host.copy(card.site) } })
+        }
         if (card.login.isNotEmpty()) {
             val name = ctx.getString(Accounts.kindLabel(card.kind))
             row(body, look, name, card.login).first.addView(

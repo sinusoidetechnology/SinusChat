@@ -11,6 +11,7 @@ object PrivacySettings {
     private const val KEY_SUPER        = "super_privacy_mode"
     private const val KEY_TOR          = "tor_routing_enabled"
     
+    private const val KEY_SHARE_TARGETS = "privacy_share_targets"
     private const val KEY_DISCREET     = "privacy_discreet_notifications"
     private const val KEY_HIDE_LAST    = "privacy_hide_last_message"
     private const val KEY_QR_PROTECT   = "privacy_qr_protection"
@@ -92,11 +93,20 @@ object PrivacySettings {
         prefs(context).edit().putBoolean(KEY_CALL_RELAY, enabled).apply()
     }
 
+    fun isShareTargetsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SHARE_TARGETS, !isDiscreetNotificationsEnabled(context))
+
+    fun setShareTargetsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SHARE_TARGETS, enabled).apply()
+        if (enabled) ShareTargets.request(context) else ShareTargets.clear(context)
+    }
+
     fun isDiscreetNotificationsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DISCREET, false)
 
     fun setDiscreetNotificationsEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DISCREET, enabled).apply()
+        ShareTargets.request(context)
         pl.sinusoide.sinuschat.pclink.PcLinkHub.onPrivacyChanged()
     }
 

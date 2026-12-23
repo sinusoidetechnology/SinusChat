@@ -67,6 +67,6 @@
     <string name="pclink_connecting_desc">Відкрийте SinusChat Desktop на комп’ютері. Телефон і комп’ютер мають бути в одній мережі Wi-Fi.</string>
     <string name="pclink_connected_title">Під’єднано</string>
     <string name="pclink_connect_failed_title">Не вдалося під’єднатися</string>
-    <string name="pclink_connect_failed_desc">Перевірте, чи запущено SinusChat Desktop і чи обидва пристрої в одній мережі Wi-Fi.</string>
+    <string name="pclink_connect_failed_desc">Телефон припинив пошук комп’ютера. Перевірте, чи запущено SinusChat Desktop і чи обидва пристрої в одній мережі Wi-Fi.</string>
     <string name="pclink_connect_retry">Спробувати ще раз</string>
 </resources>

@@ -51,7 +51,7 @@
     <string name="call_preview_seen">Тебе видно ще до відповіді</string>
     <string name="call_route_direct">Напряму · співрозмовник може бачити вашу IP</string>
     <string name="call_route_direct_warn">Пряме з’єднання — IP не приховано</string>
-    <string name="block_fact_server">Повідомлення й дзвінки від цієї особи відхилятиме вже сервер — там на вас нічого не чекатиме</string>
+    <string name="block_fact_server">Ваш телефон відхилятиме повідомлення й дзвінки від цієї особи. Ви їх не побачите й не отримаєте сповіщення</string>
     <string name="block_fact_profile">Не бачитиме змін вашого імені чи фото</string>
     <string name="block_fact_undo">Розблокувати можна будь-коли</string>
     <string name="block_and_delete_chat">Заблокувати й видалити чат</string>
@@ -1155,6 +1155,8 @@
     <string name="greet_weekend">Вітаємо на вихідних, %s</string>
     <string name="greet_welcome">Вітаємо, %s</string>
     <string name="greet_whats_new">Що нового, %s?</string>
+    <string name="priv_share_title">Люди в меню «Поділитися»</string>
+    <string name="priv_share_desc">Останні чати з іменем і фото видно в системному вікні поширення інших програм</string>
     <string name="priv_qr_title">Приховувати QR-код</string>
     <string name="priv_qr_desc">QR-код з’явиться лише після дотику</string>
     <string name="priv_capture_title">Блокувати знімки й запис чату</string>
@@ -2545,4 +2547,28 @@
     <string name="acct_hide">Приховати пароль</string>
     <string name="acct_hidden">Пароль приховано</string>
     <string name="acct_copy">Копіювати: %1$s</string>
+    <string name="acct_label">Заголовок</string>
+    <string name="acct_optional">%1$s (необов’язково)</string>
+    <string name="acct_site">Посилання на сайт</string>
+    <string name="acct_site_bad">Це не схоже на посилання на сайт</string>
+    <string name="acct_open">Відкрити сайт</string>
+    <string name="acct_icon_get">Завантажити значок сайту</string>
+    <string name="acct_icon_note">Із сайтом з’єднається лише ваш телефон. Інша особа отримає готовий значок.</string>
+    <string name="acct_icon_loading">Завантаження значка…</string>
+    <string name="acct_icon_done">Значок сайту додано</string>
+    <string name="acct_icon_failed">Не вдалося завантажити значок</string>
+    <string name="acct_icon_remove">Прибрати значок</string>
+    <string name="acct_image_pick">Вибрати власне зображення</string>
+    <string name="acct_image_note">Наприклад, логотип або фото</string>
+    <string name="acct_image_done">Ваше зображення додано</string>
+    <string name="acct_image_bad">Не вдалося прочитати зображення</string>
+    <string name="acct_image_remove">Прибрати зображення</string>
+    <string name="loc_device">Взяти з пристрою</string>
+    <string name="loc_device_note">Надішле місце, де ви зараз є</string>
+    <string name="loc_type">Ввести координати</string>
+    <string name="loc_type_note">Будь-яке місце, наприклад скопійоване з карти</string>
+    <string name="loc_field">Координати</string>
+    <string name="loc_example">Наприклад, 52.2297, 21.0122</string>
+    <string name="loc_bad">Це не схоже на координати</string>
+    <string name="link_preview_shared">Інша особа отримає готовий перегляд</string>
 </resources>

@@ -23,7 +23,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -487,9 +487,8 @@ object CodePreview {
         root.addView(note)
 
         val body = android.widget.FrameLayout(activity)
-        val progress = ProgressBar(activity).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(pl.sinusoide.sinuschat.ui.ThemeUi.accent(activity))
+        val progress = SineSpinner(activity).apply {
+            this.color = pl.sinusoide.sinuschat.ui.ThemeUi.accent(activity)
         }
         body.addView(progress, android.widget.FrameLayout.LayoutParams((36 * d).toInt(), (36 * d).toInt(), Gravity.CENTER))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))

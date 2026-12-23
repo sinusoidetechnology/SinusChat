@@ -67,6 +67,6 @@
     <string name="pclink_connecting_desc">Open SinusChat Desktop on your computer. Your phone and computer need to be on the same Wi-Fi network.</string>
     <string name="pclink_connected_title">Connected</string>
     <string name="pclink_connect_failed_title">Couldn\'t connect</string>
-    <string name="pclink_connect_failed_desc">Check that SinusChat Desktop is running and both devices are on the same Wi-Fi network.</string>
+    <string name="pclink_connect_failed_desc">The phone has stopped looking for the computer. Check that SinusChat Desktop is running and both devices are on the same Wi-Fi network.</string>
     <string name="pclink_connect_retry">Try again</string>
 </resources>

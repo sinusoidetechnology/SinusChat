@@ -21,4 +21,7 @@
     <string name="tor_route_footer">Tor si vstupní uzel záměrně ponechává několik měsíců, protože to ztěžuje vaše vystopování. Prostřední a výstupní uzel se pravidelně mění. Země uzlů pocházejí z databáze IPFire Location (CC BY-SA 4.0), která je součástí Toru.</string>
     <string name="tor_startup_progress">Připojuji se k síti Tor… %1$d%%</string>
     <string name="tor_route_orbot">Tor běží přes aplikaci Orbot. Trasu připojení a země uzlů najdete v Orbotu.</string>
+    <string name="tor_failed_title">K síti Tor se nepodařilo připojit</string>
+    <string name="tor_failed_desc">Zkontrolujte připojení k internetu a zkuste to znovu.</string>
+    <string name="tor_route_failed">Trasu se nepodařilo sestavit. Zkontrolujte internet nebo zvolte novou trasu.</string>
 </resources>

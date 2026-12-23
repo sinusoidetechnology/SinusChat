@@ -13,7 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -243,7 +243,7 @@ class ChangeEmailActivity : AppCompatActivity() {
             return
         }
 
-        val progress = findViewById<ProgressBar>(R.id.progress_email)
+        val progress = findViewById<SineSpinner>(R.id.progress_email)
         setBusy(true)
         progress.visibility = View.VISIBLE
         hideKeyboard()
@@ -338,7 +338,7 @@ class ChangeEmailActivity : AppCompatActivity() {
     private fun verifyCode(code: String = codeInput.code.trim()) {
         if (code.length != CodeInputView.LENGTH || busy) return
         tvCodeError.visibility = View.GONE
-        val progress = findViewById<ProgressBar>(R.id.progress_code)
+        val progress = findViewById<SineSpinner>(R.id.progress_code)
         progress.visibility = View.VISIBLE
         busy = true
         btnVerify.isEnabled = false
@@ -378,7 +378,7 @@ class ChangeEmailActivity : AppCompatActivity() {
     }
 
     private fun onCodeVerified() {
-        val progress = findViewById<ProgressBar>(R.id.progress_code)
+        val progress = findViewById<SineSpinner>(R.id.progress_code)
         progress.visibility = View.VISIBLE
         busy = true
         val newHash = E2EManager.sha256(newEmail)
@@ -485,7 +485,7 @@ class ChangeEmailActivity : AppCompatActivity() {
             startResendCooldown(RESEND_LOCKOUT_MS, lockout = true)
             return
         }
-        val progress = findViewById<ProgressBar>(R.id.progress_code)
+        val progress = findViewById<SineSpinner>(R.id.progress_code)
         progress.visibility = View.VISIBLE
         sendCode(newEmail) { ok, error ->
             progress.visibility = View.GONE

@@ -21,4 +21,7 @@
     <string name="tor_route_footer">Tor deliberately keeps the entry node for a few months because that makes you harder to track. The middle and exit change regularly. Node countries come from the IPFire Location database (CC BY-SA 4.0) shipped with Tor.</string>
     <string name="tor_startup_progress">Connecting to the Tor network… %1$d%%</string>
     <string name="tor_route_orbot">Tor is running through the Orbot app. Check the connection route and relay countries in Orbot.</string>
+    <string name="tor_failed_title">Couldn\'t connect to the Tor network</string>
+    <string name="tor_failed_desc">Check your internet connection and try again.</string>
+    <string name="tor_route_failed">Couldn\'t build a route. Check your internet connection or choose a new route.</string>
 </resources>

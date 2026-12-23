@@ -21,7 +21,6 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.LocaleManager
-import pl.sinusoide.sinuschat.util.PopupHelper
 import pl.sinusoide.sinuschat.util.PrivacySettings
 import pl.sinusoide.sinuschat.util.ThemeManager
 import java.util.Locale
@@ -32,6 +31,9 @@ class TorRouteActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val STALL_MS = 60_000L
+        private const val FAIL_SHOWN_MS = 2_200L
+
         fun countryName(ctx: Context, cc: String?): String {
             if (cc.isNullOrEmpty()) return ctx.getString(R.string.tor_route_unknown_country)
             val name = Locale("", cc).getDisplayCountry(Locale.forLanguageTag(LocaleManager.getEffective(ctx)))
@@ -78,12 +80,14 @@ class TorRouteActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         TorCircuits.addListener(changed)
+        if (buildingSync != null && !routeFailed) watchStall()
         refresh()
     }
 
     override fun onStop() {
         TorCircuits.removeListener(changed)
         main.removeCallbacks(refreshSoon)
+        main.removeCallbacks(stallCheck)
         super.onStop()
     }
 
@@ -170,6 +174,9 @@ class TorRouteActivity : AppCompatActivity() {
     }
 
     private var building = false
+    private var routeFailed = false
+    private var watchedProgress: Int? = null
+    private val stallCheck = Runnable { checkStall() }
     private var shownRouteId: String? = null
     private var buildingText: TextView? = null
     private var buildingSync: pl.sinusoide.sinuschat.ui.LinkSyncView? = null
@@ -195,6 +202,7 @@ class TorRouteActivity : AppCompatActivity() {
                 val p = TorCircuits.lastProgress
                 val text = if (p != null && p < 100) getString(R.string.tor_startup_progress, p)
                     else getString(R.string.tor_route_none)
+                if (routeFailed && buildingText != null) return@route
                 if (buildingText != null && routeCard.childCount > 0) buildingText?.text = text
                 else showBuilding(text)
                 warning.visibility = View.GONE
@@ -204,7 +212,28 @@ class TorRouteActivity : AppCompatActivity() {
         }
     }
 
+    private fun watchStall() {
+        main.removeCallbacks(stallCheck)
+        watchedProgress = TorCircuits.lastProgress
+        main.postDelayed(stallCheck, STALL_MS)
+    }
+
+    private fun checkStall() {
+        if (isFinishing || isDestroyed || building || routeFailed || buildingSync == null) return
+        if (TorCircuits.lastProgress != watchedProgress) { watchStall(); return }
+        failBuilding(getString(R.string.tor_route_failed))
+    }
+
+    private fun failBuilding(text: String) {
+        routeFailed = true
+        main.removeCallbacks(stallCheck)
+        buildingSync?.fail()
+        buildingText?.text = text
+    }
+
     private fun showBuilding(text: String) {
+        routeFailed = false
+        watchStall()
         routeCard.removeAllViews()
         warning.visibility = View.GONE
         shownRouteId = null
@@ -232,7 +261,7 @@ class TorRouteActivity : AppCompatActivity() {
 
     private fun reveal(r: TorCircuits.Route) {
         val sync = buildingSync
-        if (sync == null || !sync.isAttachedToWindow) { render(r); return }
+        if (sync == null || routeFailed || !sync.isAttachedToWindow) { render(r); return }
         sync.succeed {
             main.postDelayed({
                 if (isFinishing || isDestroyed || buildingSync !== sync) return@postDelayed
@@ -336,8 +365,7 @@ class TorRouteActivity : AppCompatActivity() {
         TorCircuits.newRoute { ok ->
             if (isFinishing || isDestroyed) return@newRoute
             if (!ok) {
-                PopupHelper.showError(this, getString(R.string.tor_route_none))
-                finishBuilding()
+                newRouteFailed()
                 return@newRoute
             }
             waitForNewRoute(old, android.os.SystemClock.elapsedRealtime() + 20_000L)
@@ -351,11 +379,16 @@ class TorRouteActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@route
                 when {
                     r != null && r.id != old -> { finishBuilding(); reveal(r) }
-                    android.os.SystemClock.elapsedRealtime() > deadline -> finishBuilding()
+                    android.os.SystemClock.elapsedRealtime() > deadline -> newRouteFailed()
                     else -> waitForNewRoute(old, deadline)
                 }
             }
         }, 1000L)
+    }
+
+    private fun newRouteFailed() {
+        failBuilding(getString(R.string.tor_route_failed))
+        main.postDelayed({ if (!isFinishing && !isDestroyed) finishBuilding() }, FAIL_SHOWN_MS)
     }
 
     private fun finishBuilding() {

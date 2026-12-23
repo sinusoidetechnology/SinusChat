@@ -9,7 +9,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.TextView
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
@@ -31,7 +31,7 @@ class GroupJoinSheet(
     private val cGreen = 0xFF2ECC71.toInt()
 
     private lateinit var avatar: ImageView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var nameView: TextView
     private lateinit var metaView: TextView
     private lateinit var descView: TextView
@@ -75,9 +75,8 @@ class GroupJoinSheet(
             }
             alpha = 0f
         }
-        progress = ProgressBar(activity).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        progress = SineSpinner(activity).apply {
+            this.color = cAccent
         }
         frame.addView(avatar, FrameLayout.LayoutParams(-1, -1))
         frame.addView(progress, FrameLayout.LayoutParams((34 * dp).toInt(), (34 * dp).toInt(), Gravity.CENTER))

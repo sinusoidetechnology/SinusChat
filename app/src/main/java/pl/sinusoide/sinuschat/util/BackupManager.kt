@@ -213,6 +213,7 @@ object BackupManager {
             .put("trFrom", m.trFrom)
             .put("trTo", m.trTo)
             .put("account", m.account)
+            .put("preview", m.preview)
     }
 
     internal fun messageFrom(o: JSONObject): MessageEntity {
@@ -243,7 +244,8 @@ object BackupManager {
             trLocal = str("trLocal"),
             trFrom = str("trFrom"),
             trTo = str("trTo"),
-            account = str("account")
+            account = str("account"),
+            preview = str("preview")
         )
     }
 

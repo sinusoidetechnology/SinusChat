@@ -97,6 +97,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null && !isTaskRoot && intent?.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            super.onCreate(null)
+            finish()
+            return
+        }
         try {
             if (DbKeyManager.needsPinUnlock(this)) {
                 ScreenLockActivity.start(this, ScreenLockActivity.MODE_UNLOCK)

@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.setup
 
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -17,7 +18,7 @@ class VerifyCodeFragment : Fragment() {
     private lateinit var codeInput: CodeInputView
     private lateinit var btnVerify: Button
     private lateinit var btnResend: TextView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var errorText: TextView
     private lateinit var infoText: TextView
     private var email: String = ""

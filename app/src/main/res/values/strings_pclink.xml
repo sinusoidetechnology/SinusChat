@@ -67,6 +67,6 @@
     <string name="pclink_connecting_desc">Otwórz SinusChat Desktop na komputerze. Telefon i komputer muszą być w tej samej sieci Wi-Fi.</string>
     <string name="pclink_connected_title">Połączono</string>
     <string name="pclink_connect_failed_title">Nie udało się połączyć</string>
-    <string name="pclink_connect_failed_desc">Sprawdź, czy SinusChat Desktop jest włączony i czy oba urządzenia są w tej samej sieci Wi-Fi.</string>
+    <string name="pclink_connect_failed_desc">Telefon przestał szukać komputera. Sprawdź, czy SinusChat Desktop jest włączony i czy oba urządzenia są w tej samej sieci Wi-Fi.</string>
     <string name="pclink_connect_retry">Spróbuj ponownie</string>
 </resources>

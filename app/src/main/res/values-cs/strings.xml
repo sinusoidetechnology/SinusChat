@@ -51,7 +51,7 @@
     <string name="call_preview_seen">Vidí tě ještě před přijetím</string>
     <string name="call_route_direct">Přímo · druhá strana může vidět vaši IP</string>
     <string name="call_route_direct_warn">Přímé spojení — IP není skrytá</string>
-    <string name="block_fact_server">Zprávy a hovory od této osoby odmítne už server — nic tam na vás nebude čekat</string>
+    <string name="block_fact_server">Váš telefon odmítne zprávy a hovory od této osoby. Neuvidíte je ani nedostanete oznámení</string>
     <string name="block_fact_profile">Neuvidí změny vašeho jména ani fotky</string>
     <string name="block_fact_undo">Odblokovat můžete kdykoli</string>
     <string name="block_and_delete_chat">Zablokovat a smazat chat</string>
@@ -1155,6 +1155,8 @@
     <string name="greet_weekend">Vítej ve víkendu, %s</string>
     <string name="greet_welcome">Vítej, %s</string>
     <string name="greet_whats_new">Co je nového, %s?</string>
+    <string name="priv_share_title">Lidé v nabídce Sdílet</string>
+    <string name="priv_share_desc">Poslední chaty se jménem a fotkou se zobrazí v systémovém okně sdílení jiných aplikací</string>
     <string name="priv_qr_title">Skrýt QR kód</string>
     <string name="priv_qr_desc">QR kód se zobrazí až po klepnutí</string>
     <string name="priv_capture_title">Blokovat snímky a nahrávání chatu</string>
@@ -2545,4 +2547,28 @@
     <string name="acct_hide">Skrýt heslo</string>
     <string name="acct_hidden">Heslo je skryté</string>
     <string name="acct_copy">Kopírovat: %1$s</string>
+    <string name="acct_label">Název</string>
+    <string name="acct_optional">%1$s (volitelné)</string>
+    <string name="acct_site">Odkaz na web</string>
+    <string name="acct_site_bad">Tohle nevypadá jako odkaz na web</string>
+    <string name="acct_open">Otevřít web</string>
+    <string name="acct_icon_get">Stáhnout ikonu webu</string>
+    <string name="acct_icon_note">K webu se připojí jen váš telefon. Druhá osoba dostane hotovou ikonu.</string>
+    <string name="acct_icon_loading">Stahování ikony…</string>
+    <string name="acct_icon_done">Ikona webu přidána</string>
+    <string name="acct_icon_failed">Ikonu se nepodařilo stáhnout</string>
+    <string name="acct_icon_remove">Odebrat ikonu</string>
+    <string name="acct_image_pick">Vybrat vlastní obrázek</string>
+    <string name="acct_image_note">Například logo nebo fotku</string>
+    <string name="acct_image_done">Váš obrázek přidán</string>
+    <string name="acct_image_bad">Obrázek se nepodařilo přečíst</string>
+    <string name="acct_image_remove">Odebrat obrázek</string>
+    <string name="loc_device">Zjistit ze zařízení</string>
+    <string name="loc_device_note">Odešle místo, kde právě jste</string>
+    <string name="loc_type">Zadat souřadnice</string>
+    <string name="loc_type_note">Libovolné místo, například zkopírované z mapy</string>
+    <string name="loc_field">Souřadnice</string>
+    <string name="loc_example">Například 52.2297, 21.0122</string>
+    <string name="loc_bad">Tohle nevypadá jako souřadnice</string>
+    <string name="link_preview_shared">Druhá osoba dostane hotový náhled</string>
 </resources>

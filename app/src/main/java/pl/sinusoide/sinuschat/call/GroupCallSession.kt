@@ -221,7 +221,7 @@ class GroupCallSession private constructor(
             pl.sinusoide.sinuschat.network.WebSocketManager.connect(app)
         main.postDelayed(netWatch, 1000)
         main.postDelayed(activityWatch, TICK_MS)
-        OngoingCallService.start(app, title, isVideo)
+        OngoingCallService.start(app, groupId, title, isVideo)
         OngoingCallService.onHangUp = { main.post { leave() } }
         OngoingCallService.onToggleMic = { main.post { toggleMic() } }
         OngoingCallService.onToggleSpeaker = { main.post { toggleSpeaker() } }

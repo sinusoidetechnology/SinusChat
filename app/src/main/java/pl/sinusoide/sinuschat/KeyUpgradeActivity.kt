@@ -12,7 +12,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -113,9 +113,8 @@ class KeyUpgradeActivity : AppCompatActivity() {
         }
         body.addView(status)
 
-        val progress = ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        val progress = SineSpinner(this).apply {
+            this.color = cAccent
             visibility = View.GONE
         }
         body.addView(progress, LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt()).apply { topMargin = (14 * dp).toInt() })

@@ -228,28 +228,30 @@ object LinkPreviewHelper {
         }
     }
 
-    private fun load(ctx: Context, url: String): PreviewData? {
-        val tor = PrivacySettings.isTorEnabled(ctx)
-        val deadline = android.os.SystemClock.elapsedRealtime() + if (tor) 40_000L else 15_000L
-        fun left() = deadline - android.os.SystemClock.elapsedRealtime()
-        val client = pl.sinusoide.sinuschat.network.ApiClient.httpClient(ctx).newBuilder()
+    private class Fetch(ctx: Context, private val strict: Boolean) {
+        private val tor = PrivacySettings.isTorEnabled(ctx)
+        private val deadline = android.os.SystemClock.elapsedRealtime() + if (tor) 40_000L else 15_000L
+        private val client = pl.sinusoide.sinuschat.network.ApiClient.httpClient(ctx).newBuilder()
             .connectTimeout(if (tor) 30 else 6, TimeUnit.SECONDS)
             .readTimeout(if (tor) 30 else 6, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        val strict = isTrusted(url) && synchronized(allowed) { url !in allowed }
+        var landed: String = ""
+            private set
+
         fun get(start: String, max: Int, page: Boolean = false): ByteArray? {
             var u = start
             repeat(5) {
                 if (!isPreviewable(u) || (strict && !isTrusted(u))) throw NoPreview()
-                val remaining = left()
+                val remaining = deadline - android.os.SystemClock.elapsedRealtime()
                 if (remaining < 500) return null
                 val req = Request.Builder().url(u)
                     .header("User-Agent", "Mozilla/5.0 (Android) SinusChat-LinkPreview")
                     .build()
                 val resp = client.newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS).build()
                     .newCall(req).execute()
+                if (page) landed = u
                 if (resp.isRedirect) {
                     val next = resp.header("Location")?.let { absolute(u, it) }
                     resp.close()
@@ -268,14 +270,66 @@ object LinkPreviewHelper {
             throw NoPreview()
         }
 
-        val html = get(url, MAX_HTML, page = true)?.toString(Charsets.UTF_8) ?: return null
+        fun icon(html: String): ByteArray? {
+            val places = iconPlaces(html, landed) + listOfNotNull(absolute(landed, "/favicon.ico"))
+            return places.distinct().take(4).firstNotNullOfOrNull { place ->
+                SitePictures.icon(runCatching { get(place, MAX_ICON) }.getOrNull())
+            }
+        }
+    }
+
+    internal fun iconPlaces(html: String, base: String): List<String> {
+        val found = ArrayList<Pair<Int, String>>()
+        for (tag in LINK_TAG.findAll(html)) {
+            val values = LINK_ATTR.findAll(tag.value).associate { m ->
+                m.groupValues[1].lowercase() to m.groupValues.drop(2).firstOrNull { it.isNotEmpty() }.orEmpty()
+            }
+            val rel = values["rel"].orEmpty().lowercase().split(' ')
+            val href = values["href"].orEmpty().replace("&amp;", "&").trim()
+            if (href.isEmpty() || href.startsWith("data:", true)) continue
+            if (values["type"].orEmpty().contains("svg") || href.substringBefore('?').endsWith(".svg", true)) continue
+            val rank = when {
+                "apple-touch-icon" in rel || "apple-touch-icon-precomposed" in rel -> 0
+                "icon" in rel -> 1
+                else -> continue
+            }
+            absolute(base, href)?.let { found += rank to it }
+        }
+        return found.sortedBy { it.first }.map { it.second }.distinct().take(3)
+    }
+
+    private val LINK_TAG = Regex("<link\\b[^>]{0,2000}>", RegexOption.IGNORE_CASE)
+    private val LINK_ATTR = Regex("\\b(rel|href|type)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))", RegexOption.IGNORE_CASE)
+
+    fun askAndFetchIcon(activity: android.app.Activity, url: String, onStart: () -> Unit, onLoaded: (ByteArray?) -> Unit) {
+        SafeEngine.guard(activity, SafeEngine.Risk.LINK_PREVIEW, hostOf(url)) {
+            onStart()
+            val app = activity.applicationContext
+            worker.execute {
+                val icon = fetchIconBlocking(app, url)
+                AppExecutor.main { onLoaded(icon) }
+            }
+        }
+    }
+
+    fun fetchIconBlocking(ctx: Context, url: String): ByteArray? = try {
+        val f = Fetch(ctx, strict = false)
+        val html = try { f.get(url, MAX_HTML, page = true)?.toString(Charsets.UTF_8).orEmpty() } catch (_: NoPreview) { "" }
+        f.icon(html)
+    } catch (e: Throwable) {
+        Log.w("LinkPreview", "Ikona nieudana: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun load(ctx: Context, url: String): PreviewData? {
+        val f = Fetch(ctx, strict = isTrusted(url) && synchronized(allowed) { url !in allowed })
+        val html = f.get(url, MAX_HTML, page = true)?.toString(Charsets.UTF_8) ?: return null
         val title = extractMeta(html, "og:title") ?: extractTag(html, "title")
         val description = extractMeta(html, "og:description") ?: extractMeta(html, "description")
         if (title == null && description == null && extractMeta(html, "og:image") == null) throw NoPreview()
-        val imageUrl = extractMeta(html, "og:image")?.let { absolute(url, it) }
-        val image = imageUrl?.let { runCatching { get(it, MAX_IMAGE) }.getOrNull() }
-        val host = hostOf(url)
-        val icon = runCatching { get("https://$host/favicon.ico", MAX_ICON) }.getOrNull()
+        val imageUrl = extractMeta(html, "og:image")?.let { absolute(f.landed, it) }
+        val image = imageUrl?.let { runCatching { f.get(it, MAX_IMAGE) }.getOrNull() }
+        val icon = runCatching { f.icon(html) }.getOrNull()
         return PreviewData(url, title?.take(100), description?.take(200), image, icon)
     }
 

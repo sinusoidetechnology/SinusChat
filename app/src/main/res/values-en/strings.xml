@@ -49,7 +49,7 @@
     <string name="call_preview_seen">They can see you before answering</string>
     <string name="call_route_direct">Direct · the other person may see your IP</string>
     <string name="call_route_direct_warn">Direct connection — your IP is not hidden</string>
-    <string name="block_fact_server">The server will reject their messages and calls — nothing will wait there for you</string>
+    <string name="block_fact_server">Your phone will reject their messages and calls. You won\'t see them or get a notification</string>
     <string name="block_fact_profile">They won\'t see changes to your name or photo</string>
     <string name="block_fact_undo">You can unblock at any time</string>
     <string name="block_and_delete_chat">Block and delete chat</string>
@@ -1183,6 +1183,8 @@
     <string name="greet_welcome">Welcome, %s</string>
     <string name="greet_whats_new">What’s new, %s?</string>
 
+    <string name="priv_share_title">People in the Share menu</string>
+    <string name="priv_share_desc">Recent chats, with name and photo, appear in the system share sheet of other apps</string>
     <string name="priv_qr_title">Require tap to show QR code</string>
     <string name="priv_qr_desc">The QR code is revealed only after a tap</string>
     <string name="priv_capture_title">Block screenshots &amp; recording</string>
@@ -2538,4 +2540,28 @@
     <string name="acct_hide">Hide password</string>
     <string name="acct_hidden">Password hidden</string>
     <string name="acct_copy">Copy: %1$s</string>
+    <string name="acct_label">Title</string>
+    <string name="acct_optional">%1$s (optional)</string>
+    <string name="acct_site">Website link</string>
+    <string name="acct_site_bad">This doesn’t look like a website link</string>
+    <string name="acct_open">Open website</string>
+    <string name="acct_icon_get">Get the website icon</string>
+    <string name="acct_icon_note">Only your phone will connect to the website. The other person gets a ready icon.</string>
+    <string name="acct_icon_loading">Getting the icon…</string>
+    <string name="acct_icon_done">Website icon added</string>
+    <string name="acct_icon_failed">Couldn’t get the icon</string>
+    <string name="acct_icon_remove">Remove icon</string>
+    <string name="acct_image_pick">Choose your own image</string>
+    <string name="acct_image_note">For example a logo or a photo</string>
+    <string name="acct_image_done">Your image added</string>
+    <string name="acct_image_bad">Couldn’t read the image</string>
+    <string name="acct_image_remove">Remove image</string>
+    <string name="loc_device">Get from this device</string>
+    <string name="loc_device_note">Sends the place where you are now</string>
+    <string name="loc_type">Enter coordinates</string>
+    <string name="loc_type_note">Any place, for example copied from a map</string>
+    <string name="loc_field">Coordinates</string>
+    <string name="loc_example">For example 52.2297, 21.0122</string>
+    <string name="loc_bad">This doesn’t look like coordinates</string>
+    <string name="link_preview_shared">The other person will get a ready preview</string>
 </resources>

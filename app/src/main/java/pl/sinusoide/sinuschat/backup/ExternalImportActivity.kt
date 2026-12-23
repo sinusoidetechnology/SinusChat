@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
@@ -61,7 +61,7 @@ class ExternalImportActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding((24 * dp).toInt(), (26 * dp).toInt(), (24 * dp).toInt(), (30 * dp).toInt())
         }
-        root.addView(ProgressBar(this), LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply {
+        root.addView(SineSpinner(this), LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()).apply {
             bottomMargin = (14 * dp).toInt()
         })
         root.addView(TextView(this).apply {

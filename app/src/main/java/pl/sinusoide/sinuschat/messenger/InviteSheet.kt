@@ -15,7 +15,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.TextView
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
@@ -36,7 +36,7 @@ class InviteSheet(private val activity: Activity, private val kind: String) {
 
     private lateinit var qrBox: FrameLayout
     private lateinit var qrImage: ImageView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var linkText: TextView
     private lateinit var infoText: TextView
     private lateinit var usedText: TextView
@@ -85,9 +85,8 @@ class InviteSheet(private val activity: Activity, private val kind: String) {
             val p = (12 * dp).toInt(); setPadding(p, p, p, p)
         }
         qrImage = ImageView(activity)
-        progress = ProgressBar(activity).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        progress = SineSpinner(activity).apply {
+            this.color = cAccent
         }
         qrBox.addView(qrImage, FrameLayout.LayoutParams(-1, -1))
         qrBox.addView(progress, FrameLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt(), Gravity.CENTER))

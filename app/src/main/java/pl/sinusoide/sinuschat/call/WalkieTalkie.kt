@@ -194,7 +194,7 @@ object WalkieTalkie {
                 nsd?.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration)
                 nsd?.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
                 Thread({ receiveLoop(s) }, "walkie-rx").start()
-                OngoingCallService.start(app, title, false)
+                OngoingCallService.start(app, groupId, title, false)
                 OngoingCallService.onHangUp = { main.post { stop() } }
                 main.post(helloTick)
                 true

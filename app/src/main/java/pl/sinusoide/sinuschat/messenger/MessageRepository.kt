@@ -61,9 +61,10 @@ object MessageRepository {
         replyToText: String? = null,
         expiresAtMs: Long? = null,
         translation: Translations.Wire? = null,
-        id: String? = null
+        id: String? = null,
+        preview: () -> String? = { null }
     ) {
-        val entity = MessageEntity(
+        val base = MessageEntity(
             id = id ?: UUID.randomUUID().toString(),
             conversationId = conversationId,
             senderHash = myHash,
@@ -79,6 +80,7 @@ object MessageRepository {
             trTo = translation?.to
         )
         AppExecutor.local {
+            val entity = base.copy(preview = preview())
             dao(context)?.insert(entity)
             pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} ${entity.type}")
             AppExecutor.send { pushToServer(context, entity, sharedSecret, otherHash) }
@@ -92,9 +94,10 @@ object MessageRepository {
         text: String,
         replyToId: String? = null,
         replyToText: String? = null,
-        translation: Translations.Wire? = null
+        translation: Translations.Wire? = null,
+        preview: () -> String? = { null }
     ) {
-        val entity = MessageEntity(
+        val base = MessageEntity(
             id = UUID.randomUUID().toString(),
             conversationId = conversationId,
             senderHash = myHash,
@@ -110,6 +113,7 @@ object MessageRepository {
         )
         val app = context.applicationContext
         AppExecutor.local {
+            val entity = base.copy(preview = preview())
             dao(app)?.insert(entity)
             pl.sinusoide.sinuschat.util.DeliveryTrace.add(app, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} text queued (no key yet)")
             AppExecutor.send { retryPendingOutgoing(app, myHash) }

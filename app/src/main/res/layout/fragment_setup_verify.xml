@@ -117,12 +117,11 @@
             android:background="@drawable/bg_link_ripple" />
     </LinearLayout>
 
-    <ProgressBar
+    <pl.sinusoide.sinuschat.ui.SineSpinner
         android:id="@+id/progress"
         android:layout_width="32dp"
         android:layout_height="32dp"
-        android:visibility="gone"
-        android:indeterminateTint="?attr/colorPrimary" />
+        android:visibility="gone" />
 
     <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 

@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import pl.sinusoide.sinuschat.R
@@ -20,7 +19,7 @@ class CompressSheet private constructor(private val activity: Activity, fileName
     private val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
     private val title: TextView
     private val desc: TextView
-    private val bar: ProgressBar
+    private val bar: SineSpinner
     private val action: TextView
     private val cancel: TextView
     private var answer: ((Boolean) -> Unit)? = null
@@ -35,14 +34,18 @@ class CompressSheet private constructor(private val activity: Activity, fileName
         }
         root.addView(View(activity).apply { background = ThemeUi.rounded(activity, ThemeUi.handle(activity), 3f) },
             LinearLayout.LayoutParams((36 * dp).toInt(), (4 * dp).toInt()).apply { bottomMargin = (20 * dp).toInt() })
-        root.addView(ImageView(activity).apply {
+        bar = SineSpinner(activity).apply { value = 0f }
+        val badge = android.widget.FrameLayout(activity)
+        badge.addView(ImageView(activity).apply {
             setImageResource(R.drawable.ic_zip); setColorFilter(accent)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor((accent and 0x00FFFFFF) or 0x26000000)
             }
             val p = (16 * dp).toInt(); setPadding(p, p, p, p)
-        }, LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply { bottomMargin = (16 * dp).toInt() })
+        }, android.widget.FrameLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt(), Gravity.CENTER))
+        badge.addView(bar, android.widget.FrameLayout.LayoutParams(-1, -1))
+        root.addView(badge, LinearLayout.LayoutParams((92 * dp).toInt(), (92 * dp).toInt()).apply { bottomMargin = (12 * dp).toInt() })
         title = TextView(activity).apply {
             text = activity.getString(R.string.compress_checking_title)
             textSize = 20f; setTextColor(ThemeUi.textPrimary(activity))
@@ -56,12 +59,6 @@ class CompressSheet private constructor(private val activity: Activity, fileName
             setPadding(0, (8 * dp).toInt(), 0, (18 * dp).toInt())
         }
         root.addView(desc)
-        bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
-            isIndeterminate = false
-            progressTintList = android.content.res.ColorStateList.valueOf(accent)
-        }
-        root.addView(bar, LinearLayout.LayoutParams(-1, (8 * dp).toInt()).apply { bottomMargin = (18 * dp).toInt() })
         action = TextView(activity).apply {
             text = activity.getString(R.string.compress_send)
             textSize = 16f; setTextColor(Color.WHITE)
@@ -87,7 +84,7 @@ class CompressSheet private constructor(private val activity: Activity, fileName
     }
 
     fun progress(p: Float) {
-        bar.progress = (p.coerceIn(0f, 1f) * 1000).toInt()
+        bar.value = p.coerceIn(0f, 1f)
     }
 
     fun ask(original: Long, packed: Long, onAnswer: (Boolean) -> Unit) {

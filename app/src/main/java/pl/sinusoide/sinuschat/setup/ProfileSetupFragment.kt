@@ -1,4 +1,5 @@
 package pl.sinusoide.sinuschat.setup
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.app.Activity
 import android.content.Intent
 import pl.sinusoide.sinuschat.util.optStringOrNull
@@ -28,7 +29,7 @@ class ProfileSetupFragment : Fragment() {
     private var userEmail: String = ""
     private lateinit var inputName: EditText
     private lateinit var btnFinish: Button
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
     private lateinit var avatarCircle: ImageView
     private lateinit var avatarImage: ImageView
     private lateinit var avatarContainer: View

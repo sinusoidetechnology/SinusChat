@@ -110,7 +110,7 @@ object TorCircuits {
         control()?.getInfo("status/circuit-established")?.trim() != "0"
     } catch (_: Throwable) { true }
 
-    fun awaitBootstrap(timeoutMs: Long, onDone: () -> Unit) {
+    fun awaitBootstrap(timeoutMs: Long, onDone: (Boolean) -> Unit) {
         val start = SystemClock.elapsedRealtime()
         var seen = false
         val tick = object : Runnable {
@@ -119,9 +119,10 @@ object TorCircuits {
                     val p = bootstrapProgress()
                     if (p != null) { seen = true; lastProgress = p }
                     val elapsed = SystemClock.elapsedRealtime() - start
-                    val done = (p != null && p >= 100 && circuitReady()) || elapsed > timeoutMs || (!seen && elapsed > 15_000L)
+                    val ok = p != null && p >= 100 && circuitReady()
+                    val done = ok || elapsed > timeoutMs || (!seen && elapsed > 15_000L)
                     notifyChanged()
-                    if (done) main.post(onDone) else main.postDelayed(this, 500L)
+                    if (done) main.post { onDone(ok) } else main.postDelayed(this, 500L)
                 }
             }
         }

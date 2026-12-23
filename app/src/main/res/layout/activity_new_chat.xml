@@ -86,13 +86,12 @@
                 android:paddingTop="20dp"
                 android:paddingBottom="8dp" />
 
-            <ProgressBar
+            <pl.sinusoide.sinuschat.ui.SineSpinner
                 android:id="@+id/progress"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:layout_gravity="center"
                 android:visibility="gone"
-                android:indeterminateTint="?attr/colorPrimary"
                 android:layout_marginVertical="20dp" />
 
             <TextView

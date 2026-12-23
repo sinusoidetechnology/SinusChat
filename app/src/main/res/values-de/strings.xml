@@ -49,7 +49,7 @@
     <string name="call_preview_seen">Du bist schon vor dem Annehmen zu sehen</string>
     <string name="call_route_direct">Direkt · dein Gegenüber kann deine IP sehen</string>
     <string name="call_route_direct_warn">Direkte Verbindung – deine IP ist nicht verborgen</string>
-    <string name="block_fact_server">Nachrichten und Anrufe dieser Person lehnt schon der Server ab – dort wartet nichts auf dich</string>
+    <string name="block_fact_server">Dein Handy lehnt Nachrichten und Anrufe dieser Person ab. Du siehst sie nicht und bekommst keine Benachrichtigung</string>
     <string name="block_fact_profile">Die Person sieht keine Änderungen deines Namens oder Fotos</string>
     <string name="block_fact_undo">Du kannst die Blockierung jederzeit aufheben</string>
     <string name="block_and_delete_chat">Blockieren und Chat löschen</string>
@@ -1137,6 +1137,8 @@
     <string name="greet_weekend">Willkommen im Wochenende, %s</string>
     <string name="greet_welcome">Willkommen, %s</string>
     <string name="greet_whats_new">Was ist neu, %s?</string>
+    <string name="priv_share_title">Personen im Teilen-Menü</string>
+    <string name="priv_share_desc">Letzte Chats erscheinen mit Name und Foto im Teilen-Fenster anderer Apps</string>
     <string name="priv_qr_title">QR-Code erst nach Tippen zeigen</string>
     <string name="priv_qr_desc">Der QR-Code erscheint erst nach dem Antippen</string>
     <string name="priv_capture_title">Screenshots und Aufnahmen im Chat blockieren</string>
@@ -2483,4 +2485,28 @@
     <string name="acct_hide">Passwort verbergen</string>
     <string name="acct_hidden">Passwort verborgen</string>
     <string name="acct_copy">Kopieren: %1$s</string>
+    <string name="acct_label">Titel</string>
+    <string name="acct_optional">%1$s (optional)</string>
+    <string name="acct_site">Link zur Website</string>
+    <string name="acct_site_bad">Das sieht nicht wie ein Link zu einer Website aus</string>
+    <string name="acct_open">Website öffnen</string>
+    <string name="acct_icon_get">Symbol der Website laden</string>
+    <string name="acct_icon_note">Nur dein Handy verbindet sich mit der Website. Die andere Person bekommt das fertige Symbol.</string>
+    <string name="acct_icon_loading">Symbol wird geladen…</string>
+    <string name="acct_icon_done">Symbol der Website hinzugefügt</string>
+    <string name="acct_icon_failed">Das Symbol konnte nicht geladen werden</string>
+    <string name="acct_icon_remove">Symbol entfernen</string>
+    <string name="acct_image_pick">Eigenes Bild wählen</string>
+    <string name="acct_image_note">Zum Beispiel ein Logo oder ein Foto</string>
+    <string name="acct_image_done">Dein Bild hinzugefügt</string>
+    <string name="acct_image_bad">Das Bild konnte nicht gelesen werden</string>
+    <string name="acct_image_remove">Bild entfernen</string>
+    <string name="loc_device">Vom Gerät abrufen</string>
+    <string name="loc_device_note">Sendet den Ort, an dem du gerade bist</string>
+    <string name="loc_type">Koordinaten eingeben</string>
+    <string name="loc_type_note">Ein beliebiger Ort, zum Beispiel aus einer Karte kopiert</string>
+    <string name="loc_field">Koordinaten</string>
+    <string name="loc_example">Zum Beispiel 52.2297, 21.0122</string>
+    <string name="loc_bad">Das sieht nicht wie Koordinaten aus</string>
+    <string name="link_preview_shared">Die andere Person bekommt die fertige Vorschau</string>
 </resources>

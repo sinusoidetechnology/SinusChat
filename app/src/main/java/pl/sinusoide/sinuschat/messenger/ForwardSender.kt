@@ -31,7 +31,7 @@ object ForwardSender {
     const val MAX_BYTES = FileUploader.MAX_CONTENT
 
     sealed class Item {
-        data class Text(val text: String) : Item()
+        data class Text(val text: String, val preview: String? = null) : Item()
 
         data class Media(val uri: Uri, val name: String, val mime: String, val size: Long, val album: String? = null) : Item() {
             val isImage get() = mime.startsWith("image/")
@@ -151,7 +151,7 @@ object ForwardSender {
             val entity = when (item) {
                 is Item.Text -> MessageEntity(
                     id = UUID.randomUUID().toString(), conversationId = t.conversationId, senderHash = myHash,
-                    text = item.text, timestampMs = now, type = MessageEntity.TYPE_TEXT)
+                    text = item.text, timestampMs = now, type = MessageEntity.TYPE_TEXT, preview = item.preview)
                 is Item.Media -> {
                     val src = sourceFile(item) ?: return ctx.getString(R.string.cant_read_file)
                     val up = FileUploader.uploadEncryptedFileBlocking(ctx, src, item.name, 1)
@@ -193,7 +193,7 @@ object ForwardSender {
 
         for (item in items) {
             val ok = when (item) {
-                is Item.Text -> GroupRepository.sendTextBlocking(ctx, gid, myHash, item.text)
+                is Item.Text -> GroupRepository.sendTextBlocking(ctx, gid, myHash, item.text, preview = item.preview)
                 is Item.Account -> GroupRepository.sendEntityBlocking(ctx, Accounts.entity(ctx, gid, myHash, item.card))
                 is Item.Media -> {
                     val src = sourceFile(item) ?: return ctx.getString(R.string.cant_read_file)

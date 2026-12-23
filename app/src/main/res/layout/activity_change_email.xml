@@ -182,7 +182,7 @@
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
-                <ProgressBar
+                <pl.sinusoide.sinuschat.ui.SineSpinner
                     android:id="@+id/progress_email"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
@@ -297,7 +297,7 @@
                     android:textColor="?attr/sinuschat_text_secondary"
                     android:textSize="14sp" />
 
-                <ProgressBar
+                <pl.sinusoide.sinuschat.ui.SineSpinner
                     android:id="@+id/progress_code"
                     android:layout_width="28dp"
                     android:layout_height="28dp"

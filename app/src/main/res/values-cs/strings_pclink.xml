@@ -67,6 +67,6 @@
     <string name="pclink_connecting_desc">Otevřete SinusChat Desktop v počítači. Telefon a počítač musí být ve stejné síti Wi-Fi.</string>
     <string name="pclink_connected_title">Připojeno</string>
     <string name="pclink_connect_failed_title">Nepodařilo se připojit</string>
-    <string name="pclink_connect_failed_desc">Zkontrolujte, že SinusChat Desktop běží a obě zařízení jsou ve stejné síti Wi-Fi.</string>
+    <string name="pclink_connect_failed_desc">Telefon přestal počítač hledat. Zkontrolujte, že SinusChat Desktop běží a obě zařízení jsou ve stejné síti Wi-Fi.</string>
     <string name="pclink_connect_retry">Zkusit znovu</string>
 </resources>

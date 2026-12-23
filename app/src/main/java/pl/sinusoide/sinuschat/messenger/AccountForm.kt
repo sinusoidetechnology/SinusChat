@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.messenger
 
 import android.app.Activity
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -16,25 +17,33 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.widget.NestedScrollView
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.link.AccountCard
+import pl.sinusoide.sinuschat.link.SiteLink
 import pl.sinusoide.sinuschat.ui.FlowGlass
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
+import pl.sinusoide.sinuschat.ui.SineProgressRing
 import pl.sinusoide.sinuschat.ui.ThemeColors
 import pl.sinusoide.sinuschat.ui.ThemeUi
 import pl.sinusoide.sinuschat.util.AppExecutor
+import pl.sinusoide.sinuschat.util.LinkPreviewHelper
 import pl.sinusoide.sinuschat.util.MediaManager
+import pl.sinusoide.sinuschat.util.SitePictures
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 class AccountForm private constructor(
     private val activity: Activity,
     private val pick: () -> Unit,
+    private val pickImage: () -> Unit,
     private val send: (AccountCard) -> Boolean
 ) {
     private val tc = ThemeColors(activity)
@@ -49,11 +58,30 @@ class AccountForm private constructor(
     private var keyError = 0
     private var shown = false
 
+    private enum class IconState { OFFER, LOADING, DONE, FAILED, OWN }
+
+    private var iconState = IconState.OFFER
+    private var iconFor = ""
+    private var iconData: ByteArray? = null
+    private var iconPainted: Any? = null
+    private var ownBad = false
+
     private val kinds = LinkedHashMap<String, TextView>()
     private val painted = HashMap<TextView, Boolean>()
     private lateinit var loginLabel: TextView
     private lateinit var login: EditText
     private lateinit var password: EditText
+    private lateinit var title: EditText
+    private lateinit var site: EditText
+    private lateinit var siteHint: TextView
+    private lateinit var iconCard: LinearLayout
+    private lateinit var iconImage: ImageView
+    private lateinit var iconRing: SineProgressRing
+    private lateinit var iconTitle: TextView
+    private lateinit var iconNote: TextView
+    private lateinit var iconRemove: ImageView
+    private lateinit var ownCard: LinearLayout
+    private lateinit var ownNote: TextView
     private lateinit var passwordCard: View
     private lateinit var keyCard: LinearLayout
     private lateinit var keyTitle: TextView
@@ -90,6 +118,25 @@ class AccountForm private constructor(
         }
     }
 
+    fun onImage(uri: Uri) {
+        val app = activity.applicationContext
+        AppExecutor.io {
+            val target = Glide.with(app).asBitmap().load(uri).skipMemoryCache(true).diskCacheStrategy(DiskCacheStrategy.NONE)
+                .centerCrop().submit(SitePictures.OWN_SIDE, SitePictures.OWN_SIDE)
+            val data = runCatching { SitePictures.own(target.get()) }.getOrNull()
+            Glide.with(app).clear(target)
+            AppExecutor.main {
+                if (!sheet.isShowing) return@main
+                ownBad = data == null
+                if (data != null) {
+                    iconData = data
+                    iconState = IconState.OWN
+                }
+                render()
+            }
+        }
+    }
+
     private fun readLimited(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8 * 1024)
@@ -111,6 +158,29 @@ class AccountForm private constructor(
             background = GradientDrawable().apply { cornerRadius = 3 * d; setColor(ThemeUi.handle(activity)) }
         }, LinearLayout.LayoutParams(px(36f), px(4f)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = px(18f) })
         root.addView(head(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16f) })
+
+        title = input(EditorInfo.IME_ACTION_NEXT, AccountCard.MAX_TITLE).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            contentDescription = str(R.string.acct_label)
+        }
+        root.addView(card(caption(activity.getString(R.string.acct_optional, str(R.string.acct_label))), title),
+            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
+        site = input(EditorInfo.IME_ACTION_NEXT, SiteLink.MAX).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            contentDescription = str(R.string.acct_site)
+        }
+        root.addView(card(caption(activity.getString(R.string.acct_optional, str(R.string.acct_site))), site), LinearLayout.LayoutParams(-1, -2))
+        siteHint = TextView(activity).apply {
+            setText(R.string.acct_site_bad)
+            textSize = 12.5f
+            setTextColor(tc.text2)
+            setPadding(px(4f), px(8f), px(4f), 0)
+            visibility = View.GONE
+        }
+        root.addView(siteHint, LinearLayout.LayoutParams(-1, -2))
+        root.addView(iconRow(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8f) })
+        root.addView(ownRow(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8f) })
+        root.addView(View(activity), LinearLayout.LayoutParams(-1, px(14f)))
         root.addView(kindGrid(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8f) })
 
         login = input(EditorInfo.IME_ACTION_NEXT, AccountCard.MAX_LOGIN)
@@ -167,6 +237,8 @@ class AccountForm private constructor(
         }
         login.addTextChangedListener(watcher)
         password.addTextChangedListener(watcher)
+        title.addTextChangedListener(watcher)
+        site.addTextChangedListener(watcher)
         choose(AccountCard.NAME)
 
         sheet.setContentView(NestedScrollView(activity).apply { addView(root) })
@@ -210,6 +282,161 @@ class AccountForm private constructor(
             })
         }, LinearLayout.LayoutParams(0, -2, 1f))
         return row
+    }
+
+    private fun link(): String? = SiteLink.normalize(site.text.toString())
+
+    private fun iconRow(): View {
+        iconImage = ImageView(activity).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.TRANSPARENT) }
+        }
+        iconRing = SineProgressRing(activity).apply {
+            color = mark
+            disc = 0
+            showCancel = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            progress = { null }
+        }
+        iconTitle = TextView(activity).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        iconNote = TextView(activity).apply { textSize = 12.5f; setTextColor(tc.text2) }
+        iconRemove = icon(R.drawable.ic_close, tc.text2, 42f, 11f).apply {
+            contentDescription = str(R.string.acct_icon_remove)
+            setOnClickListener {
+                iconData = null
+                iconState = IconState.OFFER
+                ownBad = false
+                render()
+            }
+        }
+        iconCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(64f)
+            background = plate(false)
+            setPadding(px(14f), px(8f), px(8f), px(8f))
+            visibility = View.GONE
+            isFocusable = true
+            addView(FrameLayout(activity).apply {
+                addView(iconImage, FrameLayout.LayoutParams(px(34f), px(34f), Gravity.CENTER))
+                addView(iconRing, FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(px(34f), px(34f)).apply { marginEnd = px(12f) })
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(iconTitle)
+                addView(iconNote)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(iconRemove)
+        }
+        return iconCard
+    }
+
+    private fun ownRow(): View {
+        ownNote = TextView(activity).apply { textSize = 12.5f; setTextColor(tc.text2) }
+        ownCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(64f)
+            background = plate(false)
+            setPadding(px(14f), px(8f), px(14f), px(8f))
+            isFocusable = true
+            setOnClickListener { pickImage() }
+            addView(ImageView(activity).apply {
+                setImageResource(R.drawable.ic_image)
+                setColorFilter(mark)
+                setPadding(px(4f), px(4f), px(4f), px(4f))
+            }, LinearLayout.LayoutParams(px(34f), px(34f)).apply { marginEnd = px(12f) })
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(activity).apply {
+                    text = str(R.string.acct_image_pick)
+                    textSize = 15f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(mark)
+                })
+                addView(ownNote)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        return ownCard
+    }
+
+    private fun fetchIcon() {
+        val url = link() ?: return
+        if (iconState != IconState.OFFER && iconState != IconState.FAILED) return
+        LinkPreviewHelper.askAndFetchIcon(activity, url, onStart = {
+            iconFor = url
+            iconState = IconState.LOADING
+            ownBad = false
+            render()
+        }) { data ->
+            if (!sheet.isShowing || iconFor != url || iconState != IconState.LOADING) return@askAndFetchIcon
+            iconData = data
+            iconState = if (data != null) IconState.DONE else IconState.FAILED
+            render()
+        }
+    }
+
+    private fun renderSite() {
+        val url = link()
+        val own = iconState == IconState.OWN
+        if (own) Unit
+        else if (url == null || SiteLink.host(url) != SiteLink.host(iconFor)) {
+            iconData = null
+            iconState = IconState.OFFER
+        } else iconFor = url
+        siteHint.visibility = if (url == null && site.text.isNotBlank()) View.VISIBLE else View.GONE
+        val offered = own || url != null && LinkPreviewHelper.isPreviewable(url)
+        ownCard.visibility = if (own || iconState == IconState.DONE) View.GONE else View.VISIBLE
+        ownNote.setText(if (ownBad) R.string.acct_image_bad else R.string.acct_image_note)
+        ownNote.setTextColor(if (ownBad) 0xFFE5484D.toInt() else tc.text2)
+        if (offered && iconCard.visibility != View.VISIBLE) {
+            iconCard.alpha = 0f
+            iconCard.animate().alpha(1f).setDuration(180).start()
+        }
+        iconCard.visibility = if (offered) View.VISIBLE else View.GONE
+        if (!offered) return
+        val host = if (own || url == null) "" else SiteLink.host(url)
+        val now = Triple(iconState, host, iconData)
+        if (iconPainted == now) return
+        iconPainted = now
+        val data = iconData
+        val inset = if (own) 0 else px(4f)
+        iconImage.setPadding(inset, inset, inset, inset)
+        iconImage.clipToOutline = own
+        iconRing.visibility = if (iconState == IconState.LOADING) View.VISIBLE else View.GONE
+        iconImage.visibility = if (iconState == IconState.LOADING) View.GONE else View.VISIBLE
+        if (data != null) {
+            iconImage.clearColorFilter()
+            iconImage.setImageBitmap(BitmapFactory.decodeByteArray(data, 0, data.size))
+        } else {
+            iconImage.setImageResource(R.drawable.ic_language)
+            iconImage.setColorFilter(mark)
+        }
+        iconTitle.setText(when (iconState) {
+            IconState.OFFER -> R.string.acct_icon_get
+            IconState.LOADING -> R.string.acct_icon_loading
+            IconState.DONE -> R.string.acct_icon_done
+            IconState.FAILED -> R.string.acct_icon_failed
+            IconState.OWN -> R.string.acct_image_done
+        })
+        iconTitle.setTextColor(if (iconState == IconState.OFFER) mark else tc.text)
+        iconNote.text = when (iconState) {
+            IconState.OFFER -> str(R.string.acct_icon_note)
+            IconState.FAILED -> str(R.string.link_preview_retry)
+            else -> host
+        }
+        iconNote.visibility = if (own) View.GONE else View.VISIBLE
+        iconRemove.contentDescription = str(if (own) R.string.acct_image_remove else R.string.acct_icon_remove)
+        iconRemove.visibility = if (own || iconState == IconState.DONE) View.VISIBLE else View.GONE
+        if (iconState == IconState.OFFER || iconState == IconState.FAILED) iconCard.setOnClickListener { fetchIcon() }
+        else {
+            iconCard.setOnClickListener(null)
+            iconCard.isClickable = false
+        }
+        iconCard.requestLayout()
     }
 
     private fun kindGrid(): View {
@@ -390,22 +617,26 @@ class AccountForm private constructor(
             keyHint.setTextColor(if (keyError != 0) 0xFFE5484D.toInt() else tc.text2)
             keyHint.requestLayout()
         }
-        val ready = login.text.isNotBlank() && if (byKey) data != null else password.text.isNotEmpty()
+        renderSite()
+        val ready = login.text.isNotBlank() && (site.text.isBlank() || link() != null) &&
+            if (byKey) data != null else password.text.isNotEmpty()
         sendButton.isEnabled = ready
         sendButton.alpha = if (ready) 1f else 0.45f
-        sheet.setCanceledOnTouchOutside(login.text.isEmpty() && password.text.isEmpty() && data == null)
+        sheet.setCanceledOnTouchOutside(login.text.isEmpty() && password.text.isEmpty() && data == null &&
+            title.text.isEmpty() && site.text.isEmpty() && iconData == null)
     }
 
     private fun finish() {
         val name = login.text.toString()
         val card = (if (byKey) keyData?.let { AccountCard.withFile(kind, name, keyName, it) }
             else AccountCard(kind, name, password.text.toString()).clean()?.takeIf { it.password.isNotEmpty() })
-            ?.takeIf { it.login.isNotEmpty() } ?: return
+            ?.takeIf { it.login.isNotEmpty() }
+            ?.withSite(title.text.toString(), site.text.toString(), iconData) ?: return
         if (send(card)) sheet.dismiss()
     }
 
     companion object {
-        fun show(activity: Activity, pick: () -> Unit, send: (AccountCard) -> Boolean): AccountForm =
-            AccountForm(activity, pick, send).also { it.show() }
+        fun show(activity: Activity, pick: () -> Unit, pickImage: () -> Unit, send: (AccountCard) -> Boolean): AccountForm =
+            AccountForm(activity, pick, pickImage, send).also { it.show() }
     }
 }

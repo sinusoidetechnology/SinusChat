@@ -38,7 +38,8 @@ data class MessageEntity(
     val trLocal: String? = null,
     val trFrom: String? = null,
     val trTo: String? = null,
-    val account: String? = null
+    val account: String? = null,
+    val preview: String? = null
 ) {
     companion object {
         const val STATUS_PENDING   = "pending"

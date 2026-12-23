@@ -263,6 +263,10 @@ object PcLinkServer {
     }
 
     private fun onAuthenticated(ctx: Context, socket: Socket, channel: LinkChannel) {
+        if (paused) {
+            runCatching { socket.close() }
+            return
+        }
         val key = PcLinkStore.encode(channel.peerKey)
         val now = System.currentTimeMillis()
         if (channel.mode == LinkHandshake.MODE_PAIR) {
@@ -279,7 +283,7 @@ object PcLinkServer {
         connections.put(key, conn)?.close(LinkFrame.BYE_CLOSING)
         conn.start()
         conn.send(LinkFrame.Hello(phoneName(ctx), "SinusChat Android ${BuildConfig.VERSION_NAME}",
-            features = listOf(LinkFrame.FEATURE_ACCOUNT)))
+            features = listOf(LinkFrame.FEATURE_ACCOUNT, LinkFrame.FEATURE_SITE, LinkFrame.FEATURE_LOCATION)))
         PcLinkHub.onConnected(ctx, conn)
         Log.d(TAG, "komputer połączony ${channel.peerId}")
         notifyChanged()

@@ -10,7 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -254,9 +254,8 @@ class PcLinkActivity : AppCompatActivity() {
             setPadding(0, (14 * dp).toInt(), 0, 0)
             visibility = View.GONE
         }
-        waitingRow.addView(ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        waitingRow.addView(SineSpinner(this).apply {
+            this.color = cAccent
         }, LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt()).apply { marginEnd = (10 * dp).toInt() })
         waitingRow.addView(TextView(this).apply {
             text = getString(R.string.pclink_waiting)

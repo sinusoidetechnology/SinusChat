@@ -12,14 +12,17 @@ data class AccountCard(
     @SerialName("p") val password: String = "",
     @SerialName("f") val fileName: String = "",
     @SerialName("d") val fileData: String = "",
-    @SerialName("s") val fileSize: Int = 0
+    @SerialName("s") val fileSize: Int = 0,
+    @SerialName("t") val title: String = "",
+    @SerialName("u") val site: String = "",
+    @SerialName("i") val icon: String = ""
 ) {
     val hasFile: Boolean get() = fileName.isNotEmpty() && fileSize > 0
 
     fun clean(): AccountCard? {
         val bytes = fileBytes()
         val size = bytes?.size ?: 0
-        val name = line(login).trim().take(MAX_LOGIN)
+        val name = PlainText.line(login).trim().take(MAX_LOGIN)
         val secret = password.filterNot { it.isISOControl() }.take(MAX_PASSWORD)
         if (name.isEmpty() && secret.isEmpty() && size == 0) return null
         return AccountCard(
@@ -28,7 +31,10 @@ data class AccountCard(
             password = secret,
             fileName = if (size > 0) safeName(fileName) else "",
             fileData = if (bytes != null) fileData else "",
-            fileSize = size
+            fileSize = size,
+            title = PlainText.words(title, MAX_TITLE),
+            site = SiteLink.normalize(site).orEmpty(),
+            icon = if (iconBytes() != null) icon else ""
         )
     }
 
@@ -36,6 +42,11 @@ data class AccountCard(
         if (fileData.isEmpty() || fileData.length > MAX_FILE / 3 * 4 + 8) return null
         return runCatching { Base64.decode(fileData) }.getOrNull()?.takeIf { it.size in 1..MAX_FILE }
     }
+
+    fun iconBytes(): ByteArray? = PictureCheck.decode(icon, MAX_ICON, MAX_ICON_SIDE)
+
+    fun withSite(title: String, site: String, icon: ByteArray?): AccountCard? =
+        copy(title = title, site = site, icon = icon?.let { Base64.encode(it) }.orEmpty()).clean()
 
     fun withoutFile(): AccountCard = copy(fileData = "")
 
@@ -54,6 +65,9 @@ data class AccountCard(
         const val MAX_PASSWORD = 1024
         const val MAX_FILE = 64 * 1024
         const val MAX_FILE_NAME = 120
+        const val MAX_TITLE = 60
+        const val MAX_ICON = 20 * 1024
+        const val MAX_ICON_SIDE = 128
         private const val MAX_EXTENSION = 16
         private const val NO_NAME = "key"
         private const val FORBIDDEN = "<>:\"|?*"
@@ -68,13 +82,8 @@ data class AccountCard(
 
         fun parse(text: String?): AccountCard? = read(text)?.clean()
 
-        private fun hidden(c: Char): Boolean = c.isISOControl() || c == '\u061C' || c == '\uFEFF' ||
-            c in '\u200B'..'\u200F' || c in '\u2028'..'\u202E' || c in '\u2060'..'\u206F'
-
-        private fun line(text: String): String = text.filterNot(::hidden)
-
         fun safeName(raw: String): String {
-            val plain = line(raw.replace('\\', '/').substringAfterLast('/')).filter { it !in FORBIDDEN }.trim(' ', '.')
+            val plain = PlainText.line(raw.replace('\\', '/').substringAfterLast('/')).filter { it !in FORBIDDEN }.trim(' ', '.')
             if (plain.isEmpty()) return NO_NAME
             if (plain.length <= MAX_FILE_NAME) return plain
             val ext = plain.substringAfterLast('.', "").takeIf { it.length in 1..MAX_EXTENSION }

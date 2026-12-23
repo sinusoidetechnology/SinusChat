@@ -230,6 +230,7 @@ class MessageAdapter(
     }
 
     companion object {
+        private const val SENDING_ANIMATION_MS = 30_000L
         private const val BADGE_TAG = "upload_badge"
         private const val ALBUM_PROGRESS_TAG = "album_progress"
         private const val ALBUM_DOWNLOAD_TAG = "album_download"
@@ -982,7 +983,9 @@ class MessageAdapter(
                     else pl.sinusoide.sinuschat.util.LinkPreviewHelper.findUrl(plain)?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) }
                 if (url != null) {
                     val cached = pl.sinusoide.sinuschat.util.LinkPreviewHelper.getCached(url)
+                    val attached = SitePreviews.of(item, url, isMine)
                     when {
+                        attached != null -> showLinkPreview(holder, attached)
                         cached != null -> showLinkPreview(holder, cached)
                         pl.sinusoide.sinuschat.util.LinkPreviewHelper.hasNoPreview(ctx, url) -> showLinkFailed(holder, url, position)
                         pl.sinusoide.sinuschat.util.LinkPreviewHelper.canLoadWithoutAsking(ctx, url) ->
@@ -1069,14 +1072,16 @@ class MessageAdapter(
                 holder.blockedError?.visibility = View.VISIBLE
             } else
             when (item.status) {
-                "uploading" -> { holder.statusIcon.setImageResource(R.drawable.ic_clock)
-                                 tint(holder.statusIcon, "#80FFFFFF") }
+                "uploading" -> holder.statusIcon.setImageDrawable(pl.sinusoide.sinuschat.ui.SendingDrawable(ctx, 0x80FFFFFF.toInt()) {
+                    AttachmentSender.isActive(item.id)
+                })
                 "failed"    -> { holder.statusIcon.setImageResource(R.drawable.ic_close)
                                  tint(holder.statusIcon, "#E65100") }
                 MessageEntity.STATUS_UNDELIVERED -> { holder.statusIcon.setImageResource(R.drawable.ic_close)
                                  tint(holder.statusIcon, "#E5484D") }
-                "pending"   -> { holder.statusIcon.setImageResource(R.drawable.ic_clock)
-                                 tint(holder.statusIcon, "#80FFFFFF") }
+                "pending"   -> holder.statusIcon.setImageDrawable(pl.sinusoide.sinuschat.ui.SendingDrawable(ctx, 0x80FFFFFF.toInt()) {
+                    System.currentTimeMillis() - item.timestampMs in -5_000L..SENDING_ANIMATION_MS
+                })
                 "sent"      -> { holder.statusIcon.setImageResource(R.drawable.ic_check)
                                  tint(holder.statusIcon, "#AAAAAA") }
                 "delivered" -> { holder.statusIcon.setImageResource(R.drawable.ic_check_double)
@@ -1101,6 +1106,7 @@ class MessageAdapter(
             holder.time.setTextColor(Color.parseColor("#999999"))
             holder.statusIcon!!.visibility = View.GONE
         }
+        holder.text?.let { paintLink(holder, it.currentTextColor) }
         holder.bubbleContainer.layoutParams = params
         holder.bubble.layoutParams = bubbleLp
         if (errorLp != null) holder.blockedError.layoutParams = errorLp
@@ -1580,6 +1586,7 @@ class MessageAdapter(
             tap = { act -> if (isSelectionMode) toggleSelection(item.id) else act() },
             press = { if (isSelectionMode) toggleSelection(item.id) else onLongPress?.invoke(item, holder.itemView) },
             copy = { onAccountCopy?.invoke(it) },
+            visit = { url -> activityOf(ctx)?.let { pl.sinusoide.sinuschat.util.SafeEngine.openLink(it, url) } },
             save = { onAccountSave?.invoke(item) }))
     }
 
@@ -2043,8 +2050,17 @@ class MessageAdapter(
     private fun markLinkTrust(holder: VH, trusted: Boolean) {
         val icon = holder.linkIcon ?: return
         icon.setImageResource(if (trusted) R.drawable.ic_shield else R.drawable.ic_link)
+        icon.tag = trusted
         icon.imageTintList = android.content.res.ColorStateList.valueOf(
-            if (trusted) 0xFF3FB97A.toInt() else 0xC0FFFFFF.toInt())
+            if (trusted) 0xFF3FB97A.toInt() else holder.linkHost?.currentTextColor ?: 0xC0FFFFFF.toInt())
+    }
+
+    private fun paintLink(holder: VH, ink: Int) {
+        val soft = (ink and 0xFFFFFF) or (0xC0 shl 24)
+        holder.linkTitle?.setTextColor(ink)
+        holder.linkDesc?.setTextColor(soft)
+        holder.linkHost?.setTextColor(soft)
+        markLinkTrust(holder, holder.linkIcon?.tag == true)
     }
 
     private fun tint(iv: ImageView, hex: String) {

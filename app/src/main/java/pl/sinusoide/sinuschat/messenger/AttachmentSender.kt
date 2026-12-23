@@ -114,10 +114,10 @@ object AttachmentSender {
 
     fun packedDir(ctx: Context): java.io.File = java.io.File(ctx.cacheDir, "upload_packed").apply { mkdirs() }
 
-    fun reserve(ctx: Context, target: Target, name: String, bytes: ByteArray): MessageEntity {
+    fun reserve(ctx: Context, target: Target, name: String, bytes: ByteArray, id: String? = null): MessageEntity {
         val app = ctx.applicationContext
         val entity = MessageEntity(
-            id = UUID.randomUUID().toString(),
+            id = id ?: UUID.randomUUID().toString(),
             conversationId = target.conversationId,
             senderHash = target.myHash,
             timestampMs = System.currentTimeMillis(),
@@ -356,6 +356,7 @@ object AttachmentSender {
     fun keyboardDir(ctx: Context): java.io.File = java.io.File(ctx.cacheDir, "keyboard_media")
 
     private fun dropKeyboardCopy(ctx: Context, uri: Uri) {
+        pl.sinusoide.sinuschat.util.ShareTargets.dropCopy(ctx, uri)
         if (uri.scheme != "file") return
         val file = java.io.File(uri.path ?: return)
         if (file.parentFile?.canonicalPath == keyboardDir(ctx).canonicalPath) file.delete()

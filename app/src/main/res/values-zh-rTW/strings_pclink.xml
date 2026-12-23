@@ -67,6 +67,6 @@
     <string name="pclink_connecting_desc">請在電腦上開啟 SinusChat Desktop。手機和電腦需要連到同一個 Wi-Fi 網路。</string>
     <string name="pclink_connected_title">已連線</string>
     <string name="pclink_connect_failed_title">無法連線</string>
-    <string name="pclink_connect_failed_desc">請確認 SinusChat Desktop 正在執行，且兩部裝置連到同一個 Wi-Fi 網路。</string>
+    <string name="pclink_connect_failed_desc">手機已停止尋找電腦。請確認 SinusChat Desktop 正在執行，且兩部裝置連到同一個 Wi-Fi 網路。</string>
     <string name="pclink_connect_retry">再試一次</string>
 </resources>

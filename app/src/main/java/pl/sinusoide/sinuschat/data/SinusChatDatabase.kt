@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
 
-@Database(entities = [MessageEntity::class, CallEntity::class, LinkPreviewEntity::class], version = 10, exportSchema = false)
+@Database(entities = [MessageEntity::class, CallEntity::class, LinkPreviewEntity::class], version = 11, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class SinusChatDatabase : RoomDatabase() {
 
@@ -97,6 +97,12 @@ abstract class SinusChatDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN preview TEXT")
+            }
+        }
+
         fun getInstance(context: Context): SinusChatDatabase {
             val decoy = DbKeyManager.isDecoySession()
             INSTANCE?.let { if (instanceDecoy == decoy) return it }
@@ -114,14 +120,14 @@ abstract class SinusChatDatabase : RoomDatabase() {
         fun openFile(context: Context, name: String, key: ByteArray): SinusChatDatabase {
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context.applicationContext, SinusChatDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .openHelperFactory(SupportOpenHelperFactory(DbKeyManager.passphrase(key).toByteArray(Charsets.UTF_8)))
                 .build()
         }
 
         private fun build(context: Context, dbName: String): SinusChatDatabase {
             val builder = Room.databaseBuilder(context.applicationContext, SinusChatDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
 
             val pass = DbKeyManager.sessionPassphraseBytes()
 

@@ -46,11 +46,12 @@ object Accounts {
 
     fun putInto(o: JSONObject, m: MessageEntity) {
         wire(m)?.let { o.put(WIRE, it) }
+        SitePreviews.putInto(o, m)
     }
 
     fun receive(ctx: Context, m: MessageEntity, from: JSONObject?): MessageEntity {
         if (m.type != MessageEntity.TYPE_TEXT) return m
-        val card = AccountCard.parse(from?.optJSONObject(WIRE)?.toString()) ?: return m
+        val card = AccountCard.parse(from?.optJSONObject(WIRE)?.toString()) ?: return SitePreviews.receive(m, from)
         return m.copy(type = MessageEntity.TYPE_ACCOUNT, text = ctx.getString(R.string.acct_title), account = card.toJson(),
             trOrig = null, trLocal = null, trFrom = null, trTo = null)
     }

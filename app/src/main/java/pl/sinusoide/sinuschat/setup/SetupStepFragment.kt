@@ -129,7 +129,7 @@ class SetupStepFragment : Fragment() {
     private var moveIcon: pl.sinusoide.sinuschat.ui.MoveDataIconView? = null
     private var retry: (() -> Unit)? = null
     private var workTitle: TextView? = null
-    private var workBar: android.widget.ProgressBar? = null
+    private var workBar: pl.sinusoide.sinuschat.ui.SineSpinner? = null
     private var workDetail: TextView? = null
     private val blockBack = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -1598,12 +1598,10 @@ class SetupStepFragment : Fragment() {
             setLineSpacing(0f, 1.2f)
             setPadding((6 * dp).toInt(), (8 * dp).toInt(), (6 * dp).toInt(), (22 * dp).toInt())
         })
-        workBar = android.widget.ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            progressTintList = android.content.res.ColorStateList.valueOf(ThemeUi.accent(ctx))
-            indeterminateTintList = progressTintList
-        }
-        content.addView(workBar, LinearLayout.LayoutParams(-1, -2))
+        workBar = pl.sinusoide.sinuschat.ui.SineSpinner(ctx)
+        content.addView(workBar, LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
         workDetail = TextView(ctx).apply {
             textSize = 13f
             setTextColor(onCardDim)
@@ -1614,10 +1612,7 @@ class SetupStepFragment : Fragment() {
     }
 
     private fun setWorkProgress(done: Int, total: Int) {
-        val bar = workBar ?: return
-        bar.isIndeterminate = false
-        bar.max = total.coerceAtLeast(1)
-        bar.progress = done.coerceAtMost(bar.max)
+        workBar?.set(done, total) ?: return
         workDetail?.text = getString(R.string.backup_progress, done.coerceAtMost(total), total)
     }
 

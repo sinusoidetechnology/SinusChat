@@ -11,10 +11,12 @@ import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.link.ChatMessage
 import pl.sinusoide.sinuschat.link.ChatSummary
+import pl.sinusoide.sinuschat.link.GeoPoint
 import pl.sinusoide.sinuschat.link.LinkConnection
 import pl.sinusoide.sinuschat.link.LinkFrame
 import pl.sinusoide.sinuschat.link.LinkProtocol
 import pl.sinusoide.sinuschat.messenger.Accounts
+import pl.sinusoide.sinuschat.messenger.LocationShare
 import pl.sinusoide.sinuschat.messenger.GroupRepository
 import pl.sinusoide.sinuschat.messenger.MessageListenerService
 import pl.sinusoide.sinuschat.messenger.MessageRepository
@@ -228,6 +230,26 @@ object PcLinkHub {
                 }
                 connection.send(result)
                 if (result.ok) showSent(frame.conv)
+            }
+            is LinkFrame.SendLocation -> sender.execute {
+                val result = try {
+                    if (isLocked()) LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_LOCKED)
+                    else {
+                        ensureObserver()
+                        sendLocation(frame)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "wysyłanie lokalizacji: ${e.javaClass.simpleName}")
+                    LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_FAILED)
+                }
+                connection.send(result)
+                if (result.ok) showSent(frame.conv)
+            }
+            is LinkFrame.SiteIconGet -> pl.sinusoide.sinuschat.util.AppExecutor.io {
+                val url = if (isLocked()) null else pl.sinusoide.sinuschat.link.SiteLink.normalize(frame.url)
+                    ?.takeIf { pl.sinusoide.sinuschat.util.LinkPreviewHelper.isPreviewable(it) }
+                val icon = url?.let { pl.sinusoide.sinuschat.util.LinkPreviewHelper.fetchIconBlocking(ctx, it) }
+                connection.send(LinkFrame.SiteIcon(frame.req, icon?.let { kotlin.io.encoding.Base64.encode(it) }.orEmpty()))
             }
             is LinkFrame.DeleteMessages -> sender.execute {
                 try {
@@ -1034,7 +1056,8 @@ object PcLinkHub {
     }
 
     private fun visibleText(e: MessageEntity, kind: String): String = when (kind) {
-        ChatMessage.KIND_LOCATION, ChatMessage.KIND_VOICE -> ""
+        ChatMessage.KIND_LOCATION -> (GeoPoint.fromFileName(e.attachmentName) ?: GeoPoint.parse(e.text))?.toString().orEmpty()
+        ChatMessage.KIND_VOICE -> ""
         else -> e.text
     }
 
@@ -1320,6 +1343,16 @@ object PcLinkHub {
         return sendFromPc(f.id, f.conv, f.replyTo,
             toGroup = { o -> GroupRepository.sendEntityBlocking(o.ctx, entity(o)) },
             toPerson = { o, other, secret -> MessageRepository.sendAccount(o.ctx, entity(o), other, secret) })
+    }
+
+    private fun sendLocation(f: LinkFrame.SendLocation): LinkFrame.SendResult {
+        val point = GeoPoint.of(f.lat, f.lon) ?: return LinkFrame.SendResult(f.id, false, LinkFrame.ERROR_FAILED)
+        fun share(o: Outgoing): Boolean {
+            val target = attachmentTarget(o.ctx, f.conv).first ?: return false
+            LocationShare.send(o.ctx, target, point, o.id)
+            return true
+        }
+        return sendFromPc(f.id, f.conv, null, toGroup = { o -> share(o) }, toPerson = { o, _, _ -> share(o) })
     }
 
     private fun sendFromPc(

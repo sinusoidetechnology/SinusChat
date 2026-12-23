@@ -13,7 +13,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
@@ -166,7 +166,7 @@ class EmailToKeyActivity : AppCompatActivity() {
     private lateinit var codeInput: CodeInputView
     private lateinit var codeError: TextView
     private lateinit var resend: TextView
-    private lateinit var progress: ProgressBar
+    private lateinit var progress: SineSpinner
 
     private fun showCode() {
         body.removeAllViews()
@@ -182,9 +182,8 @@ class EmailToKeyActivity : AppCompatActivity() {
             setPadding(0, (10 * dp).toInt(), 0, 0)
         }
         body.addView(codeError)
-        progress = ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        progress = SineSpinner(this).apply {
+            this.color = cAccent
             visibility = View.GONE
         }
         body.addView(progress, LinearLayout.LayoutParams((32 * dp).toInt(), (32 * dp).toInt()).apply { topMargin = (12 * dp).toInt() })

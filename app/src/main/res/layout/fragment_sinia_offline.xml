@@ -648,11 +648,10 @@
                     android:padding="14dp"
                     android:visibility="gone">
 
-                    <ProgressBar
+                    <pl.sinusoide.sinuschat.ui.SineSpinner
                         android:layout_width="22dp"
                         android:layout_height="22dp"
-                        android:layout_marginEnd="12dp"
-                        android:indeterminateTint="?attr/colorPrimary" />
+                        android:layout_marginEnd="12dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"

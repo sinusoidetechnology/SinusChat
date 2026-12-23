@@ -10,7 +10,6 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.Person
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.util.ContactCache
 import java.util.concurrent.ConcurrentHashMap
@@ -89,10 +88,13 @@ object GroupCallRing {
             .setColor(0xFF5288C1.toInt())
             .setContentIntent(fullPi)
         if (silent) builder.setSilent(true) else builder.setFullScreenIntent(fullPi, true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent) {
+        val face = {
             builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(
-                Person.Builder().setName(title).setImportant(true).build(), declinePi, joinPi))
-        } else {
+                CallFace.person(app, state.groupId, title), declinePi, joinPi))
+        }
+        val styled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent
+        if (styled) face()
+        else {
             builder.addAction(R.drawable.ic_call_end, app.getString(R.string.decline), declinePi)
             builder.addAction(R.drawable.ic_call_answer, app.getString(R.string.gcall_join), joinPi)
         }
@@ -100,6 +102,12 @@ object GroupCallRing {
         catch (e: Exception) {
             Log.w(TAG, "notify: ${e.message}")
             pl.sinusoide.sinuschat.util.LinkLog.add(app, "call", "powiadomienie o rozmowie grupowej odrzucone: ${e.javaClass.simpleName}")
+        }
+        if (styled) CallFace.load(app, state.groupId, title) {
+            if (ringing[state.groupId] === state && CallActivity.activeConversationId == null) try {
+                face()
+                NotificationManagerCompat.from(app).notify(NOTIF_ID, builder.setOnlyAlertOnce(true).build())
+            } catch (_: Exception) {}
         }
         CallRinger.start(app, state.groupId, silent)
         try {

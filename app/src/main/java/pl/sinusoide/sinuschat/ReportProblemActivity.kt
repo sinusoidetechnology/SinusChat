@@ -14,7 +14,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -58,7 +58,7 @@ class ReportProblemActivity : AppCompatActivity() {
     private lateinit var diagSwitch: MaterialSwitch
     private lateinit var sendButton: LinearLayout
     private lateinit var sendLabel: TextView
-    private lateinit var sendProgress: ProgressBar
+    private lateinit var sendProgress: SineSpinner
     private lateinit var mineContainer: LinearLayout
     private var sending = false
     private var outdatedLatest: pl.sinusoide.sinuschat.util.UpdateChecker.Latest? = null
@@ -330,9 +330,8 @@ class ReportProblemActivity : AppCompatActivity() {
             text = getString(R.string.report_send)
             textSize = 16f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
         }
-        sendProgress = ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        sendProgress = SineSpinner(this).apply {
+            this.color = Color.WHITE
             visibility = View.GONE
         }
         sendButton = LinearLayout(this).apply {
@@ -600,9 +599,8 @@ class ReportProblemActivity : AppCompatActivity() {
 
     private fun loadMine() {
         mineContainer.removeAllViews()
-        mineContainer.addView(ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        mineContainer.addView(SineSpinner(this).apply {
+            this.color = cAccent
         }, LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply {
             gravity = Gravity.CENTER_HORIZONTAL; topMargin = (12 * dp).toInt()
         })

@@ -16,7 +16,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -136,9 +136,8 @@ class UpdateActivity : AppCompatActivity() {
 
     private fun showLoading() {
         body.removeAllViews()
-        body.addView(ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        body.addView(SineSpinner(this).apply {
+            this.color = cAccent
         }, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()))
         body.addView(text(getString(R.string.updater_checking), 15f, cSecondary, false).apply {
             setPadding(0, (16 * dp).toInt(), 0, 0)

@@ -21,4 +21,7 @@
     <string name="tor_route_footer">Tor behält den Eingangsknoten absichtlich einige Monate, weil das die Verfolgung erschwert. Mittel- und Ausgangsknoten wechseln regelmäßig. Die Länder der Knoten stammen aus der IPFire-Location-Datenbank (CC BY-SA 4.0), die mit Tor ausgeliefert wird.</string>
     <string name="tor_startup_progress">Verbinde mit dem Tor-Netzwerk… %1$d%%</string>
     <string name="tor_route_orbot">Tor läuft über die App Orbot. Route und Länder der Knoten siehst du in Orbot.</string>
+    <string name="tor_failed_title">Keine Verbindung zum Tor-Netzwerk</string>
+    <string name="tor_failed_desc">Prüfe deine Internetverbindung und versuche es erneut.</string>
+    <string name="tor_route_failed">Route konnte nicht aufgebaut werden. Prüfe das Internet oder wähle eine neue Route.</string>
 </resources>

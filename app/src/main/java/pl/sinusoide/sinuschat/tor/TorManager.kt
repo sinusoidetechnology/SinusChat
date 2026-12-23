@@ -22,6 +22,9 @@ object TorManager {
     @Volatile var isReady: Boolean = false
         private set
 
+    @Volatile var bootstrapped: Boolean = false
+        private set
+
     @Volatile var viaOrbot: Boolean = false
         private set
 
@@ -124,8 +127,10 @@ object TorManager {
 
     private fun waitReady() {
         val token = ++waitToken
-        TorCircuits.awaitBootstrap(90_000L) {
-            if (token == waitToken && running && desiredOn) fireReady()
+        TorCircuits.awaitBootstrap(90_000L) { ok ->
+            if (token != waitToken || !running || !desiredOn) return@awaitBootstrap
+            bootstrapped = ok
+            fireReady()
         }
     }
 
@@ -265,6 +270,7 @@ object TorManager {
         torActive = true
         socksPort = OrbotTor.SOCKS_PORT
         TorCircuits.lastProgress = 100
+        bootstrapped = true
         fireReady()
         watchOrbot(app)
     }

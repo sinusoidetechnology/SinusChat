@@ -93,6 +93,7 @@ object PcConnectSheet {
             needsAccess = true
             handler.removeCallbacksAndMessages(null)
             sync.fail()
+            PcLinkServer.pause()
             say(ctx.getString(R.string.pclink_lan_title), ctx.getString(R.string.pclink_lan_desc))
             retry.text = ctx.getString(R.string.pclink_lan_allow)
             retry.visibility = View.VISIBLE
@@ -105,6 +106,7 @@ object PcConnectSheet {
                 return@Runnable
             }
             sync.fail()
+            PcLinkServer.pause()
             say(ctx.getString(R.string.pclink_connect_failed_title),
                 ctx.getString(if (PcLinkServer.isOnWifi()) R.string.pclink_connect_failed_desc else R.string.pclink_no_wifi))
             retry.visibility = View.VISIBLE

@@ -255,7 +255,10 @@ class ExperimentalActivity : AppCompatActivity() {
             setOnClickListener {
                 val on = !bubbleSwitch.isChecked
                 ExperimentalFeatures.setBubblesEnabled(this@ExperimentalActivity, on)
-                if (!on) pl.sinusoide.sinuschat.util.ChatBubbles.clear(this@ExperimentalActivity)
+                if (!on) {
+                    pl.sinusoide.sinuschat.util.ChatBubbles.clear(this@ExperimentalActivity)
+                    pl.sinusoide.sinuschat.util.ShareTargets.request(this@ExperimentalActivity)
+                }
                 refreshBubbles()
                 if (on && !pl.sinusoide.sinuschat.util.ChatBubbles.systemAllows(this@ExperimentalActivity)) {
                     PopupHelper.show(this@ExperimentalActivity, getString(R.string.exp_bubbles_allow))

@@ -33,11 +33,14 @@ class LinkSyncView(context: Context) : View(context) {
     private val vy = 663f
     private val bx = 777.5f
     private val by = 267.5f
-    private val iconStroke = 57f * sqrt(2f)
+    private val checkStroke = 57f * sqrt(2f)
+    private val x0 = 228f
+    private val x1 = 732f
+    private val crossStroke = 56f * sqrt(2f)
 
     var accent: Int = ThemeUi.accent(context)
     var success: Int = ContextCompat.getColor(context, R.color.sinuschat_success)
-    var muted: Int = ThemeUi.textSecondary(context)
+    var error: Int = ContextCompat.getColor(context, R.color.sinuschat_error)
     var progress: () -> Float? = { null }
 
     private val d = resources.displayMetrics.density
@@ -48,10 +51,11 @@ class LinkSyncView(context: Context) : View(context) {
     private val path = Path()
     private val trackPath = Path()
     private val check = ContextCompat.getDrawable(context, R.drawable.ic_check)?.mutate()
+    private val cross = ContextCompat.getDrawable(context, R.drawable.ic_close)?.mutate()
 
     private var mode = Mode.CONNECTING
     private var morph = 0f
-    private var flat = 0f
+    private var crossed = false
     private var pop = 0f
     private var angle = 0f
     private var phase = 0f
@@ -74,14 +78,15 @@ class LinkSyncView(context: Context) : View(context) {
         frozen = false
         awaitingFull = false; pendingDone = null
         popAnim?.cancel(); pop = 0f
-        morph = 0f
-        animateTo(flat, 0f, 380L) { flat = it }
+        if (morph > 0f) animateTo(morph, 0f, 380L, PathInterpolator(0.77f, 0f, 0.175f, 1f)) { morph = it }
+        else { anim?.cancel(); invalidate() }
     }
 
     fun succeed(onDone: (() -> Unit)? = null) {
         if (mode == Mode.SUCCESS) return
         mode = Mode.SUCCESS
-        flat = 0f
+        if (crossed) { morph = 0f; frozen = false }
+        crossed = false
         if (!motion) {
             morph = 1f; frozen = true
             invalidate()
@@ -94,10 +99,10 @@ class LinkSyncView(context: Context) : View(context) {
             invalidate()
             return
         }
-        morphToCheck(onDone)
+        morphToIcon(onDone)
     }
 
-    private fun morphToCheck(onDone: (() -> Unit)?) {
+    private fun morphToIcon(onDone: (() -> Unit)?) {
         animateTo(morph, 1f, 560L, PathInterpolator(0.77f, 0f, 0.175f, 1f), end = {
             frozen = true
             popAnim = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -110,12 +115,19 @@ class LinkSyncView(context: Context) : View(context) {
         }) { morph = it }
     }
 
-    fun fail() {
+    fun fail(onDone: (() -> Unit)? = null) {
         if (mode == Mode.FAILED) return
         mode = Mode.FAILED
         awaitingFull = false; pendingDone = null
-        morph = 0f
-        animateTo(flat, 1f, 420L) { flat = it }
+        if (!crossed) { morph = 0f; frozen = false }
+        crossed = true
+        if (!motion) {
+            morph = 1f; frozen = true
+            invalidate()
+            onDone?.invoke()
+            return
+        }
+        morphToIcon(onDone)
     }
 
     private fun animateTo(from: Float, to: Float, ms: Long,
@@ -167,12 +179,11 @@ class LinkSyncView(context: Context) : View(context) {
         val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
         last = now
         if (!frozen) {
-            val speed = 1f - flat
-            angle = (angle + 280f * dt * speed) % 360f
-            phase += 7f * dt * speed
+            angle = (angle + 280f * dt) % 360f
+            phase += 7f * dt
         }
 
-        val color = if (mode == Mode.SUCCESS) blend(accent, success, morph) else blend(accent, muted, flat)
+        val color = blend(accent, if (crossed) error else success, morph)
         val scale = 1f + 0.07f * sin(PI.toFloat() * pop)
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
@@ -193,13 +204,13 @@ class LinkSyncView(context: Context) : View(context) {
             awaitingFull = false
             val done = pendingDone
             pendingDone = null
-            postDelayed({ if (mode == Mode.SUCCESS && morph == 0f) morphToCheck(done) }, if (determinate) 260L else 0L)
+            postDelayed({ if (mode == Mode.SUCCESS && morph == 0f) morphToIcon(done) }, if (determinate) 260L else 0L)
         }
         val start = if (determinate) -90f else angle - 90f
         val span = if (determinate) max(14f, 360f * shown) else 80f
         val close = ((span - 300f) / 60f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
-        val amp = amp0 * (1f - morph) * (1f - flat)
+        val amp = amp0 * (1f - morph)
         trackPath.reset()
         if (morph > 0f) trackPath.addCircle(cx, cy, r, Path.Direction.CW)
         else if (span < 359f) trackPath.addArc(cx - r, cy - r, cx + r, cy + r, start + span, 360f - span)
@@ -213,16 +224,18 @@ class LinkSyncView(context: Context) : View(context) {
         val left = cx - icon / 2f
         val top = cy - icon / 2f
 
-        if (morph >= 1f && check != null) {
-            check.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
-            check.setBounds(left.toInt(), top.toInt(), (left + icon).toInt(), (top + icon).toInt())
-            check.draw(canvas)
+        val glyph = if (crossed) cross else check
+        if (morph >= 1f && glyph != null) {
+            glyph.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+            glyph.setBounds(left.toInt(), top.toInt(), (left + icon).toInt(), (top + icon).toInt())
+            glyph.draw(canvas)
             canvas.restore()
             return
         }
 
-        val n = max(segments, (span / 1.5f).toInt() / 3 * 3)
+        val n = max(segments, (span / 1.5f).toInt() / 6 * 6)
         val corner = n / 3
+        val half = n / 2
         path.reset()
         for (k in 0..n) {
             val u = k.toFloat() / n
@@ -234,7 +247,11 @@ class LinkSyncView(context: Context) : View(context) {
             val py = cy + rr * sin(rad)
             val qx: Float
             val qy: Float
-            if (k <= corner) {
+            if (crossed) {
+                val t = if (k <= half) k / half.toFloat() else (k - half) / (n - half).toFloat()
+                qx = if (k <= half) x0 + (x1 - x0) * t else x1 + (x0 - x1) * t
+                qy = x0 + (x1 - x0) * t
+            } else if (k <= corner) {
                 val t = k / corner.toFloat()
                 qx = ax + (vx - ax) * t; qy = ay + (vy - ay) * t
             } else {
@@ -244,16 +261,19 @@ class LinkSyncView(context: Context) : View(context) {
             val x = px + (left + qx * unit - px) * morph
             val y = py + (top + qy * unit - py) * morph
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            if (crossed && morph > 0f && k == half) {
+                path.moveTo(px + (left + x1 * unit - px) * morph, py + (top + x0 * unit - py) * morph)
+            }
         }
         if (span >= 359.9f && morph == 0f) path.close()
         val sharp = morph > 0.6f
         wave.strokeCap = if (sharp) Paint.Cap.BUTT else Paint.Cap.ROUND
         wave.strokeJoin = if (sharp) Paint.Join.MITER else Paint.Join.ROUND
         wave.color = color
-        wave.strokeWidth = stroke + (iconStroke * unit - stroke) * morph
+        wave.strokeWidth = stroke + ((if (crossed) crossStroke else checkStroke) * unit - stroke) * morph
         canvas.drawPath(path, wave)
         canvas.restore()
 
-        if (isShown && !frozen && (mode != Mode.FAILED || flat < 1f)) postInvalidateOnAnimation()
+        if (isShown && !frozen) postInvalidateOnAnimation()
     }
 }

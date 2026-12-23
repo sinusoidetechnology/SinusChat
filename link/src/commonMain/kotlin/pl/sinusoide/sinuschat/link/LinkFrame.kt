@@ -161,6 +161,18 @@ sealed class LinkFrame {
     ) : LinkFrame()
 
     @Serializable
+    @SerialName("send_location")
+    data class SendLocation(val id: String, val conv: String, val lat: Double, val lon: Double) : LinkFrame()
+
+    @Serializable
+    @SerialName("site_icon_get")
+    data class SiteIconGet(val req: String, val url: String) : LinkFrame()
+
+    @Serializable
+    @SerialName("site_icon")
+    data class SiteIcon(val req: String, val icon: String = "") : LinkFrame()
+
+    @Serializable
     @SerialName("mark_read")
     data class MarkRead(val conv: String) : LinkFrame()
 
@@ -699,6 +711,8 @@ sealed class LinkFrame {
         const val MEDIA_THEME = "theme"
         const val MEDIA_KEY = "key"
         const val FEATURE_ACCOUNT = "account"
+        const val FEATURE_SITE = "site"
+        const val FEATURE_LOCATION = "location"
         const val THEME_LOCAL = "local"
         const val THEME_BOTH = "both"
         const val THEME_GROUP = "group"

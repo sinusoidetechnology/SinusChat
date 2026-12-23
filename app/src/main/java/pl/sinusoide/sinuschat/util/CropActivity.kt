@@ -28,7 +28,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
@@ -85,9 +85,8 @@ class CropActivity : AppCompatActivity() {
         crop = CropView(this)
         root.addView(crop, FrameLayout.LayoutParams(-1, -1))
 
-        val progress = ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(accent)
+        val progress = SineSpinner(this).apply {
+            this.color = accent
         }
         root.addView(progress, FrameLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt(), Gravity.CENTER))
 

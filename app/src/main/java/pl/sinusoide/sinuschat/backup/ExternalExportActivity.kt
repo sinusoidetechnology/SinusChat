@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
-import com.google.android.material.progressindicator.LinearProgressIndicator
+import pl.sinusoide.sinuschat.ui.SineSpinner
 import pl.sinusoide.sinuschat.LockManager
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.RecoveryKeyActivity
@@ -186,14 +186,8 @@ class ExternalExportActivity : AppCompatActivity() {
             setPadding(0, (6 * dp).toInt(), 0, (16 * dp).toInt())
         }
         root.addView(desc)
-        val bar = LinearProgressIndicator(this).apply {
-            isIndeterminate = true
-            trackCornerRadius = (3 * dp).toInt()
-            trackThickness = (6 * dp).toInt()
-            setIndicatorColor(accent)
-            trackColor = ColorUtils.setAlphaComponent(accent, 0x30)
-        }
-        root.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        val bar = SineSpinner(this)
+        root.addView(bar, LinearLayout.LayoutParams((64 * dp).toInt(), (64 * dp).toInt()))
         val progress = TextView(this).apply {
             textSize = 13f; gravity = Gravity.CENTER
             setTextColor(ThemeUi.textSecondary(this@ExternalExportActivity))
@@ -216,10 +210,7 @@ class ExternalExportActivity : AppCompatActivity() {
                     BackupManager.create(app, out, key, media) { d, t ->
                         AppExecutor.main {
                             progress.text = getString(R.string.backup_progress, d, t)
-                            if (t > 0) {
-                                if (bar.isIndeterminate) { bar.isIndeterminate = false; bar.max = t }
-                                bar.setProgressCompat(d, true)
-                            }
+                            if (t > 0) bar.set(d, t)
                         }
                     }
                 }
@@ -240,10 +231,8 @@ class ExternalExportActivity : AppCompatActivity() {
             }
             AppExecutor.main {
                 if (isFinishing || isDestroyed) return@main
-                bar.isIndeterminate = false
-                bar.max = 100
-                bar.setProgressCompat(100, true)
-                bar.setIndicatorColor(SENT_GREEN)
+                bar.set(1, 1)
+                bar.color = SENT_GREEN
                 title.text = getString(R.string.ext_export_sent, callerName)
                 desc.text = getString(R.string.ext_export_sent_desc)
                 progress.text = ""

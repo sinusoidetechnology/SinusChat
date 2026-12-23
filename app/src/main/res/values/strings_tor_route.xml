@@ -21,4 +21,7 @@
     <string name="tor_route_footer">Węzeł wejściowy Tor celowo zostawia na kilka miesięcy, bo to utrudnia namierzenie. Środek i wyjście zmieniają się regularnie. Kraje węzłów pochodzą z bazy IPFire Location (CC BY-SA 4.0) dołączanej do Tora.</string>
     <string name="tor_startup_progress">Łączę z siecią Tor… %1$d%%</string>
     <string name="tor_route_orbot">Tor działa przez aplikację Orbot. Trasę połączenia i kraje węzłów sprawdzisz w Orbocie.</string>
+    <string name="tor_failed_title">Nie udało się połączyć z siecią Tor</string>
+    <string name="tor_failed_desc">Sprawdź połączenie z internetem i spróbuj ponownie.</string>
+    <string name="tor_route_failed">Nie udało się zbudować trasy. Sprawdź internet albo wybierz nową trasę.</string>
 </resources>
