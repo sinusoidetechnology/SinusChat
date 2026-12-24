@@ -59,9 +59,13 @@ object GroupCallRing {
         CallNotifier.createChannel(app)
         ringing[state.groupId] = state
         val silent = pl.sinusoide.sinuschat.util.NotificationPrefs.silentCall(app)
-        val title = groupTitle(app, state.groupId)
+        val hidden = CallPrivacy.hidden(app)
+        val title = if (hidden) app.getString(R.string.app_name) else groupTitle(app, state.groupId)
         val starter = ContactCache.getName(app, state.startedBy) ?: app.getString(R.string.caller_unknown)
-        val text = app.getString(if (state.isVideo) R.string.gcall_incoming_video else R.string.gcall_incoming_audio, starter)
+        val kind = app.getString(if (state.isVideo) R.string.gcall_type_video else R.string.gcall_type_audio)
+        val icon = if (state.isVideo) R.drawable.ic_call_video_on else R.drawable.ic_call_answer
+        val text = if (hidden) kind
+            else app.getString(if (state.isVideo) R.string.gcall_incoming_video else R.string.gcall_incoming_audio, starter)
 
         val full = GroupCallActivity.intent(app, state.groupId, state.kind, GroupCallActivity.MODE_INCOMING)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
@@ -75,13 +79,16 @@ object GroupCallRing {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         val window = durationMs.coerceIn(5_000L, GroupCallHub.RING_WINDOW_MS)
+        val decline = NotificationCompat.Action(R.drawable.ic_call_end, app.getString(R.string.decline), declinePi)
+        val join = NotificationCompat.Action(R.drawable.ic_call_answer, app.getString(R.string.gcall_join), joinPi)
         val builder = NotificationCompat.Builder(app, CallNotifier.CHANNEL_ID)
-            .setSmallIcon(if (state.isVideo) R.drawable.ic_call_video_on else R.drawable.ic_call_answer)
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(CallPrivacy.publicVersion(app, CallNotifier.CHANNEL_ID, icon, kind, listOf(decline, join)))
             .setOngoing(true)
             .setAutoCancel(false)
             .setTimeoutAfter(window)
@@ -90,20 +97,20 @@ object GroupCallRing {
         if (silent) builder.setSilent(true) else builder.setFullScreenIntent(fullPi, true)
         val face = {
             builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(
-                CallFace.person(app, state.groupId, title), declinePi, joinPi))
+                CallFace.person(app, if (hidden) "" else state.groupId, title), declinePi, joinPi))
         }
         val styled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent
         if (styled) face()
         else {
-            builder.addAction(R.drawable.ic_call_end, app.getString(R.string.decline), declinePi)
-            builder.addAction(R.drawable.ic_call_answer, app.getString(R.string.gcall_join), joinPi)
+            builder.addAction(decline)
+            builder.addAction(join)
         }
         try { NotificationManagerCompat.from(app).notify(NOTIF_ID, builder.build()) }
         catch (e: Exception) {
             Log.w(TAG, "notify: ${e.message}")
             pl.sinusoide.sinuschat.util.LinkLog.add(app, "call", "powiadomienie o rozmowie grupowej odrzucone: ${e.javaClass.simpleName}")
         }
-        if (styled) CallFace.load(app, state.groupId, title) {
+        if (styled && !hidden) CallFace.load(app, state.groupId, title) {
             if (ringing[state.groupId] === state && CallActivity.activeConversationId == null) try {
                 face()
                 NotificationManagerCompat.from(app).notify(NOTIF_ID, builder.setOnlyAlertOnce(true).build())

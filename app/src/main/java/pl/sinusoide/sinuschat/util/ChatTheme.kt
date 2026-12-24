@@ -47,6 +47,13 @@ object ChatTheme {
     fun file(ctx: Context, conv: String, slot: Slot): File =
         File(File(ctx.applicationContext.filesDir, DIR).apply { mkdirs() }, key(conv) + slot.suffix + ".jpg")
 
+    fun sealPictures(ctx: Context) {
+        File(ctx.applicationContext.filesDir, DIR).listFiles()?.forEach { f ->
+            try { if (f.name.endsWith(".tmp") || f.name.endsWith(".part")) f.delete() else MediaIo.sealDeviceInPlace(f) }
+            catch (e: Exception) { android.util.Log.w("ChatTheme", "Tło nie zaszyfrowane: ${e.message}") }
+        }
+    }
+
     fun isValid(id: String) = id == NONE || id == CUSTOM || id in BUILT_IN
 
     fun effective(ctx: Context, conv: String): Choice {
@@ -100,7 +107,8 @@ object ChatTheme {
         val dst = file(app, conv, slot)
         val tmp = File(dst.path + ".tmp")
         val ok = try {
-            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 86, it) }
+            MediaIo.sealForDevice(tmp) { bmp.compress(Bitmap.CompressFormat.JPEG, 86, it) }
+            true
         } catch (_: Exception) { false } finally { bmp.recycle() }
         dst.delete()
         if (!ok || !tmp.renameTo(dst)) { tmp.delete(); return false }
@@ -292,8 +300,8 @@ object ChatTheme {
     fun bitmap(ctx: Context, id: String, file: File?, maxW: Int = MAX_W): Bitmap? = try {
         when {
             id == CUSTOM -> file?.takeIf { it.exists() }?.let { f ->
-                val o = BitmapFactory.Options().apply { inSampleSize = sampleFor(f.path, maxW) }
-                BitmapFactory.decodeFile(f.path, o)
+                val o = BitmapFactory.Options().apply { inSampleSize = sampleFor(f, maxW) }
+                MediaIo.decode(f, o)
             }
             resource(id) != 0 -> {
                 val o = BitmapFactory.Options().apply { inScaled = false; if (maxW < 1000) inSampleSize = 2 }
@@ -305,9 +313,9 @@ object ChatTheme {
 
     fun drawable(ctx: Context, choice: Choice): Drawable? = bitmap(ctx, choice.id, choice.file)?.let { CoverDrawable(it, print(ctx, choice.id)) }
 
-    private fun sampleFor(path: String, maxW: Int): Int {
+    private fun sampleFor(file: File, maxW: Int): Int {
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, b)
+        MediaIo.decode(file, b)
         var s = 1
         while (b.outWidth / (s * 2) >= maxW) s *= 2
         return s
@@ -315,12 +323,12 @@ object ChatTheme {
 
     private fun decodeScaled(ctx: Context, uri: Uri): Bitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        MediaIo.open(ctx, uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
         else {
             var sample = 1
             while (bounds.outWidth / (sample * 2) >= MAX_W || bounds.outHeight / (sample * 2) >= MAX_H) sample *= 2
-            val raw = ctx.contentResolver.openInputStream(uri)?.use {
+            val raw = MediaIo.open(ctx, uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return null
             val rotated = rotate(ctx, uri, raw)
@@ -333,7 +341,7 @@ object ChatTheme {
 
     private fun rotate(ctx: Context, uri: Uri, bmp: Bitmap): Bitmap {
         val deg = try {
-            ctx.contentResolver.openInputStream(uri)?.use {
+            MediaIo.open(ctx, uri)?.use {
                 when (androidx.exifinterface.media.ExifInterface(it).getAttributeInt(
                     androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
                     6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f

@@ -3,6 +3,9 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.ConversationManager
+import pl.sinusoide.sinuschat.crypto.MediaVault
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.CallEntity
 import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
@@ -66,6 +69,20 @@ object BackupManager {
         return "SinusChat-${f.format(java.util.Date(atMs))}.$EXTENSION"
     }
 
+    private fun mediaFiles(ctx: Context, messages: List<MessageEntity>): Map<String, File> {
+        val ids = messages.mapTo(HashSet()) { MediaManager.safeId(it.id) }
+        val owners = MediaManager.owners(ctx)
+        val dirs = MediaManager.root(ctx).listFiles { f -> f.isDirectory }.orEmpty().sortedByDescending { MediaVault.isSealedDir(it.name) }
+        val out = LinkedHashMap<String, File>()
+        for (dir in dirs) {
+            val conv = owners[dir.name]?.let { MediaVault.safe(it) } ?: dir.name.takeIf { !MediaVault.isSealedDir(it) } ?: continue
+            dir.listFiles()?.forEach { f ->
+                if (MediaManager.isStored(f) && f.nameWithoutExtension in ids) out.putIfAbsent("$conv/${f.name}", f)
+            }
+        }
+        return out.filterValues { MediaIo.isWhole(it) && MediaIo.length(it) >= 0 }
+    }
+
     fun mediaBytes(ctx: Context): Long =
         File(ctx.filesDir, MEDIA_DIR).walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
@@ -86,9 +103,7 @@ object BackupManager {
         val conversations = messages.map { it.conversationId }.distinct().size
         val calls = db.callDao().getAllSync()
 
-        val mediaFiles: List<File> =
-            if (withMedia) File(app.filesDir, MEDIA_DIR).walkTopDown().filter { it.isFile }.toList()
-            else emptyList()
+        val mediaFiles = if (withMedia) mediaFiles(app, messages) else emptyMap()
 
         val flags = if (withMedia) BackupCrypto.FLAG_MEDIA else 0
         val header = BackupCrypto.Header.create(flags, key)
@@ -135,13 +150,10 @@ object BackupManager {
             archive.bytes(BackupArchive.PREFS, PREFS, prefsJson(app).toString().toByteArray())
             onProgress(++done, total)
 
-            if (mediaFiles.isNotEmpty()) {
-                val root = File(app.filesDir, MEDIA_DIR).absolutePath
-                for (f in mediaFiles) {
-                    val rel = f.absolutePath.removePrefix(root).trimStart(File.separatorChar)
-                    archive.file("$MEDIA_DIR/${rel.replace(File.separatorChar, '/')}", f)
-                    onProgress(++done, total)
-                }
+            for ((name, f) in mediaFiles) {
+                if (!MediaIo.open(f).use { archive.file("$MEDIA_DIR/$name", MediaIo.length(f), it) })
+                    android.util.Log.w("BackupManager", "Uszkodzony plik w kopii: ${f.extension}")
+                onProgress(++done, total)
             }
         }
         return Stats(conversations, messages.size, mediaFiles.size, skipped)
@@ -274,7 +286,8 @@ object BackupManager {
         val out = JSONObject()
         for (name in PREFS_INCLUDED) {
             val values = try {
-                ctx.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                if (name == ConversationManager.PREFS_NAME) mapOf(ConversationManager.KEY_LIST to ConversationManager.readRaw(ctx))
+                else ctx.sealedPrefs(name).all
             } catch (_: Exception) { continue }
             if (values.isEmpty()) continue
             val o = JSONObject()

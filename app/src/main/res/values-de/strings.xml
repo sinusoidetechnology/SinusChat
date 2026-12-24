@@ -818,7 +818,7 @@
     <string name="notif_preview_hidden_short">Verborgen</string>
     <string name="notif_preview_full_desc">Zeigt, wer schreibt und was</string>
     <string name="notif_preview_name_desc">Zeigt, wer schreibt, ohne den Inhalt der Nachricht</string>
-    <string name="notif_preview_hidden_desc">Weder Absender noch Inhalt – diskrete Benachrichtigungen</string>
+    <string name="notif_preview_hidden_desc">Weder Absender noch Inhalt. Auf dem Sperrbildschirm ist auch nicht zu sehen, wer anruft</string>
     <string name="notif_auth_title">Bestätige, um Benachrichtigungen zu ändern</string>
     <string name="priv_discreet_state_hidden">An – nur „Neue Nachricht“</string>
     <string name="priv_discreet_state_name">Teilweise – nur der Absender ist sichtbar</string>
@@ -1249,7 +1249,6 @@
     <string name="enc_status_off">Die App ist nicht verschlüsselt</string>
     <string name="enc_status_error">Beim Verschlüsseln der App ist auf dem Handy ein Fehler aufgetreten: %1$s</string>
     <string name="enc_status_db_error">Es wurde ein Problem mit der Verschlüsselung der Datenbank erkannt. Deine Nachrichten sind eventuell nicht vollständig geschützt.</string>
-    <string name="enc_status_migrating">Datenbank wird verschlüsselt … Bitte warten, der Status aktualisiert sich automatisch.</string>
     <string name="msg_expired_private">Die Nachricht wurde nicht zugestellt – der Empfänger hat sie nicht innerhalb von 24 Stunden abgerufen, und der Server speichert Nachrichten nicht länger.</string>
     <string name="msg_expired_group_none">Die Nachricht wurde nicht zugestellt – niemand in der Gruppe hat sie innerhalb von 24 Stunden abgerufen, und der Server speichert Nachrichten nicht länger.</string>
     <string name="media_gone">Der Inhalt wurde nach 24 Stunden vom Server gelöscht. Bitte darum, ihn noch einmal zu senden.</string>
@@ -1408,7 +1407,6 @@
     <string name="decoy_chats_info">Wähle die Chats aus, die du nach Eingabe des Tarncodes siehst. Die übrigen werden mit einem Schlüssel aus deiner PIN verschlüsselt, und der Tarncode kann sie nicht öffnen. Neue Chats sind ebenfalls verborgen.</string>
     <string name="decoy_chats_saved">Chats im Tarnmodus gespeichert</string>
     <string name="lock_disable_pin_desc">Entfernt die PIN – die Datenbank bleibt mit dem Schlüssel des Handys verschlüsselt</string>
-    <string name="lock_enc_title_migrating">Verschlüsselung läuft</string>
     <string name="lock_enc_title_error">Problem mit der Verschlüsselung</string>
     <string name="lock_enc_on_desc">Die Nachrichtendatenbank auf diesem Handy ist mit einem Schlüssel verschlüsselt, den deine PIN schützt</string>
     <string name="lock_enc_off_desc">Die Nachrichtendatenbank auf diesem Handy ist nicht verschlüsselt</string>
@@ -1690,7 +1688,7 @@
     <string name="backup_kit_how_3">Scanne den QR-Code aus diesem Dokument oder gib die 12 Wörter in derselben Reihenfolge ein.</string>
     <string name="backup_kit_keep_title">So schützt du dieses Dokument</string>
     <string name="backup_kit_keep_1">Schick es niemandem und speichere es nicht neben den Backups – wer Schlüssel und Backup-Datei hat, kann deine Unterhaltungen lesen.</string>
-    <string name="backup_kit_keep_2">Bewahre es außerhalb des Handys auf: ausgedruckt oder auf einem anderen Datenträger als die Backups.</string>
+    <string name="backup_kit_keep_2">Bewahre es außerhalb des Handys und der Cloud auf: ausgedruckt oder auf einem anderen Datenträger als die Backups.</string>
     <string name="backup_kit_keep_3">Dokument verloren? Erstelle unter Einstellungen → Backup einen neuen Schlüssel. Neue Backups bekommen den neuen Schlüssel, alte öffnest du nur mit dem alten.</string>
     <string name="backup_kit_keep_4">Dieses Dokument öffnet SinusChat auf deinem Handy auch, wenn du deine PIN vergisst („PIN vergessen“ auf dem Sperrbildschirm). Bewahre es deshalb nicht auf diesem Handy auf.</string>
     <string name="backup_enter_title">Wiederherstellungsschlüssel</string>
@@ -2509,4 +2507,29 @@
     <string name="loc_example">Zum Beispiel 52.2297, 21.0122</string>
     <string name="loc_bad">Das sieht nicht wie Koordinaten aus</string>
     <string name="link_preview_shared">Die andere Person bekommt die fertige Vorschau</string>
+    <string name="key_pdf_title">Das PDF mit dem Schlüssel ist auf diesem Handy</string>
+    <string name="key_pdf_text">Wer diese Datei und dein Backup hat, kann deine Unterhaltungen lesen. Drucke sie aus oder verschiebe sie auf ein anderes Gerät und lösche sie dann hier.</string>
+    <string name="key_pdf_text_account">Wer diese Datei hat, kann sich in deinem Konto anmelden und deine Backups öffnen. Drucke sie aus oder verschiebe sie auf ein anderes Gerät und lösche sie dann hier.</string>
+    <string name="key_pdf_where">Löschen kannst du es unter Einstellungen → Backup → Wiederherstellungsschlüssel.</string>
+    <string name="key_pdf_row">Bring es an einen sicheren Ort und lösche es hier</string>
+    <string name="key_pdf_delete">PDF vom Handy löschen</string>
+    <string name="key_pdf_delete_title">PDF vom Handy löschen?</string>
+    <string name="key_pdf_delete_text">Mach das erst, wenn du es ausgedruckt oder woanders gespeichert hast. Der Schlüssel in der App bleibt.</string>
+    <string name="key_pdf_deleted">PDF vom Handy gelöscht</string>
+    <string name="key_pdf_delete_failed">Die Datei konnte nicht gelöscht werden. Lösche sie in der Dateien-App.</string>
+    <string name="call_hidden_caller">Entsperre das Handy, um zu sehen, wer anruft</string>
+    <string name="call_note_rejected">Die andere Person hat den Anruf abgelehnt</string>
+    <string name="call_note_rejected_video">Die andere Person hat den Videoanruf abgelehnt</string>
+    <string name="call_note_no_answer">Die andere Person hat den Anruf nicht angenommen</string>
+    <string name="call_note_no_answer_video">Die andere Person hat den Videoanruf nicht angenommen</string>
+    <string name="db_blocked_title">Die Nachrichtendatenbank ist gesperrt</string>
+    <string name="db_blocked_busy">Der Schlüsselspeicher des Handys antwortet nicht. Ohne ihn kann SinusChat die Datenbank nicht öffnen und nichts speichern. Es wurde nichts gelöscht. Meist hilft ein Neustart des Handys.</string>
+    <string name="db_blocked_space">Auf dem Handy fehlt Platz, um die Nachrichtendatenbank zu verschlüsseln. Gib etwas Speicher frei und versuche es erneut. Es wurde nichts gelöscht.</string>
+    <string name="db_blocked_lost">Das Handy hat den Schlüssel zur Nachrichtendatenbank verloren, sie lässt sich nicht mehr lesen. Du kannst mit leerem Verlauf beginnen und die Nachrichten aus einem Backup wiederherstellen.</string>
+    <string name="db_blocked_damaged">Die alte Nachrichtendatenbank ist beschädigt und lässt sich nicht verschlüsseln. Versuche es erneut oder beginne mit leerem Verlauf und stelle die Nachrichten aus einem Backup wieder her.</string>
+    <string name="db_blocked_still">Es hat wieder nicht geklappt</string>
+    <string name="db_blocked_fresh">Mit leerem Verlauf beginnen</string>
+    <string name="db_blocked_fresh_title">Alte Datenbank löschen?</string>
+    <string name="db_blocked_fresh_msg">Die auf diesem Handy gespeicherten Nachrichten verschwinden endgültig. Das Konto bleibt. Den Verlauf bekommst du nur aus einem Backup zurück.</string>
+    <string name="db_blocked_fresh_yes">Löschen und beginnen</string>
 </resources>

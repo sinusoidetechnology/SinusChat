@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.setup.AnonAccount
 import pl.sinusoide.sinuschat.setup.SetupActivity
@@ -18,7 +19,7 @@ object AnonPqGate {
     @Volatile private var confirmed = false
     @Volatile private var checking = false
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun required(ctx: Context): Boolean =
         AnonAccount.isCurrent(ctx) && prefs(ctx).getBoolean(KEY_MISSING, false)

@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import org.json.JSONArray
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object ConversationCache {
 
@@ -11,20 +12,20 @@ object ConversationCache {
     fun save(context: Context, arr: JSONArray) {
         try {
             val shown = pl.sinusoide.sinuschat.decoy.Decoy.filter(context, arr) ?: arr
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            context.sealedPrefs(PREFS)
                 .edit().putString(KEY, shown.toString()).apply()
             ShareTargets.request(context)
         } catch (_: Exception) {}
     }
 
     fun load(context: Context): JSONArray? = try {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .getString(KEY, null)
             ?.let { pl.sinusoide.sinuschat.decoy.Decoy.filter(context, JSONArray(it)) }
     } catch (_: Exception) { null }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        context.sealedPrefs(PREFS).edit().remove(KEY).apply()
         ShareTargets.clear(context)
     }
 

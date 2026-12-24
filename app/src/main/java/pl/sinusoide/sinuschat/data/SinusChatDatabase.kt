@@ -20,10 +20,13 @@ abstract class SinusChatDatabase : RoomDatabase() {
     abstract fun linkPreviewDao(): LinkPreviewDao
 
     companion object {
-        @Volatile private var INSTANCE: SinusChatDatabase? = null
-        @Volatile private var instanceDecoy = false
+        private class Open(val db: SinusChatDatabase, val decoy: Boolean, val temporary: Boolean) {
+            fun fits(wanted: Boolean) = decoy == wanted && !(temporary && !DbKeyManager.isClosed())
+        }
+
+        @Volatile private var current: Open? = null
         const val MAIN_NAME = "sinuschat_messages.db"
-        const val DECOY_NAME = "sinuschat_decoy.db"
+        const val DECOY_NAME = "sinuschat_index.db"
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -105,14 +108,13 @@ abstract class SinusChatDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): SinusChatDatabase {
             val decoy = DbKeyManager.isDecoySession()
-            INSTANCE?.let { if (instanceDecoy == decoy) return it }
+            current?.let { if (it.fits(decoy)) return it.db }
             return synchronized(this) {
-                val cur = INSTANCE
-                if (cur != null && instanceDecoy == decoy) cur
+                val cur = current
+                if (cur != null && cur.fits(decoy)) cur.db
                 else {
-                    if (cur != null) try { cur.close() } catch (_: Throwable) {}
-                    instanceDecoy = decoy
-                    build(context, if (decoy) DECOY_NAME else MAIN_NAME).also { INSTANCE = it }
+                    if (cur != null) try { cur.db.close() } catch (_: Throwable) {}
+                    build(context, decoy).also { current = it }.db
                 }
             }
         }
@@ -125,27 +127,18 @@ abstract class SinusChatDatabase : RoomDatabase() {
                 .build()
         }
 
-        private fun build(context: Context, dbName: String): SinusChatDatabase {
-            val builder = Room.databaseBuilder(context.applicationContext, SinusChatDatabase::class.java, dbName)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
-
-            val pass = DbKeyManager.sessionPassphraseBytes()
-
-            if (DbKeyManager.isEnabled(context)) {
-                if (pass != null) {
-                    System.loadLibrary("sqlcipher")
-                    builder.openHelperFactory(SupportOpenHelperFactory(pass))
-                } else {
-                    Log.w("SinusChatDatabase", "Baza zablokowana. Tworzę tymczasowy kontener.")
-                    return Room.inMemoryDatabaseBuilder(context.applicationContext, SinusChatDatabase::class.java).build()
-                }
+        private fun build(context: Context, decoy: Boolean): Open {
+            val key = DbKeyManager.cachedKey()
+            if (key == null) {
+                Log.w("SinusChatDatabase", "Baza zablokowana. Tworzę tymczasowy kontener.")
+                return Open(Room.inMemoryDatabaseBuilder(context.applicationContext, SinusChatDatabase::class.java).build(), decoy, true)
             }
-            return builder.build()
+            return Open(openFile(context, if (decoy) DECOY_NAME else MAIN_NAME, key), decoy, false)
         }
 
         fun warmUp(context: Context) {
             val app = context.applicationContext
-            if (DbKeyManager.isEnabled(app) && DbKeyManager.cachedKey() == null) return
+            if (DbKeyManager.isClosed()) return
             pl.sinusoide.sinuschat.util.AppExecutor.io {
                 try { getInstance(app).openHelper.writableDatabase }
                 catch (e: Throwable) { Log.w("SinusChatDatabase", "Rozgrzewka bazy nieudana: ${e.message}") }
@@ -158,8 +151,8 @@ abstract class SinusChatDatabase : RoomDatabase() {
 
         fun reset() {
             synchronized(this) {
-                try { INSTANCE?.close() } catch (_: Throwable) {}
-                INSTANCE = null
+                try { current?.db?.close() } catch (_: Throwable) {}
+                current = null
             }
         }
     }

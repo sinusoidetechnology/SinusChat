@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.LockManager
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,7 +26,7 @@ object LinkLog {
     @Synchronized
     fun add(context: Context, step: String, detail: String = "", sync: Boolean = false) {
         try {
-            val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = context.applicationContext.sealedPrefs(PREFS)
             val all = runCatching { JSONArray(p.getString(KEY, "[]")) }.getOrElse { JSONArray() }
             val now = System.currentTimeMillis()
             all.put(JSONObject().put("t", now).put("s", step).put("d", detail.take(240)))
@@ -61,13 +62,13 @@ object LinkLog {
         try {
             val head = if (root !== e) "${e.javaClass.simpleName} > ${root.javaClass.simpleName}" else root.javaClass.simpleName
             val frames = root.stackTrace.take(12).joinToString("\n") { "  " + it.toString().replace("pl.sinusoide.sinuschat.", "") }
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.applicationContext.sealedPrefs(PREFS).edit()
                 .putString(KEY_STACK, "${System.currentTimeMillis()}\n$head\n$frames").commit()
         } catch (_: Exception) {}
     }
 
     fun lastCrash(context: Context): String = try {
-        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STACK, null)
+        val raw = context.applicationContext.sealedPrefs(PREFS).getString(KEY_STACK, null)
         val at = raw?.substringBefore('\n')?.toLongOrNull() ?: 0L
         if (raw.isNullOrEmpty() || System.currentTimeMillis() - at >= RETAIN_MS) "" else {
             SimpleDateFormat("dd.MM HH:mm:ss", Locale.ROOT).format(Date(at)) + " " + raw.substringAfter('\n')
@@ -98,7 +99,7 @@ object LinkLog {
 
     fun report(context: Context, maxChars: Int = 9000): String {
         val all = try {
-            recent(JSONArray(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]")),
+            recent(JSONArray(context.applicationContext.sealedPrefs(PREFS).getString(KEY, "[]")),
                 System.currentTimeMillis())
         } catch (_: Exception) { JSONArray() }
         if (all.length() == 0) return ""

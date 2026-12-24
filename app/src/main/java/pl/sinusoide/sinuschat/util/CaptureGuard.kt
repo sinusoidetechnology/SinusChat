@@ -1,18 +1,19 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object CaptureGuard {
 
     private const val PREFS = "sinuschat_contact_cache"
 
     fun peerBlocks(context: Context, hash: String): Boolean =
-        hash.isNotEmpty() && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("cb_$hash", false)
+        hash.isNotEmpty() && context.sealedPrefs(PREFS).getBoolean("cb_$hash", false)
 
     fun savePeerBlocks(context: Context, hash: String, on: Boolean) {
         if (hash.isEmpty()) return
         if (peerBlocks(context, hash) != on) pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().also {
+        context.sealedPrefs(PREFS).edit().also {
             if (on) it.putBoolean("cb_$hash", true) else it.remove("cb_$hash")
         }.apply()
     }

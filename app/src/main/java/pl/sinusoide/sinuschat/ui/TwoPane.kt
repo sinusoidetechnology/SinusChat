@@ -45,7 +45,7 @@ object TwoPane {
         "messenger.MultimediaActivity", "call.CallActivity", "call.GroupCallActivity",
         "call.WalkieTalkieActivity", "call.IncomingCallActivity", "TermsUpdateActivity", "KeyUpgradeActivity",
         "UpdateActivity", "util.RestartActivity", "messenger.QrLinkActivity", "messenger.QrScanActivity",
-        "messenger.ViewOnceActivity", "SessionKickedActivity", "tor.TorStartupActivity",
+        "messenger.ViewOnceActivity", "SessionKickedActivity", "tor.TorStartupActivity", "StorageBlockedActivity",
     )
 
     interface RootPane

@@ -49,6 +49,7 @@ class BackupActivity : AppCompatActivity() {
     private var folderSub: TextView? = null
     private var remindSub: TextView? = null
     private var keySub: TextView? = null
+    private var pdfRow: View? = null
 
     private var verifyUri: Uri? = null
 
@@ -229,6 +230,14 @@ class BackupActivity : AppCompatActivity() {
         card.addView(row(R.drawable.ic_key, getString(R.string.backup_key_title)) {
             keyKit.launch(RecoveryKeyActivity.kitIntent(this))
         }.also { keySub = it.findViewWithTag<TextView>("sub") })
+        card.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(divider())
+            addView(row(R.drawable.ic_danger, getString(R.string.key_pdf_title), getString(R.string.key_pdf_row)) {
+                keyKit.launch(RecoveryKeyActivity.kitIntent(this@BackupActivity))
+            })
+        }.also { pdfRow = it })
         card.addView(divider())
         card.addView(row(R.drawable.ic_document, getString(R.string.backup_verify_title),
             getString(R.string.backup_verify_sub)) {
@@ -284,6 +293,11 @@ class BackupActivity : AppCompatActivity() {
             if (BackupPrefs.hasRecoveryKey(this)) getString(R.string.backup_key_set,
                 date(BackupPrefs.recoveryKeyCreatedMs(this)), BackupPrefs.recoveryKeyId(this))
             else getString(R.string.backup_key_none)
+        val app = applicationContext
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            val here = pl.sinusoide.sinuschat.util.KeyPdf.left(app).isNotEmpty()
+            pl.sinusoide.sinuschat.util.AppExecutor.main { pdfRow?.visibility = if (here) View.VISIBLE else View.GONE }
+        }
     }
 
     private fun intervalLabel(sec: Long): String = when (sec) {

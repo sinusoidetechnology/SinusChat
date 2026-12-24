@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.util.MediaManager
 
@@ -22,7 +23,7 @@ object DisappearingMessages {
     }
 
     fun setTtl(context: Context, conversationId: String, ttlMs: Long, trigger: String = TRIGGER_READ) {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         val e = p.edit()
             .putLong("ttl_$conversationId", ttlMs)
             .putString("trigger_$conversationId", trigger)
@@ -35,7 +36,7 @@ object DisappearingMessages {
     }
 
     fun getEnabledSince(context: Context, conversationId: String): Long {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         if (p.getLong("ttl_$conversationId", 0L) <= 0L) return 0L
         val since = p.getLong("since_$conversationId", 0L)
         if (since > 0L) return since
@@ -45,12 +46,12 @@ object DisappearingMessages {
     }
 
     fun getTtl(context: Context, conversationId: String): Long {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return context.sealedPrefs(PREFS)
             .getLong("ttl_$conversationId", 0L)
     }
 
     fun getTrigger(context: Context, conversationId: String): String {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return context.sealedPrefs(PREFS)
             .getString("trigger_$conversationId", TRIGGER_READ) ?: TRIGGER_READ
     }
 
@@ -58,7 +59,7 @@ object DisappearingMessages {
         getTtl(context, conversationId) > 0L
 
     fun setPending(context: Context, conversationId: String, ttlMs: Long, trigger: String, fromName: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sealedPrefs(PREFS).edit()
             .putLong("pttl_$conversationId", ttlMs)
             .putString("ptrigger_$conversationId", trigger)
             .putString("pfrom_$conversationId", fromName)
@@ -66,7 +67,7 @@ object DisappearingMessages {
     }
 
     fun getPending(context: Context, conversationId: String): Triple<Long, String, String>? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         if (!p.contains("pttl_$conversationId")) return null
         return Triple(
             p.getLong("pttl_$conversationId", 0L),
@@ -76,7 +77,7 @@ object DisappearingMessages {
     }
 
     fun clearPending(context: Context, conversationId: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sealedPrefs(PREFS).edit()
             .remove("pttl_$conversationId")
             .remove("ptrigger_$conversationId")
             .remove("pfrom_$conversationId")
@@ -84,14 +85,14 @@ object DisappearingMessages {
     }
 
     fun setAwaitingConsent(context: Context, conversationId: String, ttlMs: Long, trigger: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sealedPrefs(PREFS).edit()
             .putLong("attl_$conversationId", ttlMs)
             .putString("atrigger_$conversationId", trigger)
             .apply()
     }
 
     fun getAwaitingConsent(context: Context, conversationId: String): Pair<Long, String>? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         if (!p.contains("attl_$conversationId")) return null
         return Pair(
             p.getLong("attl_$conversationId", 0L),
@@ -100,7 +101,7 @@ object DisappearingMessages {
     }
 
     fun clearAwaitingConsent(context: Context, conversationId: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sealedPrefs(PREFS).edit()
             .remove("attl_$conversationId")
             .remove("atrigger_$conversationId")
             .apply()

@@ -10,6 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.MainActivity
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 
 object LoginLock {
@@ -22,7 +23,7 @@ object LoginLock {
     const val EXTRA_REQUEST = "login_request"
     val PERIODS = intArrayOf(7, 12, 30)
 
-    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = c.applicationContext.sealedPrefs(PREFS)
 
     fun days(c: Context): Int = prefs(c).getInt(K_DAYS, 0)
 

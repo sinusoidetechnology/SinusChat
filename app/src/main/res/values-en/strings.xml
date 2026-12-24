@@ -849,7 +849,7 @@
     <string name="notif_preview_hidden_short">Hidden</string>
     <string name="notif_preview_full_desc">Shows who wrote and what</string>
     <string name="notif_preview_name_desc">Shows who wrote, without the message</string>
-    <string name="notif_preview_hidden_desc">No sender, no message — discreet notifications</string>
+    <string name="notif_preview_hidden_desc">No sender, no message. The lock screen doesn\'t show who is calling either</string>
     <string name="notif_auth_title">Confirm to change notifications</string>
     <string name="priv_discreet_state_hidden">On — just “New message”</string>
     <string name="priv_discreet_state_name">Partial — only the sender is shown</string>
@@ -1298,7 +1298,6 @@
     <string name="enc_status_off">The app is not encrypted</string>
     <string name="enc_status_error">The phone encountered an error while encrypting the app: %1$s</string>
     <string name="enc_status_db_error">Database encryption problem detected. Your messages might not be fully protected.</string>
-    <string name="enc_status_migrating">Encrypting database… Please wait, status will refresh automatically.</string>
 
     <string name="msg_expired_private">Message not delivered — the recipient did not fetch it within 24 hours, and the server does not keep messages longer.</string>
     <string name="msg_expired_group_none">Message not delivered — nobody in the group fetched it within 24 hours, and the server does not keep messages longer.</string>
@@ -1462,7 +1461,6 @@
     <string name="decoy_chats_info">Select the chats you will see after entering the decoy code. The rest are encrypted with a key from your PIN, and the decoy code cannot open them. New chats are hidden too.</string>
     <string name="decoy_chats_saved">Decoy chats saved</string>
     <string name="lock_disable_pin_desc">Removes the PIN — the database stays encrypted with the phone\'s key</string>
-    <string name="lock_enc_title_migrating">Encrypting</string>
     <string name="lock_enc_title_error">Encryption problem</string>
     <string name="lock_enc_on_desc">The message database on this phone is encrypted with a key protected by your PIN</string>
     <string name="lock_enc_off_desc">The message database on this phone is not encrypted</string>
@@ -1745,7 +1743,7 @@
     <string name="backup_kit_how_3">Scan the QR code from this document or type the 12 words in the same order.</string>
     <string name="backup_kit_keep_title">How to keep this document safe</string>
     <string name="backup_kit_keep_1">Never send it to anyone and don\'t store it next to your backups — whoever has both the key and a backup file can read your conversations.</string>
-    <string name="backup_kit_keep_2">Keep it off your phone: printed, or on a different drive than your backups.</string>
+    <string name="backup_kit_keep_2">Keep it off your phone and out of the cloud: printed, or on a different drive than your backups.</string>
     <string name="backup_kit_keep_3">Lost it? Create a new key in Settings → Backup. New backups get the new key; old ones open only with the old key.</string>
     <string name="backup_kit_keep_4">This document also opens SinusChat on your phone if you forget your PIN (“Forgot PIN” on the lock screen). That is why you should not keep it on this phone.</string>
     <string name="backup_enter_title">Recovery key</string>
@@ -2564,4 +2562,29 @@
     <string name="loc_example">For example 52.2297, 21.0122</string>
     <string name="loc_bad">This doesn’t look like coordinates</string>
     <string name="link_preview_shared">The other person will get a ready preview</string>
+    <string name="key_pdf_title">The PDF with your key is on this phone</string>
+    <string name="key_pdf_text">Anyone who gets this file and your backup can read your conversations. Print it or move it to another device, then delete it from here.</string>
+    <string name="key_pdf_text_account">Anyone who gets this file can sign in to your account and open your backups. Print it or move it to another device, then delete it from here.</string>
+    <string name="key_pdf_where">You can delete it in Settings → Backup → Recovery key.</string>
+    <string name="key_pdf_row">Move it somewhere safe and delete it from here</string>
+    <string name="key_pdf_delete">Delete the PDF from this phone</string>
+    <string name="key_pdf_delete_title">Delete the PDF from this phone?</string>
+    <string name="key_pdf_delete_text">Do this only once you have it printed or saved somewhere else. The key stays in the app.</string>
+    <string name="key_pdf_deleted">PDF deleted from this phone</string>
+    <string name="key_pdf_delete_failed">Could not delete the file. Delete it in the Files app.</string>
+    <string name="call_hidden_caller">Unlock your phone to see who is calling</string>
+    <string name="call_note_rejected">The other person declined the call</string>
+    <string name="call_note_rejected_video">The other person declined the video call</string>
+    <string name="call_note_no_answer">The other person didn\'t answer the call</string>
+    <string name="call_note_no_answer_video">The other person didn\'t answer the video call</string>
+    <string name="db_blocked_title">The message database is locked</string>
+    <string name="db_blocked_busy">Your phone\'s key storage is not responding, and without it SinusChat cannot open the database or save anything. Nothing has been deleted. Restarting the phone usually helps.</string>
+    <string name="db_blocked_space">There is not enough space on your phone to encrypt the message database. Free up some space and try again. Nothing has been deleted.</string>
+    <string name="db_blocked_lost">Your phone has lost the key to the message database, so it can no longer be read. You can start with an empty history and restore your messages from a backup.</string>
+    <string name="db_blocked_damaged">The old message database is damaged and cannot be encrypted. Try again, or start with an empty history and restore your messages from a backup.</string>
+    <string name="db_blocked_still">It still didn\'t work</string>
+    <string name="db_blocked_fresh">Start with an empty history</string>
+    <string name="db_blocked_fresh_title">Delete the old database?</string>
+    <string name="db_blocked_fresh_msg">Messages stored on this phone will be gone for good. Your account stays. You can only get your history back from a backup.</string>
+    <string name="db_blocked_fresh_yes">Delete and start</string>
 </resources>

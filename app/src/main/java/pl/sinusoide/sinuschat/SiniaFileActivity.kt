@@ -1,6 +1,5 @@
 package pl.sinusoide.sinuschat
 
-import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
@@ -13,7 +12,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import pl.sinusoide.sinuschat.ui.ThemeUi
@@ -56,10 +54,12 @@ class SiniaFileActivity : AppCompatActivity() {
         root.addView(topBar(name, file, kind))
 
         val wrapText = intent.getBooleanExtra(EXTRA_WRAP, false)
+        val text = if (kind != SiniaFile.Kind.HTML && kind != SiniaFile.Kind.CODE) ""
+            else try { pl.sinusoide.sinuschat.util.MediaIo.readText(file) } catch (_: Exception) { source }
         val content: View = when {
-            kind == SiniaFile.Kind.HTML -> webView(file.readText())
-            kind == SiniaFile.Kind.CODE -> codeView(file.readText(), wrap = wrapText)
-            openExternally(file, kind) -> { finish(); return }
+            kind == SiniaFile.Kind.HTML -> webView(text)
+            kind == SiniaFile.Kind.CODE -> codeView(text, wrap = wrapText)
+            openExternally(file, name, kind) -> { finish(); return }
             else -> codeView(source.ifEmpty { getString(R.string.sinia_file_no_preview) }, wrap = true)
         }
         root.addView(content, LinearLayout.LayoutParams(
@@ -143,12 +143,8 @@ class SiniaFileActivity : AppCompatActivity() {
         return ScrollView(this).apply { addView(horizontal) }
     }
 
-    private fun openExternally(file: File, kind: SiniaFile.Kind): Boolean = try {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, SiniaFile(file.name, kind, file.path).mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+    private fun openExternally(file: File, name: String, kind: SiniaFile.Kind): Boolean = try {
+        val intent = pl.sinusoide.sinuschat.util.SealedProvider.viewIntent(this, file, name, SiniaFile(name, kind, file.path).mime)
         if (intent.resolveActivity(packageManager) != null) { startActivity(intent); true } else false
     } catch (_: Throwable) { false }
 }

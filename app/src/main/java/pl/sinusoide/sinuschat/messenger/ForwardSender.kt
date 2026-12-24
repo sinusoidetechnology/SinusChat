@@ -18,6 +18,7 @@ import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.BlockList
 import pl.sinusoide.sinuschat.util.ConversationCache
 import pl.sinusoide.sinuschat.util.FileUploader
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import pl.sinusoide.sinuschat.util.VoicePlayer
 import java.io.File
@@ -70,7 +71,7 @@ object ForwardSender {
 
     fun chatMedia(file: File, name: String): Item.Media {
         val mime = extensionMime(name) ?: "application/octet-stream"
-        return Item.Media(Uri.fromFile(file), withExtension(name, mime), mime, file.length())
+        return Item.Media(Uri.fromFile(file), withExtension(name, mime), mime, MediaIo.length(file))
     }
 
     private fun extensionMime(name: String?): String? {
@@ -126,8 +127,8 @@ object ForwardSender {
             for ((i, t) in targets.withIndex()) {
                 val albums = albumKeys.associateWith { UUID.randomUUID().toString() }
                 val reason = try {
-                    if (t.isGroup) sendToGroup(ctx, t, ready, myHash, albums) { progress(done + 1) }
-                    else sendToPerson(ctx, t, ready, myHash, albums) { progress(done + 1) }
+                    if (t.isGroup) sendToGroup(ctx, t, ready, myHash, albums, work) { progress(done + 1) }
+                    else sendToPerson(ctx, t, ready, myHash, albums, work) { progress(done + 1) }
                 } catch (e: Exception) {
                     Log.e(TAG, "Wysyłka do ${t.conversationId} nieudana", e)
                     ctx.getString(R.string.forward_fail_generic)
@@ -141,7 +142,7 @@ object ForwardSender {
         return Outcome(sent, failed, skipped)
     }
 
-    private fun sendToPerson(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, step: () -> Unit): String? {
+    private fun sendToPerson(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, work: File, step: () -> Unit): String? {
         if (BlockList.isBlocked(ctx, t.otherHash)) return ctx.getString(R.string.forward_fail_blocked)
         val secret = E2EManager.getSharedSecretCached(ctx, t.otherHash)
             ?: E2EManager.fetchAndCacheKey(ctx, t.otherHash)?.let { E2EManager.computeSharedSecret(ctx, it) }
@@ -164,12 +165,12 @@ object ForwardSender {
                         attachmentName = up.fileName, albumId = albumFor(item, albums))
                 }
                 is Item.Voice -> {
-                    val file = voiceFile(ctx, item) ?: return ctx.getString(R.string.forward_fail_voice)
+                    val file = voiceFile(ctx, item, work) ?: return ctx.getString(R.string.forward_fail_voice)
                     val (url, voiceKey) = FileUploader.uploadVoiceBlocking(ctx, file,
                         if (t.isGroup) 50 else FileUploader.VOICE_DOWNLOADS)
                         ?: return ctx.getString(R.string.forward_fail_upload)
                     val id = UUID.randomUUID().toString()
-                    try { file.copyTo(MediaManager.voiceCacheFile(ctx, id), overwrite = true) } catch (_: Exception) {}
+                    MediaManager.keepVoice(ctx, t.conversationId, id, file)
                     MessageEntity(
                         id = id, conversationId = t.conversationId, senderHash = myHash,
                         timestampMs = now, type = MessageEntity.TYPE_VOICE, fileId = url, fileKey = voiceKey,
@@ -183,7 +184,7 @@ object ForwardSender {
         return null
     }
 
-    private fun sendToGroup(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, step: () -> Unit): String? {
+    private fun sendToGroup(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, work: File, step: () -> Unit): String? {
         val gid = t.conversationId
         val access = GroupRepository.sendAccessBlocking(ctx, gid)
         if (access != null && !access.canWrite) return ctx.getString(R.string.group_cant_write)
@@ -204,7 +205,7 @@ object ForwardSender {
                     GroupRepository.sendAttachmentBlocking(ctx, gid, myHash, id, up.fileId, up.fileKey, up.fileName, albumFor(item, albums))
                 }
                 is Item.Voice -> {
-                    val file = voiceFile(ctx, item) ?: return ctx.getString(R.string.forward_fail_voice)
+                    val file = voiceFile(ctx, item, work) ?: return ctx.getString(R.string.forward_fail_voice)
                     val (url, voiceKey) = FileUploader.uploadVoiceBlocking(ctx, file, (recipients * 2).coerceAtMost(500))
                         ?: return ctx.getString(R.string.forward_fail_upload)
                     val seconds = item.duration.removeSuffix("s").toIntOrNull() ?: 1
@@ -244,34 +245,37 @@ object ForwardSender {
     }
 
     private fun sourceFile(item: Item.Media): File? =
-        item.uri.takeIf { it.scheme == "file" }?.path?.let { File(it) }?.takeIf { it.exists() }
+        MediaIo.localFile(item.uri)?.takeIf { it.exists() }
 
     private fun keepLocalCopy(ctx: Context, src: File, conversationId: String, id: String, name: String) {
-        try {
-            src.copyTo(MediaManager.getMediaFile(ctx, conversationId, id, name), overwrite = true)
-        } catch (e: Exception) {
-            Log.e(TAG, "Kopia lokalna $name nieudana", e)
-        }
+        MediaManager.importFile(ctx, conversationId, id, name, src)
     }
 
-    private fun voiceFile(ctx: Context, v: Item.Voice): File? {
+    private fun voiceFile(ctx: Context, v: Item.Voice, work: File): File? {
         val cache = MediaManager.voiceCacheFile(ctx, v.messageId)
-        if (cache.exists() && cache.length() > 0) return cache
+        if (MediaIo.hasContent(cache)) return cache
+        val fetched = File(work, MediaManager.safeId(v.messageId) + ".ogg")
+        if (MediaIo.hasContent(fetched)) return fetched
         return try {
-            val bytes = FileUploader.downloadVoiceBlocking(ctx, VoicePlayer.normalizeSource(v.url), v.fileKey)
-            if (bytes == null || bytes.isEmpty()) return null
-            cache.writeBytes(bytes)
-            cache
+            val ok = FileUploader.downloadVoiceToFile(ctx, VoicePlayer.normalizeSource(v.url), v.fileKey, fetched, MediaIo::sealTemp)
+            fetched.takeIf { ok && MediaIo.hasContent(it) }
         } catch (e: Exception) {
             Log.e(TAG, "Pobranie głosówki nieudane", e); null
         }
     }
 
     private fun copyForSending(ctx: Context, item: Item.Media, dir: File): Item.Media? {
+        val ready = prepare(ctx, item, dir) ?: return null
+        val file = sourceFile(ready) ?: return null
+        MediaIo.sealTempInPlace(file)
+        return ready.copy(size = MediaIo.length(file))
+    }
+
+    private fun prepare(ctx: Context, item: Item.Media, dir: File): Item.Media? {
         val ext = item.name.substringAfterLast('.', "dat").filter { it.isLetterOrDigit() }.take(10).ifEmpty { "dat" }
         val out = File(dir, UUID.randomUUID().toString() + "." + ext)
         var copied = 0L
-        val input = ctx.contentResolver.openInputStream(item.uri) ?: return null
+        val input = MediaIo.open(ctx, item.uri) ?: return null
         input.use { src ->
             out.outputStream().use { dst ->
                 val buf = ByteArray(64 * 1024)

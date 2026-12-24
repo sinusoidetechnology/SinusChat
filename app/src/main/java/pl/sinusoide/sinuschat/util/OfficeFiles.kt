@@ -1,7 +1,6 @@
 package pl.sinusoide.sinuschat.util
 
-import java.io.File
-import java.io.FileOutputStream
+import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -9,7 +8,7 @@ object OfficeFiles {
 
     data class Slide(val title: String, val bullets: List<String>)
 
-    fun buildDocx(out: File, blocks: List<String>) {
+    fun buildDocx(out: OutputStream, blocks: List<String>) {
         val body = StringBuilder()
         for (line in blocks) {
             val heading = line.startsWith("#")
@@ -40,7 +39,7 @@ object OfficeFiles {
         ))
     }
 
-    fun buildXlsx(out: File, rows: List<List<String>>) {
+    fun buildXlsx(out: OutputStream, rows: List<List<String>>) {
         val sheet = StringBuilder()
         rows.forEachIndexed { r, cells ->
             sheet.append("<row r=\"${r + 1}\">")
@@ -83,7 +82,7 @@ object OfficeFiles {
         ))
     }
 
-    fun buildPptx(out: File, slides: List<Slide>) {
+    fun buildPptx(out: OutputStream, slides: List<Slide>) {
         val parts = mutableListOf<Pair<String, String>>()
 
         val types = StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -236,14 +235,14 @@ object OfficeFiles {
         .replace("\"", "&quot;")
         .filter { it >= ' ' || it == '\t' }
 
-    private fun zip(out: File, parts: List<Pair<String, String>>) {
-        out.parentFile?.mkdirs()
-        ZipOutputStream(FileOutputStream(out)).use { zip ->
+    private fun zip(out: OutputStream, parts: List<Pair<String, String>>) {
+        ZipOutputStream(out).let { zip ->
             for ((name, content) in parts) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(content.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
+            zip.finish()
         }
     }
 }

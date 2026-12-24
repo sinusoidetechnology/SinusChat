@@ -3,6 +3,7 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import java.math.BigInteger
 import java.security.MessageDigest
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object SecurityUtils {
 
@@ -10,8 +11,9 @@ object SecurityUtils {
     private const val LEGACY = "ekey_"
     private const val SEEN = "seen_"
     private const val VERIFIED = "ver_"
+    private const val PAST = "past_"
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.sealedPrefs(PREFS)
 
     fun seenKey(context: Context, contactHash: String): String? {
         val p = prefs(context)
@@ -23,8 +25,13 @@ object SecurityUtils {
         prefs(context).edit().putString(SEEN + contactHash, publicKeyBase64).remove(LEGACY + contactHash).commit()
     }
 
-    fun forgetSeenKey(context: Context, contactHash: String) {
-        prefs(context).edit().remove(SEEN + contactHash).remove(LEGACY + contactHash).commit()
+    fun isRecentKey(context: Context, contactHash: String, key: String): Boolean =
+        KeyHistory.isEcho(prefs(context).getString(PAST + contactHash, null), key, System.currentTimeMillis())
+
+    fun rememberReplacedKey(context: Context, contactHash: String, key: String) {
+        val p = prefs(context)
+        p.edit().putString(PAST + contactHash,
+            KeyHistory.push(p.getString(PAST + contactHash, null), key, System.currentTimeMillis())).commit()
     }
 
     fun verifiedKey(context: Context, contactHash: String): String? =

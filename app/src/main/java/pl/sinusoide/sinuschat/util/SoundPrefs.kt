@@ -9,6 +9,7 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object SoundPrefs {
 
@@ -43,7 +44,7 @@ object SoundPrefs {
     private val OLD_CHANNELS = listOf(LEGACY_CHANNEL, "sinuschat_msg_fala", "sinuschat_msg_kropla", "sinuschat_msg_system",
         "sinuschat_msg_app")
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun ringVolume(ctx: Context): Int = prefs(ctx).getInt(KEY_RING_VOLUME, DEFAULT_VOLUME).coerceIn(0, 100)
 

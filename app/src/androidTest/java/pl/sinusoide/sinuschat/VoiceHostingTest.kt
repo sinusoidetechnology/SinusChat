@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import pl.sinusoide.sinuschat.util.FileUploader
+import pl.sinusoide.sinuschat.util.MediaIo
 import java.io.File
 import kotlin.random.Random
 
@@ -19,7 +20,9 @@ class VoiceHostingTest {
 
     @Test
     fun voiceGoesThroughHostingAndBack() {
-        val src = File(ctx.cacheDir, "vh_src.ogg").apply { writeBytes(Random(3).nextBytes(300_000)) }
+        val plain = Random(3).nextBytes(300_000)
+        val src = File(ctx.cacheDir, "vh_src.ogg")
+        MediaIo.sealTemp(src) { it.write(plain) }
         val dst = File(ctx.cacheDir, "vh_dst.ogg")
         try {
             val started = System.currentTimeMillis()
@@ -27,8 +30,8 @@ class VoiceHostingTest {
             assertNotNull("wysłanie nieudane", up)
             val (id, key) = up!!
             assertTrue("głosówka nie trafiła na hosting: $id", FileUploader.isHostedVoice(id))
-            assertTrue("pobranie nieudane", FileUploader.downloadVoiceToFile(ctx, id, key, dst))
-            assertArrayEquals(src.readBytes(), dst.readBytes())
+            assertTrue("pobranie nieudane", FileUploader.downloadVoiceToFile(ctx, id, key, dst, MediaIo::sealTemp))
+            assertArrayEquals(plain, MediaIo.readBytes(dst))
             Log.i("VoiceHostingTest", "OK w ${System.currentTimeMillis() - started} ms, id=${id.take(8)}")
         } finally {
             src.delete()

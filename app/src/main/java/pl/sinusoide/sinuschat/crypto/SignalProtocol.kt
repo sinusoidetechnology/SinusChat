@@ -210,6 +210,7 @@ object SignalProtocol {
                 st.deleteSession(remote)
             }
         }
+        dropSessionOfOldKey(ctx, st, peer)
         if (!synchronized(lock) { st.containsSession(remote) }) {
             val bundle = fetchBundle(ctx, peer) ?: return null
             try {
@@ -279,6 +280,21 @@ object SignalProtocol {
         val st = ready(ctx) ?: return
         synchronized(lock) { st.deleteSession(addr(peer)) }
         synchronized(noBundle) { noBundle.remove(peer) }
+    }
+
+    private fun dropSessionOfOldKey(ctx: Context, st: SignalStore, peer: String) {
+        val known = pl.sinusoide.sinuschat.util.PeerKeyCache.getKey(ctx, peer) ?: return
+        val dropped = synchronized(lock) {
+            val held = runCatching { st.loadSession(addr(peer))?.remoteIdentityKey?.serialize() }.getOrNull() ?: return
+            if (b64(held) == known) return
+            st.deleteSession(addr(peer))
+            true
+        }
+        if (dropped) {
+            synchronized(noBundle) { noBundle.remove(peer) }
+            forgetSharedWith(ctx, peer)
+            pl.sinusoide.sinuschat.util.LinkLog.add(ctx, "signal", "rozmówca ma nowy klucz, sesja od nowa")
+        }
     }
 
     fun onPeerIdentityChanged(ctx: Context, peer: String) {

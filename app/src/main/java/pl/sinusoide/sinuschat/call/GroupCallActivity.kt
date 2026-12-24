@@ -155,6 +155,7 @@ class GroupCallActivity : AppCompatActivity() {
     private var incoming: FrameLayout? = null
     private var incomingBounce: Runnable? = null
     private var incomingAvatar: ImageView? = null
+    private var masked = false
 
     private val screenCapture = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -181,6 +182,10 @@ class GroupCallActivity : AppCompatActivity() {
     }
     private val ringReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_USER_PRESENT) {
+                updateMask()
+                return
+            }
             if (i?.getStringExtra("groupId") == groupId && mode == MODE_INCOMING && session == null) finish()
         }
     }
@@ -200,11 +205,12 @@ class GroupCallActivity : AppCompatActivity() {
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         groupTitle = GroupCallRing.groupTitle(this, groupId)
+        masked = CallPrivacy.hiddenNow(this)
         GroupCallRing.groupAvatar(this, groupId).let { (c, u) -> groupColor = c; groupAvatarUrl = u }
         onBackPressedDispatcher.addCallback(this, backCallback)
         buildUi()
         loadNames()
-        ContextCompat.registerReceiver(this, ringReceiver, IntentFilter(ACTION_RING_STOPPED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, ringReceiver, IntentFilter(ACTION_RING_STOPPED).apply { addAction(Intent.ACTION_USER_PRESENT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         val existing = GroupCallSession.current
         if (existing != null && !existing.ended && existing.groupId != groupId) {
@@ -407,25 +413,53 @@ class GroupCallActivity : AppCompatActivity() {
             if (info.name.isNotBlank()) groupTitle = info.name
             groupColor = info.avatarColor.ifBlank { groupColor }
             groupAvatarUrl = info.avatarUrl?.takeIf { it.startsWith("http") || it.startsWith("/") } ?: groupAvatarUrl
-            tvName.text = groupTitle
-            loadGroupPhoto(waitAvatar.imageView(), (160 * dp).toInt())
-            incomingAvatar?.let { loadGroupPhoto(it, (150 * dp).toInt()) }
-            gridTiles.values.forEach { it.avatarKey = null }
-            sheetTiles.values.forEach { it.avatarKey = null }
-            moreTile?.faceKeys = emptyList()
-            render()
+            refreshNames()
         }
     }
 
+    private fun refreshNames() {
+        tvName.text = shownTitle()
+        loadGroupPhoto(waitAvatar.imageView(), (160 * dp).toInt())
+        incomingAvatar?.let { loadGroupPhoto(it, (150 * dp).toInt()) }
+        gridTiles.values.forEach { it.avatarKey = null }
+        sheetTiles.values.forEach { it.avatarKey = null }
+        moreTile?.faceKeys = emptyList()
+        render()
+    }
+
+    private fun updateMask() {
+        if (!::controls.isInitialized || isFinishing || isDestroyed) return
+        val now = CallPrivacy.hiddenNow(this)
+        if (now == masked) return
+        masked = now
+        refreshNames()
+        if (incoming != null) showIncoming()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        updateMask()
+    }
+
+    private fun shownTitle(): String = if (masked) getString(R.string.app_name) else groupTitle
+
     private fun nameOf(hash: String): String =
         if (hash == session?.me) getString(R.string.you)
+        else if (masked) getString(R.string.caller_unknown)
         else ContactCache.getNick(this, hash) ?: names[hash] ?: ContactCache.getName(this, hash) ?: getString(R.string.caller_unknown)
 
+    private fun coverPhoto(img: ImageView, size: Int) {
+        com.bumptech.glide.Glide.with(this).clear(img)
+        img.setImageBitmap(CallPrivacy.coverFace(this, size))
+    }
+
     private fun loadGroupPhoto(img: ImageView, size: Int) {
+        if (masked) return coverPhoto(img, size)
         AvatarHelper.loadGroupAvatar(this, img, groupTitle, groupColor, groupAvatarUrl, size, groupId)
     }
 
     private fun loadPersonPhoto(img: ImageView, hash: String, size: Int) {
+        if (masked && hash != session?.me) return coverPhoto(img, size)
         val letter = AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(nameOf(hash)), AvatarHelper.getContactColor(this, hash), size)
         val url = ContactCache.getAvatarUrl(this, hash)?.takeIf { it.isNotEmpty() }
         if (url == null) {
@@ -470,7 +504,7 @@ class GroupCallActivity : AppCompatActivity() {
 
         topBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         tvName = TextView(this).apply {
-            text = groupTitle
+            text = shownTitle()
             textSize = 28f
             setTextColor(palette.text)
             gravity = Gravity.CENTER
@@ -832,14 +866,17 @@ class GroupCallActivity : AppCompatActivity() {
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val video = kind == GroupCallHub.KIND_VIDEO
         val initial = AvatarHelper.initialOf(groupTitle).takeIf { it != "?" } ?: "G"
-        val letter = AvatarHelper.createLetterBitmap(initial, groupColor, (150 * dp).toInt())
+        val letter = if (masked) CallPrivacy.coverFace(this, (150 * dp).toInt())
+            else AvatarHelper.createLetterBitmap(initial, groupColor, (150 * dp).toInt())
+        incomingAvatar = null
         val built = IncomingCallScreen.build(
             this, main, locked, video,
             getString(if (video) R.string.gcall_type_video else R.string.gcall_type_audio),
-            groupTitle,
-            getString(if (video) R.string.gcall_incoming_video else R.string.gcall_incoming_audio, starter),
+            shownTitle(),
+            if (masked) getString(R.string.call_hidden_caller)
+            else getString(if (video) R.string.gcall_incoming_video else R.string.gcall_incoming_audio, starter),
             letter,
-            loadAvatar = { img -> incomingAvatar = img; loadGroupPhoto(img, (150 * dp).toInt()) },
+            loadAvatar = { img -> if (!masked) { incomingAvatar = img; loadGroupPhoto(img, (150 * dp).toInt()) } },
             onAnswer = {
                 mode = MODE_JOIN
                 ensurePermissions()

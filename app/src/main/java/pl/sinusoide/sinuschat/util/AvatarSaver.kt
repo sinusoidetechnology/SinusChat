@@ -36,7 +36,7 @@ object AvatarSaver {
         AppExecutor.io {
             val tmp = File(activity.cacheDir, "avatar-save-${System.nanoTime()}.png")
             val saved = try {
-                tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                MediaIo.sealTemp(tmp) { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 DownloadsSaver.save(activity, tmp, "${safe(name)}_${System.currentTimeMillis()}.png", "image/png")
             } catch (_: Exception) {
                 null

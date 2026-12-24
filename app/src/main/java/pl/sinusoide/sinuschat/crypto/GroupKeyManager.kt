@@ -123,7 +123,7 @@ object GroupKeyManager {
         GroupMeta.forget(context, groupId)
         pl.sinusoide.sinuschat.util.GroupRoster.forget(context, groupId)
         pl.sinusoide.sinuschat.util.GroupReceipts.forget(context, groupId)
-        val pending = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+        val pending = context.sealedPrefs(PENDING_PREFS)
         val pe = pending.edit()
         for ((id, raw) in pending.all) {
             if ((raw as? String)?.contains("\"$groupId\"") == true) pe.remove(id)
@@ -182,7 +182,7 @@ object GroupKeyManager {
         context: Context, groupId: String, msgId: String, senderHash: String,
         encrypted: String, timestamp: Long, v2: Boolean = false, reply: String? = null
     ) {
-        val prefs = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PENDING_PREFS)
         val record = org.json.JSONObject()
             .put("groupId", groupId).put("senderHash", senderHash)
             .put("enc", encrypted).put("ts", timestamp).put("v2", v2)
@@ -197,7 +197,7 @@ object GroupKeyManager {
     fun drainPendingFor(
         context: Context, groupId: String, senderHash: String
     ): List<Drained> {
-        val prefs = context.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PENDING_PREFS)
         val result = ArrayList<Drained>()
         val toRemove = ArrayList<String>()
         for ((msgId, raw) in prefs.all) {

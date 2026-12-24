@@ -18,9 +18,10 @@ object DownloadsSaver {
     private val lock = Any()
 
     fun save(ctx: Context, src: File, name: String, mime: String): String? = synchronized(lock) {
+        val clean = FileNames.clean(name)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveViaMediaStore(ctx, src, name, mime)
-            else saveLegacy(ctx, src, name, mime)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveViaMediaStore(ctx, src, clean, mime)
+            else saveLegacy(ctx, src, clean, mime)
         } catch (e: Throwable) {
             Log.e(TAG, "Zapis do folderu SinusChat nie wyszedł", e)
             null
@@ -83,7 +84,7 @@ object DownloadsSaver {
         }
         val target = uri ?: return null
         val ok = try {
-            resolver.openOutputStream(target)?.use { out -> src.inputStream().use { it.copyTo(out) }; true } ?: false
+            resolver.openOutputStream(target)?.use { out -> MediaIo.copy(src, out); true } ?: false
         } catch (e: Exception) { false }
         if (!ok) { resolver.delete(target, null, null); return null }
         val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
@@ -98,7 +99,7 @@ object DownloadsSaver {
         val base = name.substringBeforeLast('.'); val ext = name.substringAfterLast('.', "")
         var out = File(dir, name); var n = 1
         while (out.exists()) out = File(dir, if (ext.isEmpty()) "$base ($n)" else "$base ($n).$ext").also { n++ }
-        src.copyTo(out)
+        try { out.outputStream().use { MediaIo.copy(src, it) } } catch (e: Exception) { out.delete(); throw e }
         MediaScannerConnection.scanFile(ctx, arrayOf(out.absolutePath), arrayOf(mime), null)
         return out.name
     }

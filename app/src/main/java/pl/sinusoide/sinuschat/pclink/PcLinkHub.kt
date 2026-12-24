@@ -863,7 +863,7 @@ object PcLinkHub {
 
     private fun isLocked(): Boolean {
         val ctx = ctx() ?: return true
-        return DbKeyManager.isDecoySession() || (DbKeyManager.isEnabled(ctx) && DbKeyManager.cachedKey() == null)
+        return DbKeyManager.isDecoySession() || DbKeyManager.isClosed()
     }
 
     private fun me(ctx: Context) = SetupActivity.getUserPhoneHash(ctx)

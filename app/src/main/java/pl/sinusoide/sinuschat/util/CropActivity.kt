@@ -40,7 +40,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.exifinterface.media.ExifInterface
 import pl.sinusoide.sinuschat.R
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
@@ -259,7 +258,7 @@ class CropActivity : AppCompatActivity() {
             val error = try {
                 val out = job(OUTPUT_SIZE)
                 try {
-                    FileOutputStream(file).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    MediaIo.sealTemp(file) { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                 } finally { out.recycle() }
                 null
             } catch (e: Throwable) { e.message ?: "" }

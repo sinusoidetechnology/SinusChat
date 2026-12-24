@@ -253,6 +253,8 @@ class CallActivity : AppCompatActivity() {
         current = java.lang.ref.WeakReference(this)
 
         buildUI()
+        androidx.core.content.ContextCompat.registerReceiver(this, unlockReceiver,
+            android.content.IntentFilter(Intent.ACTION_USER_PRESENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         applyCaptureGuard(pl.sinusoide.sinuschat.util.CaptureGuard.peerBlocks(this, otherUserHash))
         refreshPeerPrivacy()
         checkPermissionsAndStart()
@@ -267,6 +269,7 @@ class CallActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (resumeOnly) return
+        try { unregisterReceiver(unlockReceiver) } catch (_: Exception) {}
         OngoingCallService.stop(this)
         try { proximityLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
         if (activeConversationId == conversationId) activeConversationId = null
@@ -297,8 +300,15 @@ class CallActivity : AppCompatActivity() {
         if (callEnded) return
         callEnded = true
         userHangup = true
+        noteUnanswered()
         sendSignal("call_end", JSONObject())
         finish()
+    }
+
+    private var note: CallNote? = null
+
+    private fun noteUnanswered() {
+        if (isCaller && offerSent && !answered && !wasConnected && offlineSince == 0L) note = CallNote.NO_ANSWER
     }
 
     private fun logCallSystemMessage() {
@@ -314,7 +324,7 @@ class CallActivity : AppCompatActivity() {
             pl.sinusoide.sinuschat.util.AppExecutor.io {
                 MessageRepository.insertSystemMessage(ctx, conversationId, label, "call_done")
             }
-        }
+        } else if (isCaller) note?.write(ctx, conversationId, isVideo)
 
         val direction = when {
             isCaller -> pl.sinusoide.sinuschat.data.CallLogRepository.OUTGOING
@@ -668,7 +678,7 @@ class CallActivity : AppCompatActivity() {
             unswapNow()
             routeVideo()
             hideRemoteVideoBanner()
-            if (changed) PopupHelper.show(this, getString(R.string.call_screen_remote, otherUserName))
+            if (changed) PopupHelper.show(this, getString(R.string.call_screen_remote, shownName()))
             if (!remoteVideoShown) remoteStalled = true
             return
         }
@@ -985,6 +995,7 @@ class CallActivity : AppCompatActivity() {
             "call_end", "call_reject" -> {
                 val reject = msg.optString("type") == "call_reject"
                 val reason = msg.optString("reason")
+                if (reject && isCaller && !wasConnected && !callEnded) note = CallNote.ofReject(reason)
                 when {
                     wasConnected || callEnded -> {
                         callEnded = true
@@ -1091,6 +1102,7 @@ class CallActivity : AppCompatActivity() {
     private val ringTimeout = Runnable {
         if (isFinishing || isDestroyed || wasConnected || callEnded || answered) return@Runnable
         callEnded = true
+        noteUnanswered()
         mainHandler.removeCallbacks(netWatch)
         stopOutgoingRingtone()
         sendSignal("call_end", JSONObject())
@@ -1158,6 +1170,30 @@ class CallActivity : AppCompatActivity() {
     private lateinit var themePalette: pl.sinusoide.sinuschat.ui.LockPalette
     private lateinit var videoPalette: pl.sinusoide.sinuschat.ui.LockPalette
     private lateinit var tvName: TextView
+    private var faceMasked: Boolean? = null
+    private val unlockReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) = refreshFace()
+    }
+
+    private fun shownName(): String = if (faceMasked == true) getString(R.string.app_name) else otherUserName
+
+    private fun refreshFace() {
+        val avatar = avatarView ?: return
+        val masked = CallPrivacy.hiddenNow(this)
+        if (masked == faceMasked || isDestroyed) return
+        faceMasked = masked
+        tvName.text = shownName()
+        val size = (160 * resources.displayMetrics.density).toInt()
+        val letter = if (masked) CallPrivacy.coverFace(this, size)
+            else AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(otherUserName), AvatarHelper.getContactColor(this, otherUserHash), size)
+        com.bumptech.glide.Glide.with(this).clear(avatar.imageView())
+        avatar.setAvatar(letter)
+        if (!masked) pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, otherUserHash)?.takeIf { it.isNotEmpty() }?.let { url ->
+            com.bumptech.glide.Glide.with(this).load(url).circleCrop()
+                .placeholder(android.graphics.drawable.BitmapDrawable(resources, letter))
+                .into(avatar.imageView())
+        }
+    }
     private lateinit var statusPill: FrameLayout
     private lateinit var controlsPanel: LinearLayout
     private lateinit var endButton: CallButtonView
@@ -1220,7 +1256,6 @@ class CallActivity : AppCompatActivity() {
         }
         root.addView(topBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         tvName = TextView(this).apply {
-            text = otherUserName
             textSize = 28f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -1263,15 +1298,8 @@ class CallActivity : AppCompatActivity() {
 
         val avatarSize = (260 * dp).toInt()
         val avatar = PulseAvatarView(this, themePalette)
-        val letter = AvatarHelper.createLetterBitmap(
-            AvatarHelper.initialOf(otherUserName), AvatarHelper.getContactColor(this, otherUserHash), (160 * dp).toInt())
-        avatar.setAvatar(letter)
-        pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, otherUserHash)?.takeIf { it.isNotEmpty() }?.let { url ->
-            com.bumptech.glide.Glide.with(this).load(url).circleCrop()
-                .placeholder(android.graphics.drawable.BitmapDrawable(resources, letter))
-                .into(avatar.imageView())
-        }
         avatarView = avatar
+        refreshFace()
         root.addView(avatar, FrameLayout.LayoutParams(avatarSize, avatarSize, Gravity.CENTER).apply {
             bottomMargin = (70 * dp).toInt()
         })
@@ -1613,6 +1641,7 @@ class CallActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        if (!resumeOnly) refreshFace()
         if (!resumeOnly && rtcManager?.ensureCamera() == true) routeVideo()
     }
 
@@ -1711,7 +1740,7 @@ class CallActivity : AppCompatActivity() {
             }
             setPadding((16 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt())
             addView(TextView(this@CallActivity).apply {
-                text = getString(R.string.call_remote_video_on, otherUserName)
+                text = getString(R.string.call_remote_video_on, shownName())
                 textSize = 14f; setTextColor(Color.WHITE)
                 maxLines = 2
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (10 * dp).toInt() })

@@ -4,20 +4,26 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object LockedInbox {
 
     private const val TAG   = "LockedInbox"
     private const val PREFS = "sinuschat_locked_inbox"
     private const val KEY   = "frames"
+    private const val SPARE = "locked_inbox_spare"
     private const val MAX   = 300
 
     private fun prefs(ctx: Context): SharedPreferences = try {
         pl.sinusoide.sinuschat.crypto.SecurePrefs.get(ctx, PREFS, listOf(KEY))
     } catch (e: Exception) {
         Log.w(TAG, "Szyfrowany magazyn niedostępny: ${e.message}")
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        spare(ctx)
     }
+
+    private fun spare(ctx: Context): SharedPreferences = ctx.sealedPrefs(SPARE)
+
+    private fun stores(ctx: Context): List<SharedPreferences> = listOf(prefs(ctx), spare(ctx)).distinct()
 
     @Synchronized
     fun add(ctx: Context, frameJson: String) {
@@ -35,15 +41,15 @@ object LockedInbox {
     @Synchronized
     fun drain(ctx: Context): List<String> {
         return try {
-            val p = prefs(ctx)
-            val arr = read(p)
-            if (arr.length() == 0) return emptyList()
-            p.edit().remove(KEY).apply()
-            (0 until arr.length()).map { arr.getString(it) }
+            stores(ctx).flatMap { p ->
+                val arr = read(p)
+                if (arr.length() > 0) p.edit().remove(KEY).apply()
+                (0 until arr.length()).map { arr.getString(it) }
+            }
         } catch (e: Exception) { Log.w(TAG, "drain: ${e.message}"); emptyList() }
     }
 
-    fun size(ctx: Context): Int = try { read(prefs(ctx)).length() } catch (_: Exception) { 0 }
+    fun size(ctx: Context): Int = try { stores(ctx).sumOf { read(it).length() } } catch (_: Exception) { 0 }
 
     private const val KEY_NOTIFIED = "notified_ids"
 

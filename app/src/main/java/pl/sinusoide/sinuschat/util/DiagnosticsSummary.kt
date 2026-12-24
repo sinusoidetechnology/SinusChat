@@ -3,6 +3,7 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object DiagnosticsSummary {
 
@@ -81,12 +82,14 @@ object DiagnosticsSummary {
         pm?.let { sb.appendLine("[INFO] power saver: ${onOff(it.isPowerSaveMode)}") }
         fun at(ms: Long) = if (ms <= 0L) "never" else java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(ms))
         sb.appendLine("[INFO] last push wake: ${at(DeliveryTrace.last(context, "wake"))} · last live connection: ${at(DeliveryTrace.last(context, "ws up"))}")
-        val receiptsWaiting = context.getSharedPreferences("sinuschat_receipts", Context.MODE_PRIVATE).all.size
+        val receiptsWaiting = context.sealedPrefs("sinuschat_receipts").all.size
         sb.appendLine("[INFO] receipts waiting to resend: $receiptsWaiting · frames waiting for unlock: ${LockedInbox.size(context)}")
         if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(context)) {
             val unlocked = pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() != null
             sb.appendLine("[INFO] database PIN: on, ${if (unlocked) "unlocked" else "locked (messages and receipts wait until the PIN is entered)"}")
         }
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isBlocked(context))
+            line(false, "database key (${pl.sinusoide.sinuschat.crypto.DbKeyManager.trouble.name.lowercase()})")
         val dbError = pl.sinusoide.sinuschat.crypto.DbKeyManager.getMigrationError(context)
         val dbEncrypted = pl.sinusoide.sinuschat.crypto.DbCrypto.isDbEncrypted(context) ||
             !pl.sinusoide.sinuschat.crypto.DbCrypto.dbExists(context)

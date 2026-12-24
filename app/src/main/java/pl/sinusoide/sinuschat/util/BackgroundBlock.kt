@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object BackgroundBlock {
 
@@ -13,7 +14,7 @@ object BackgroundBlock {
     private const val ASK_EVERY_MS = 3 * 24 * 3600_000L
     private const val RECENT_MS = 3 * 24 * 3600_000L
 
-    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(c: Context) = c.sealedPrefs(PREFS)
 
     fun note(c: Context) {
         prefs(c).edit().putLong(K_AT, System.currentTimeMillis()).apply()

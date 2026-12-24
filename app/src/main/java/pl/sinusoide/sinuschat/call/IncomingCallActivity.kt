@@ -43,11 +43,12 @@ class IncomingCallActivity : AppCompatActivity() {
         CallNotifier.cancel(this, stopRinging = false)
 
         readIntent(intent)
-        if (isVideo && preview && !CallNotifier.isCancelled(conversationId) && !intent.getBooleanExtra("autoAnswer", false))
+        masked = CallPrivacy.hiddenNow(this)
+        if (isVideo && preview && !masked && !CallNotifier.isCancelled(conversationId) && !intent.getBooleanExtra("autoAnswer", false))
             previewOn = CallPreview.start(this, conversationId, fromHash, offerSDP)
         buildUI()
 
-        val filter = android.content.IntentFilter(ACTION_CALL_CANCELLED)
+        val filter = android.content.IntentFilter(ACTION_CALL_CANCELLED).apply { addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(callCancelledReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -75,6 +76,10 @@ class IncomingCallActivity : AppCompatActivity() {
 
     private val callCancelledReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context?, i: Intent?) {
+            if (i?.action == Intent.ACTION_USER_PRESENT) {
+                unmask()
+                return
+            }
             val convId = i?.getStringExtra("conversationId")
             if (convId == null || convId == conversationId) {
                 CallPreview.stop(conversationId)
@@ -144,6 +149,19 @@ class IncomingCallActivity : AppCompatActivity() {
     }
 
     private var phoneLocked = false
+    private var masked = false
+
+    private fun unmask() {
+        if (!masked || isFinishing || CallPrivacy.hiddenNow(this)) return
+        masked = false
+        phoneLocked = false
+        rebuild()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        unmask()
+    }
 
     private fun showOverLockScreen() {
         phoneLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
@@ -216,6 +234,10 @@ class IncomingCallActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        rebuild()
+    }
+
+    private fun rebuild() {
         bounce?.let { handler.removeCallbacks(it) }
         bounce = null
         buildUI()
@@ -225,14 +247,16 @@ class IncomingCallActivity : AppCompatActivity() {
         detachPreview()
         val dp = resources.displayMetrics.density
         if (fromName.isEmpty()) fromName = getString(R.string.caller_unknown)
-        val letter = AvatarHelper.createLetterBitmap(
-            AvatarHelper.initialOf(fromName), AvatarHelper.getContactColor(this, fromHash), (150 * dp).toInt())
+        val app = getString(R.string.app_name)
+        val size = (150 * dp).toInt()
+        val letter = if (masked) CallPrivacy.coverFace(this, size)
+            else AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(fromName), AvatarHelper.getContactColor(this, fromHash), size)
         val built = IncomingCallScreen.build(
             this, handler, phoneLocked, isVideo,
             getString(if (isVideo) R.string.incoming_video_call else R.string.incoming_voice_call),
-            fromName, getString(R.string.app_name), letter,
+            if (masked) app else fromName, if (masked) getString(R.string.call_hidden_caller) else app, letter,
             loadAvatar = { img ->
-                pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, fromHash)?.takeIf { it.isNotEmpty() }?.let { url ->
+                if (!masked) pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, fromHash)?.takeIf { it.isNotEmpty() }?.let { url ->
                     com.bumptech.glide.Glide.with(this).load(url).circleCrop()
                         .placeholder(android.graphics.drawable.BitmapDrawable(resources, letter))
                         .into(img)

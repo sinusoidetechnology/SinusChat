@@ -836,7 +836,7 @@
     <string name="notif_preview_hidden_short">Skrytý</string>
     <string name="notif_preview_full_desc">Je vidět, kdo píše a co</string>
     <string name="notif_preview_name_desc">Je vidět, kdo píše, bez obsahu zprávy</string>
-    <string name="notif_preview_hidden_desc">Ani odesílatel, ani obsah — diskrétní oznámení</string>
+    <string name="notif_preview_hidden_desc">Ani odesílatel, ani obsah. Na zamčené obrazovce není vidět ani to, kdo volá</string>
     <string name="notif_auth_title">Potvrďte změnu oznámení</string>
     <string name="priv_discreet_state_hidden">Zapnuto — jen „Nová zpráva“</string>
     <string name="priv_discreet_state_name">Částečně — je vidět jen odesílatel</string>
@@ -1273,7 +1273,6 @@
     <string name="enc_status_off">Aplikace není šifrovaná</string>
     <string name="enc_status_error">Při šifrování aplikace narazil telefon na chybu: %1$s</string>
     <string name="enc_status_db_error">Byl zjištěn problém se šifrováním databáze. Vaše zprávy nemusí být plně chráněny.</string>
-    <string name="enc_status_migrating">Šifrování databáze… Počkejte prosím, stav se obnoví automaticky.</string>
     <string name="msg_expired_private">Zpráva nebyla doručena — příjemce si ji nestáhl do 24 hodin a server zprávy déle neuchovává.</string>
     <string name="msg_expired_group_none">Zpráva nebyla doručena — nikdo ze skupiny si ji nestáhl do 24 hodin a server zprávy déle neuchovává.</string>
     <string name="media_gone">Obsah byl ze serveru smazán po 24 hodinách. Požádejte o opětovné odeslání.</string>
@@ -1444,7 +1443,6 @@
     <string name="decoy_chats_info">Označte chaty, které uvidíte po zadání klamného kódu. Ostatní budou zašifrovány klíčem z vašeho PINu a klamný kód je neotevře. Nové chaty budou také skryté.</string>
     <string name="decoy_chats_saved">Chaty v klamném režimu uloženy</string>
     <string name="lock_disable_pin_desc">Odstraní PIN — databáze zůstane šifrovaná klíčem telefonu</string>
-    <string name="lock_enc_title_migrating">Probíhá šifrování</string>
     <string name="lock_enc_title_error">Problém se šifrováním</string>
     <string name="lock_enc_on_desc">Databáze zpráv v tomto telefonu je šifrovaná klíčem chráněným vaším PINem</string>
     <string name="lock_enc_off_desc">Databáze zpráv v tomto telefonu není šifrovaná</string>
@@ -1744,7 +1742,7 @@
     <string name="backup_kit_how_3">Naskenujte QR kód z tohoto dokumentu nebo zadejte 12 slov ve stejném pořadí.</string>
     <string name="backup_kit_keep_title">Jak tento dokument chránit</string>
     <string name="backup_kit_keep_1">Nikomu ho neposílejte a neukládejte ho vedle zálohy — kdo má klíč i soubor zálohy, přečte vaše konverzace.</string>
-    <string name="backup_kit_keep_2">Uchovávejte ho mimo telefon: vytištěný nebo na jiném médiu než zálohy.</string>
+    <string name="backup_kit_keep_2">Uchovávejte ho mimo telefon i mimo cloud: vytištěný nebo na jiném médiu než zálohy.</string>
     <string name="backup_kit_keep_3">Dokument se ztratil? V Nastavení → Záloha vytvořte nový klíč. Nové zálohy dostanou nový klíč a staré otevřete jen starým.</string>
     <string name="backup_kit_keep_4">Tento dokument také otevře SinusChat ve vašem telefonu, když zapomenete PIN („Nepamatuji si PIN“ na zamykací obrazovce). Proto ho neuchovávejte v tomto telefonu.</string>
     <string name="backup_enter_title">Klíč pro obnovení</string>
@@ -2571,4 +2569,29 @@
     <string name="loc_example">Například 52.2297, 21.0122</string>
     <string name="loc_bad">Tohle nevypadá jako souřadnice</string>
     <string name="link_preview_shared">Druhá osoba dostane hotový náhled</string>
+    <string name="key_pdf_title">PDF s klíčem je v tomto telefonu</string>
+    <string name="key_pdf_text">Kdo získá tento soubor a zálohu, přečte vaše konverzace. Vytiskněte ho nebo přesuňte do jiného zařízení a potom ho odtud smažte.</string>
+    <string name="key_pdf_text_account">Kdo získá tento soubor, přihlásí se k vašemu účtu a otevře vaše zálohy. Vytiskněte ho nebo přesuňte do jiného zařízení a potom ho odtud smažte.</string>
+    <string name="key_pdf_where">Smažete ho v Nastavení → Záloha → Klíč pro obnovení.</string>
+    <string name="key_pdf_row">Přesuňte ho na bezpečné místo a smažte odtud</string>
+    <string name="key_pdf_delete">Smazat PDF z telefonu</string>
+    <string name="key_pdf_delete_title">Smazat PDF z telefonu?</string>
+    <string name="key_pdf_delete_text">Udělejte to, až ho budete mít vytištěný nebo uložený jinde. Klíč v aplikaci zůstane.</string>
+    <string name="key_pdf_deleted">PDF smazáno z telefonu</string>
+    <string name="key_pdf_delete_failed">Soubor se nepodařilo smazat. Smažte ho v aplikaci Soubory.</string>
+    <string name="call_hidden_caller">Odemkněte telefon, abyste viděli, kdo volá</string>
+    <string name="call_note_rejected">Druhá strana hovor odmítla</string>
+    <string name="call_note_rejected_video">Druhá strana videohovor odmítla</string>
+    <string name="call_note_no_answer">Druhá strana hovor nepřijala</string>
+    <string name="call_note_no_answer_video">Druhá strana videohovor nepřijala</string>
+    <string name="db_blocked_title">Databáze zpráv je zamčená</string>
+    <string name="db_blocked_busy">Úložiště klíčů v telefonu neodpovídá a bez něj SinusChat databázi neotevře ani nic neuloží. Nic nebylo smazáno. Obvykle pomůže restart telefonu.</string>
+    <string name="db_blocked_space">V telefonu chybí místo pro zašifrování databáze zpráv. Uvolněte trochu místa a zkuste to znovu. Nic nebylo smazáno.</string>
+    <string name="db_blocked_lost">Telefon ztratil klíč k databázi zpráv a už ji nelze přečíst. Můžete začít s prázdnou historií a zprávy obnovit ze zálohy.</string>
+    <string name="db_blocked_damaged">Stará databáze zpráv je poškozená a nelze ji zašifrovat. Zkuste to znovu, nebo začněte s prázdnou historií a zprávy obnovte ze zálohy.</string>
+    <string name="db_blocked_still">Stále se to nepodařilo</string>
+    <string name="db_blocked_fresh">Začít s prázdnou historií</string>
+    <string name="db_blocked_fresh_title">Smazat starou databázi?</string>
+    <string name="db_blocked_fresh_msg">Zprávy uložené v tomto telefonu natrvalo zmizí. Účet zůstane. Historii získáte zpět jen ze zálohy.</string>
+    <string name="db_blocked_fresh_yes">Smazat a začít</string>
 </resources>

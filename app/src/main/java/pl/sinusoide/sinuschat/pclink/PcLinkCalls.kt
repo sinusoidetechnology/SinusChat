@@ -7,6 +7,7 @@ import org.json.JSONObject
 import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.call.CallActivity
 import pl.sinusoide.sinuschat.call.CallCrypto
+import pl.sinusoide.sinuschat.call.CallNote
 import pl.sinusoide.sinuschat.call.CallNotifier
 import pl.sinusoide.sinuschat.call.CallPrep
 import pl.sinusoide.sinuschat.call.GroupCallSession
@@ -46,6 +47,7 @@ object PcLinkCalls {
         @Volatile var answeredAt = 0L
         @Volatile var handler: ((JSONObject) -> Unit)? = null
         @Volatile var frameKeyGiven = false
+        @Volatile var offered = false
         val startedAt = System.currentTimeMillis()
     }
 
@@ -201,7 +203,8 @@ object PcLinkCalls {
             finish(ctx, call, LinkFrame.CALL_FAILED, notifyPc = true, sendEnd = true)
             return
         }
-        WebSocketManager.send(JSONObject(body.toString()).put("type", f.type).put("conversationId", call.conv))
+        val sent = WebSocketManager.send(JSONObject(body.toString()).put("type", f.type).put("conversationId", call.conv))
+        if (sent && f.type == "call_offer") call.offered = true
     }
 
     private fun onServer(ctx: Context, call: Call, msg: JSONObject) {
@@ -214,7 +217,7 @@ object PcLinkCalls {
                 "timeout" -> LinkFrame.CALL_NO_ANSWER
                 "busy" -> LinkFrame.CALL_BUSY
                 else -> LinkFrame.CALL_PEER_REJECTED
-            }, notifyPc = true, sendEnd = false)
+            }, notifyPc = true, sendEnd = false, note = CallNote.ofReject(msg.optString("reason")))
             else -> {
                 if (type == "call_answer" && call.answeredAt == 0L) call.answeredAt = System.currentTimeMillis()
                 call.conn?.send(LinkFrame.CallSignal(call.id, type, msg.toString()))
@@ -237,7 +240,9 @@ object PcLinkCalls {
             }
             return
         }
-        finish(ctx, call, f.reason, notifyPc = false, sendEnd = true, seconds = f.seconds, connected = f.connected)
+        val unanswered = f.reason == LinkFrame.CALL_HANGUP && call.offered && call.answeredAt == 0L
+        finish(ctx, call, f.reason, notifyPc = false, sendEnd = true, seconds = f.seconds, connected = f.connected,
+            note = if (unanswered) CallNote.NO_ANSWER else null)
     }
 
     private fun finish(
@@ -247,7 +252,8 @@ object PcLinkCalls {
         notifyPc: Boolean,
         sendEnd: Boolean,
         seconds: Int = -1,
-        connected: Boolean = call.answeredAt > 0L
+        connected: Boolean = call.answeredAt > 0L,
+        note: CallNote? = null
     ) {
         if (current !== call) return
         current = null
@@ -260,10 +266,10 @@ object PcLinkCalls {
         }
         val secs = if (seconds >= 0) seconds
             else if (call.answeredAt > 0L) ((System.currentTimeMillis() - call.answeredAt) / 1000L).toInt() else 0
-        log(ctx, call, secs, connected)
+        log(ctx, call, secs, connected, note)
     }
 
-    private fun log(ctx: Context, call: Call, seconds: Int, connected: Boolean) {
+    private fun log(ctx: Context, call: Call, seconds: Int, connected: Boolean, note: CallNote?) {
         val direction = when {
             call.caller -> CallLogRepository.OUTGOING
             connected -> CallLogRepository.INCOMING
@@ -271,7 +277,10 @@ object PcLinkCalls {
         }
         CallLogRepository.log(ctx, call.peer, call.name, call.conv, call.video, direction,
             if (connected) seconds else 0, call.startedAt)
-        if (!connected) return
+        if (!connected) {
+            if (call.caller) note?.write(ctx, call.conv, call.video)
+            return
+        }
         val res = LocaleManager.wrap(ctx)
         val label = res.getString(if (call.video) R.string.call_label_video else R.string.call_label_voice) +
             " · " + String.format("%d:%02d", seconds / 60, seconds % 60)

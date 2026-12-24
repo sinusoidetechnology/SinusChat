@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 
 object PrivacySettings {
@@ -135,6 +136,10 @@ object PrivacySettings {
     }
 
 
+    fun hideFromRecents(activity: android.app.Activity) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) try { activity.setRecentsScreenshotEnabled(false) } catch (_: Throwable) {}
+    }
+
     fun applyAntyView(activity: android.app.Activity) {
         val w = activity.window ?: return
         val decor = w.decorView
@@ -145,14 +150,12 @@ object PrivacySettings {
             if (!has) w.addFlags(secure)
             if (android.os.Build.VERSION.SDK_INT >= 29)
                 decor.importantForContentCapture = android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
-            if (android.os.Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(false)
         } else {
             val prior = decor.getTag(pl.sinusoide.sinuschat.R.id.antyview_prior) as? Boolean ?: return
             decor.setTag(pl.sinusoide.sinuschat.R.id.antyview_prior, null)
             if (!prior) w.clearFlags(secure)
             if (android.os.Build.VERSION.SDK_INT >= 29)
                 decor.importantForContentCapture = android.view.View.IMPORTANT_FOR_CONTENT_CAPTURE_AUTO
-            if (android.os.Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(true)
         }
     }
 
@@ -234,5 +237,5 @@ object PrivacySettings {
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
 }

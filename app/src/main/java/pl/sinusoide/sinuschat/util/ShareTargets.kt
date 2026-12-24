@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import androidx.core.content.FileProvider
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import org.json.JSONObject
@@ -14,6 +13,7 @@ import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.bt.BtStore
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
 import pl.sinusoide.sinuschat.crypto.GroupMeta
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.decoy.Decoy
 import pl.sinusoide.sinuschat.messenger.GroupRepository
 import pl.sinusoide.sinuschat.setup.SetupActivity
@@ -37,7 +37,7 @@ object ShareTargets {
     private val main = Handler(Looper.getMainLooper())
     private var waiting: Runnable? = null
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
@@ -124,13 +124,12 @@ object ShareTargets {
 
     fun copyIn(ctx: Context, source: Uri, name: String, maxBytes: Long): Uri? {
         val dir = File(root(ctx), UUID.randomUUID().toString()).apply { mkdirs() }
-        val clean = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").takeLast(120).trimStart('.').ifBlank { "plik" }
-        val out = File(dir, clean)
+        val out = File(dir, FileNames.clean(name))
         return try {
             var total = 0L
             val input = ctx.contentResolver.openInputStream(source) ?: throw java.io.FileNotFoundException()
             input.use { src ->
-                out.outputStream().use { dst ->
+                MediaIo.sealTemp(out) { dst ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = src.read(buf)
@@ -141,7 +140,7 @@ object ShareTargets {
                     }
                 }
             }
-            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", out)
+            Uri.fromFile(out)
         } catch (e: Exception) {
             Log.w(TAG, "Kopia udostępnionego pliku: ${e.javaClass.simpleName}")
             dir.deleteRecursively()
@@ -150,12 +149,8 @@ object ShareTargets {
     }
 
     fun dropCopy(ctx: Context, uri: Uri) {
-        if (uri.scheme != "content" || uri.authority != "${ctx.packageName}.fileprovider") return
-        val parts = uri.pathSegments
-        val at = parts.indexOf(DIR)
-        if (at < 0 || parts.size != at + 3) return
-        val dir = File(root(ctx), parts[at + 1])
-        if (dir.canonicalFile.parentFile == root(ctx).canonicalFile) dir.deleteRecursively()
+        val dir = MediaIo.localFile(uri)?.canonicalFile?.parentFile ?: return
+        if (dir.parentFile == root(ctx).canonicalFile) dir.deleteRecursively()
     }
 
     private fun cleanCopies(ctx: Context) {

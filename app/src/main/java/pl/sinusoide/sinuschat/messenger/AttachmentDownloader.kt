@@ -2,9 +2,11 @@ package pl.sinusoide.sinuschat.messenger
 
 import android.content.Context
 import android.util.Log
+import pl.sinusoide.sinuschat.crypto.MediaVault
 import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.FileUploader
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -34,13 +36,14 @@ object AttachmentDownloader {
         val app = ctx.applicationContext
         val name = msg.attachmentName ?: "plik"
         val local = MediaManager.getMediaFile(app, msg.conversationId, msg.id, name)
-        if (local.exists() && local.length() > 0) {
+        val room = MediaVault.room(app, msg.conversationId)
+        if (MediaIo.hasContent(local)) {
             done?.let { AppExecutor.main { it(local) } }
             return
         }
         val fileId = msg.fileId
         val key = msg.fileKey
-        if (fileId.isNullOrEmpty() || key.isNullOrEmpty() || pl.sinusoide.sinuschat.util.MediaGone.isGone(app, msg.id) ||
+        if (fileId.isNullOrEmpty() || key.isNullOrEmpty() || room == null || pl.sinusoide.sinuschat.util.MediaGone.isGone(app, msg.id) ||
             (auto && System.currentTimeMillis() - (failedAt[msg.id] ?: 0L) < AUTO_RETRY_MS)) {
             done?.let { AppExecutor.main { it(null) } }
             return
@@ -60,10 +63,11 @@ object AttachmentDownloader {
             var missing = false
             try {
                 val ok = FileUploader.downloadDecryptToFile(app, fileId, key, local,
+                    seal = { f, write -> MediaIo.sealTo(f, room, write) },
                     onProgress = { p -> st.progress = p },
                     onMissing = { missing = true },
                     onBytes = { done, total -> pl.sinusoide.sinuschat.util.TransferStats.update(msg.id, done, total) })
-                if (ok && local.exists() && local.length() > 0) {
+                if (ok && MediaIo.hasContent(local)) {
                     file = local
                     pl.sinusoide.sinuschat.util.VideoThumbs.ensure(app, msg.conversationId, msg.id, name)
                 }
@@ -86,12 +90,12 @@ object AttachmentDownloader {
     }
 
     fun hasVoice(ctx: Context, msg: MessageEntity): Boolean =
-        MediaManager.voiceCacheFile(ctx.applicationContext, msg.id).let { it.exists() && it.length() > 0 }
+        MediaIo.hasContent(MediaManager.voiceCacheFile(ctx.applicationContext, msg.id))
 
     fun fetchVoice(ctx: Context, msg: MessageEntity, auto: Boolean = false, done: ((File?) -> Unit)? = null) {
         val app = ctx.applicationContext
         val target = MediaManager.voiceCacheFile(app, msg.id)
-        if (target.exists() && target.length() > 0) {
+        if (MediaIo.hasContent(target)) {
             done?.let { AppExecutor.main { it(target) } }
             return
         }
@@ -111,17 +115,8 @@ object AttachmentDownloader {
         if (!start) return
         onChanged?.invoke(msg.conversationId)
         pool.execute {
-            var file: File? = null
-            try {
-                val part = File(target.parentFile, target.name + ".part")
-                val src = pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(source)
-                if (FileUploader.downloadVoiceToFile(app, src, msg.fileKey, part)) {
-                    if (!part.renameTo(target)) { part.copyTo(target, overwrite = true); part.delete() }
-                    if (target.exists() && target.length() > 0) file = target
-                } else part.delete()
-            } catch (e: Exception) {
-                Log.e(TAG, "Głosówka ${msg.id.take(8)}: ${e.message}")
-            }
+            val file = FileUploader.fetchVoiceBlocking(app, pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(source),
+                msg.fileKey, msg.conversationId, msg.id)
             if (file == null) failedAt[msg.id] = System.currentTimeMillis() else failedAt.remove(msg.id)
             val callbacks = synchronized(states) {
                 states.remove(msg.id)

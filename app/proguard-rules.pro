@@ -30,3 +30,9 @@
 -dontwarn org.bouncycastle.**
 -keep class org.conscrypt.** { *; }
 -dontwarn org.conscrypt.**
+
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

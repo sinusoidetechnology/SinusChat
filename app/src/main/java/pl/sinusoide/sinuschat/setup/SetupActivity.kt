@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import pl.sinusoide.sinuschat.MainActivity
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.ui.startWithFade
 
 class SetupActivity : AppCompatActivity() {
@@ -29,10 +30,10 @@ class SetupActivity : AppCompatActivity() {
         private const val KEY_WIZARD_STEP = "wizard_step"
 
         fun wizardStep(context: Context): String? =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_WIZARD_STEP, null)
+            context.sealedPrefs(PREFS).getString(KEY_WIZARD_STEP, null)
 
         fun setWizardStep(context: Context, step: String?) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            context.sealedPrefs(PREFS).edit().apply {
                 if (step == null) remove(KEY_WIZARD_STEP) else putString(KEY_WIZARD_STEP, step)
             }.apply()
         }
@@ -42,7 +43,7 @@ class SetupActivity : AppCompatActivity() {
         private const val KEY_TERMS_AT = "terms_accepted_at"
 
         fun acceptedTermsVersion(context: Context): String? =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TERMS_VERSION, null)
+            context.sealedPrefs(PREFS).getString(KEY_TERMS_VERSION, null)
 
         fun termsAccepted(context: Context): Boolean {
             val accepted = acceptedTermsVersion(context) ?: return false
@@ -52,7 +53,7 @@ class SetupActivity : AppCompatActivity() {
         private const val KEY_TERMS_LATEST = "terms_latest_pending"
 
         fun acceptTerms(context: Context, latest: Boolean = false) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putString(KEY_TERMS_VERSION, pl.sinusoide.sinuschat.util.TermsGate.newest(context))
                 .putLong(KEY_TERMS_AT, System.currentTimeMillis())
                 .putBoolean(KEY_TERMS_LATEST, latest)
@@ -60,10 +61,10 @@ class SetupActivity : AppCompatActivity() {
         }
 
         fun acceptedLatestPending(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TERMS_LATEST, false)
+            context.sealedPrefs(PREFS).getBoolean(KEY_TERMS_LATEST, false)
 
         fun settleLatestTerms(context: Context, version: String) {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = context.sealedPrefs(PREFS)
             if (!p.getBoolean(KEY_TERMS_LATEST, false)) return
             val e = p.edit().putBoolean(KEY_TERMS_LATEST, false)
             if ((p.getString(KEY_TERMS_VERSION, null) ?: "") < version) e.putString(KEY_TERMS_VERSION, version)
@@ -71,17 +72,17 @@ class SetupActivity : AppCompatActivity() {
         }
 
         fun revokeTerms(context: Context) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .remove(KEY_TERMS_VERSION).remove(KEY_TERMS_AT).remove(KEY_TERMS_LATEST).apply()
         }
 
         private const val KEY_RESTORE = "restore_after_login"
 
         fun restoreWanted(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RESTORE, false)
+            context.sealedPrefs(PREFS).getBoolean(KEY_RESTORE, false)
 
         fun setRestoreWanted(context: Context, wanted: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putBoolean(KEY_RESTORE, wanted).apply()
         }
 
@@ -90,10 +91,10 @@ class SetupActivity : AppCompatActivity() {
         const val MODE_LOGIN = "login"
 
         fun loginMode(context: Context): String? =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LOGIN_MODE, null)
+            context.sealedPrefs(PREFS).getString(KEY_LOGIN_MODE, null)
 
         fun setLoginMode(context: Context, mode: String?) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            context.sealedPrefs(PREFS).edit().apply {
                 if (mode == null) remove(KEY_LOGIN_MODE) else putString(KEY_LOGIN_MODE, mode)
             }.apply()
         }
@@ -104,29 +105,29 @@ class SetupActivity : AppCompatActivity() {
         class PendingRegistration(val email: String, val displayName: String)
 
         fun pendingRegistration(context: Context): PendingRegistration? {
-            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val p = context.sealedPrefs(PREFS)
             val email = p.getString(KEY_PENDING_EMAIL, null)?.takeIf { it.isNotEmpty() } ?: return null
             return PendingRegistration(email, p.getString(KEY_PENDING_NAME, "") ?: "")
         }
 
         fun setPendingRegistration(context: Context, email: String, displayName: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putString(KEY_PENDING_EMAIL, email)
                 .putString(KEY_PENDING_NAME, displayName)
                 .apply()
         }
 
         fun clearPendingRegistration(context: Context) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .remove(KEY_PENDING_EMAIL).remove(KEY_PENDING_NAME).apply()
         }
 
         fun isSetupDone(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            context.sealedPrefs(PREFS)
                 .getBoolean(KEY_SETUP_DONE, false)
 
         fun markSetupDone(context: Context, userHash: String, displayName: String, email: String = "") {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putBoolean(KEY_SETUP_DONE, true)
                 .putString(KEY_USER_HASH, userHash)
                 .putString(KEY_USER_DISPLAY_NAME, displayName)
@@ -135,32 +136,32 @@ class SetupActivity : AppCompatActivity() {
         }
 
         fun getUserPhoneHash(context: Context): String =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            context.sealedPrefs(PREFS)
                 .getString(KEY_USER_HASH, "") ?: ""
 
         fun getUserDisplayName(context: Context): String =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            context.sealedPrefs(PREFS)
                 .getString(KEY_USER_DISPLAY_NAME, "") ?: ""
 
         fun setUserDisplayName(context: Context, name: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putString(KEY_USER_DISPLAY_NAME, name).apply()
         }
 
         fun updateEmailAndHash(context: Context, newEmail: String, newHash: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putString(KEY_USER_EMAIL, newEmail)
                 .putString(KEY_USER_HASH, newHash)
                 .apply()
         }
 
         fun setUserAvatarUri(context: Context, uri: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            context.sealedPrefs(PREFS).edit()
                 .putString(KEY_USER_AVATAR_URI, uri).apply()
         }
 
         fun getUserEmail(context: Context): String =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            context.sealedPrefs(PREFS)
                 .getString(KEY_USER_EMAIL, "") ?: ""
 
         fun accountHashOf(emailOrAnon: String): String =
@@ -173,7 +174,7 @@ class SetupActivity : AppCompatActivity() {
         }
 
         fun resetSetup(context: Context) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            context.sealedPrefs(PREFS).edit().clear().apply()
         }
 
         const val EXTRA_REVERIFY = "reverify"
@@ -291,9 +292,7 @@ class SetupActivity : AppCompatActivity() {
             return
         }
         pl.sinusoide.sinuschat.ui.CircleReveal.capture(this, from) { ok ->
-            val main = Intent(this, MainActivity::class.java).apply {
-                putExtra("unlocked", true)
-            }
+            val main = Intent(this, MainActivity::class.java)
             if (ok) startWithFade(main, 0, 0) else startWithFade(main)
             finishAffinity()
         }
@@ -302,7 +301,6 @@ class SetupActivity : AppCompatActivity() {
     fun goToMain(fade: Boolean = false) {
         val main = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("unlocked", true)
         }
         if (fade) startWithFade(main) else startActivity(main)
         finish()

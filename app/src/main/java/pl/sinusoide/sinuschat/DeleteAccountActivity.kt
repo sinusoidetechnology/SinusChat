@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.ui.HoldButton
 import pl.sinusoide.sinuschat.util.AccountWiper
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -36,10 +37,10 @@ class DeleteAccountActivity : AppCompatActivity() {
         const val DELETION_DAYS = 14
 
         fun localScheduledAt(ctx: android.content.Context): Long =
-            ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getLong(KEY_SCHEDULED_AT, 0L)
+            ctx.sealedPrefs(PREFS).getLong(KEY_SCHEDULED_AT, 0L)
 
         fun saveLocalScheduledAt(ctx: android.content.Context, at: Long) {
-            val e = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            val e = ctx.sealedPrefs(PREFS).edit()
             if (at > 0L) e.putLong(KEY_SCHEDULED_AT, at) else e.remove(KEY_SCHEDULED_AT)
             e.apply()
         }

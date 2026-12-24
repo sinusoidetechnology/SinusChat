@@ -55,10 +55,11 @@ object ImagePrep {
     } catch (e: Throwable) { null }
 
     fun decodeSampledFile(path: String, maxSide: Int): Bitmap? = try {
+        val file = File(path)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
+        MediaIo.decode(file, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
-        else BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+        else MediaIo.decode(file, BitmapFactory.Options().apply {
             inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, maxSide)
         })
     } catch (e: Throwable) { null }

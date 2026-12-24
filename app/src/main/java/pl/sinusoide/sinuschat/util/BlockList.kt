@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object BlockList {
 
@@ -9,7 +10,7 @@ object BlockList {
 
     fun isBlocked(context: Context, hash: String?): Boolean {
         if (hash.isNullOrEmpty()) return false
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return context.sealedPrefs(PREFS)
             .getBoolean(key(hash), false)
     }
 
@@ -34,7 +35,7 @@ object BlockList {
         AppExecutor.io { pl.sinusoide.sinuschat.crypto.ProfileCrypto.refreshContact(app, hash) }
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.sealedPrefs(PREFS)
 
     fun blocked(context: Context): List<String> =
         prefs(context.applicationContext).all.filter { (k, v) ->
@@ -75,7 +76,7 @@ object BlockList {
 
     fun markBlockedByThem(context: Context, hash: String?) {
         if (hash.isNullOrEmpty()) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit()
             .putBoolean(keyByThem(hash), true)
             .putLong(keyByThemAt(hash), System.currentTimeMillis())
@@ -84,13 +85,13 @@ object BlockList {
 
     fun clearBlockedByThem(context: Context, hash: String?) {
         if (hash.isNullOrEmpty()) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().remove(keyByThem(hash)).remove(keyByThemAt(hash)).apply()
     }
 
     fun isBlockedByThem(context: Context, hash: String?): Boolean {
         if (hash.isNullOrEmpty()) return false
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         if (!p.getBoolean(keyByThem(hash), false)) return false
 
         val setAt = p.getLong(keyByThemAt(hash), 0L)
@@ -107,18 +108,18 @@ object BlockList {
 
     fun markDeleted(context: Context, hash: String?) {
         if (hash.isNullOrEmpty()) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().putBoolean(keyDeleted(hash), true).apply()
     }
 
     fun isDeleted(context: Context, hash: String?): Boolean {
         if (hash.isNullOrEmpty()) return false
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(keyDeleted(hash), false)
+        return context.sealedPrefs(PREFS).getBoolean(keyDeleted(hash), false)
     }
 
     fun clearDeleted(context: Context, hash: String?): Boolean {
         if (hash.isNullOrEmpty() || !isDeleted(context, hash)) return false
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().remove(keyDeleted(hash)).apply()
         return true
     }

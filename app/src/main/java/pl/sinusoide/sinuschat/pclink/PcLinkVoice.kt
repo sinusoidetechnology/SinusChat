@@ -23,7 +23,7 @@ object PcLinkVoice {
     private fun le32(b: ByteArray, i: Int) = le16(b, i) or (le16(b, i + 2) shl 16)
 
     fun readWav(file: File): Pcm? {
-        val b = file.readBytes()
+        val b = pl.sinusoide.sinuschat.util.MediaIo.readBytes(file)
         if (b.size < 44 || String(b, 0, 4, Charsets.US_ASCII) != "RIFF" || String(b, 8, 4, Charsets.US_ASCII) != "WAVE") return null
         var pos = 12
         var format = 0

@@ -35,7 +35,7 @@ object GroupThemeSync {
         val master = HiddenGroups.master(app, groupId) ?: return false
         var url = ""
         if (id == ChatTheme.CUSTOM) {
-            val bytes = draft?.takeIf { it.exists() }?.readBytes() ?: return false
+            val bytes = draft?.takeIf { it.exists() }?.let { MediaIo.readBytes(it) } ?: return false
             if (bytes.size > MAX_BYTES) return false
             url = FileUploader.uploadGroupBlobBlocking(app, ProfileCrypto.sealBlob(master, bytes)) ?: return false
         }
@@ -75,7 +75,7 @@ object GroupThemeSync {
             } catch (e: Exception) { Log.w(TAG, "Pobieranie motywu: ${e.message}"); null } ?: return@synchronized
             if (blob.size > MAX_BYTES + 64) return@synchronized
             val plain = ProfileCrypto.openBlob(master, blob) ?: return@synchronized
-            target.writeBytes(plain)
+            MediaIo.sealForDevice(target) { it.write(plain) }
             if (!isImage(target)) { target.delete(); return@synchronized }
             file = target
         }
@@ -90,7 +90,7 @@ object GroupThemeSync {
 
     private fun isImage(f: File): Boolean {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
+        MediaIo.decode(f, o)
         return o.outWidth in 1..8000 && o.outHeight in 1..8000
     }
 

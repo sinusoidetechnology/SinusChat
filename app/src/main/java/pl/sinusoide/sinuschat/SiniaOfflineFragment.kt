@@ -24,6 +24,7 @@ import androidx.core.view.updatePadding
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.PopupHelper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
@@ -332,7 +333,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         bindViews(view); setupRecycler(); setupInput()
-        val prefs = requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        val prefs = requireContext().sealedPrefs("sinia_offline")
         selectedModelId = prefs.getString(PREF_MODEL_ID, null)
         thinkingEnabled = prefs.getBoolean(PREF_THINKING, false)
 
@@ -750,7 +751,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
                     currentConvId = java.util.UUID.randomUUID().toString()
                 }
                 refreshThinkButton()
-                requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+                requireContext().sealedPrefs("sinia_offline")
                     .edit().putString(PREF_MODEL_ID, model.id).apply()
                 if (!model.canReadPhotos && pendingImage != null) clearPendingImage()
                 isModelLoaded = false
@@ -778,7 +779,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
         ConversationManager.deleteForModel(requireContext(), model.id)
         if (selectedModelId == model.id) {
             selectedModelId = MODELS.firstOrNull { isDownloaded(it) }?.id
-            requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+            requireContext().sealedPrefs("sinia_offline")
                 .edit().putString(PREF_MODEL_ID, selectedModelId).apply()
             isModelLoaded = false
         }
@@ -967,7 +968,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
 
     private fun toggleThinking() {
         thinkingEnabled = !thinkingEnabled
-        requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        requireContext().sealedPrefs("sinia_offline")
             .edit().putBoolean(PREF_THINKING, thinkingEnabled).apply()
         refreshThinkButton()
         PopupHelper.show(requireActivity(),
@@ -1260,11 +1261,11 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
     private fun loadStageKey() = "load_stage_" + getSelectedModel().id
 
     private fun savedLoadStage(): Int = requireContext()
-        .getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        .sealedPrefs("sinia_offline")
         .getInt(loadStageKey(), 0)
 
     private fun rememberLoadStage() = requireContext()
-        .getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        .sealedPrefs("sinia_offline")
         .edit().putInt(loadStageKey(), loadStage).apply()
 
     private fun sendLoadModel() {
@@ -1488,7 +1489,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
         val model = modelByFilename(job.filename)
         if (success && model != null && selectedModelId == null) {
             selectedModelId = model.id
-            requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+            requireContext().sealedPrefs("sinia_offline")
                 .edit().putString(PREF_MODEL_ID, model.id).apply()
         }
         buildModelCards()
@@ -1642,7 +1643,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
 
     private fun writeImageForModel(bmp: Bitmap): String? = try {
         val file = File(requireContext().cacheDir, "sinia_img_" + System.currentTimeMillis() + ".png")
-        java.io.FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        pl.sinusoide.sinuschat.util.MediaIo.sealForDevice(file) { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         file.absolutePath
     } catch (e: Throwable) {
         Log.e(TAG, "Nie udalo sie zapisac zdjecia dla modelu", e)
@@ -1670,7 +1671,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
         val msgs = chatAdapter.getAll()
         if (msgs.isNotEmpty())
             ConversationManager.saveConversation(requireContext(), currentConvId, activeModelId(), msgs)
-        val prefs = requireContext().getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        val prefs = requireContext().sealedPrefs("sinia_offline")
         val json = org.json.JSONArray()
         for (msg in msgs) {
             val obj = org.json.JSONObject()
@@ -1685,7 +1686,7 @@ When the user asks for a program, a web page, a document, a spreadsheet or a pre
     fun clearHistory() {
         val ctx = requireContext()
         ConversationManager.deleteForModel(ctx, activeModelId())
-        ctx.getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+        ctx.sealedPrefs("sinia_offline")
             .edit().remove(PREF_HISTORY).apply()
         currentConvId = java.util.UUID.randomUUID().toString()
     }

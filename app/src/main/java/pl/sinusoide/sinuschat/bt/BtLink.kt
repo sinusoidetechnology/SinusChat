@@ -559,8 +559,7 @@ object BtLink {
     }
 
     private fun dao(c: Context) = runCatching {
-        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(c) &&
-            pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) null
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) null
         else SinusChatDatabase.getInstance(c).messageDao()
     }.getOrNull()
 

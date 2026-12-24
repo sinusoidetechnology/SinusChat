@@ -14,7 +14,6 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -574,7 +573,7 @@ class MediaGalleryActivity : AppCompatActivity() {
                     val meta = mutableListOf<String>()
                     if (isCode) meta += CodePreview.languageLabel(this@MediaGalleryActivity, docName)
                     else docName.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { meta += it.uppercase() }
-                    if (docFile.exists()) meta += pl.sinusoide.sinuschat.util.MediaManager.formatSize(docFile.length())
+                    if (docFile.exists()) meta += pl.sinusoide.sinuschat.util.MediaManager.formatSize(pl.sinusoide.sinuschat.util.MediaIo.length(docFile))
                     meta += formatDate(m.timestampMs)
                     vh.t2.text = meta.joinToString("  ·  ")
                     val selected = selectionMode && selectionTabType == 1 && selectedIds.contains(m.id)
@@ -793,11 +792,7 @@ class MediaGalleryActivity : AppCompatActivity() {
         val name = m.attachmentName ?: file.name
         pl.sinusoide.sinuschat.util.SafeEngine.guard(this, pl.sinusoide.sinuschat.util.SafeEngine.Risk.OPEN_FILE, name) {
             try {
-                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-                startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mimeFor(name))
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
+                startActivity(pl.sinusoide.sinuschat.util.SealedProvider.viewIntent(this, file, name, mimeFor(name)))
             } catch (_: android.content.ActivityNotFoundException) {
                 PopupHelper.showError(this, getString(R.string.no_app_for_file))
             } catch (_: Exception) {
@@ -809,20 +804,18 @@ class MediaGalleryActivity : AppCompatActivity() {
     private fun loadMediaBytes(m: MessageEntity, onResult: (ByteArray?) -> Unit) {
         val name = m.attachmentName ?: ""
         val localFile = pl.sinusoide.sinuschat.util.MediaManager.getMediaFile(this, m.conversationId, m.id, name)
-        android.util.Log.d("MediaGallery", "loadMediaBytes: msgId=${m.id}, plik lokalny=${localFile.absolutePath}, istnieje=${localFile.exists()}, rozmiar=${if (localFile.exists()) localFile.length() else -1}")
         if (localFile.exists()) {
             AppExecutor.io {
-                val bytes = try { localFile.readBytes() } catch (_: Exception) { null }
+                val bytes = try { pl.sinusoide.sinuschat.util.MediaIo.readBytes(localFile) } catch (_: Exception) { null }
                 AppExecutor.main { onResult(bytes) }
             }
             return
         }
-        android.util.Log.d("MediaGallery", "loadMediaBytes: brak lokalnie, próbuję serwera dla msgId=${m.id}")
         if (m.fileId != null && m.fileKey != null) {
             AttachmentDownloader.fetch(this, m) { f ->
                 if (f == null) { onResult(null); return@fetch }
                 AppExecutor.io {
-                    val bytes = try { f.readBytes() } catch (_: Exception) { null }
+                    val bytes = try { pl.sinusoide.sinuschat.util.MediaIo.readBytes(f) } catch (_: Exception) { null }
                     AppExecutor.main { onResult(bytes) }
                 }
             }
@@ -887,15 +880,9 @@ class MediaGalleryActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@fetch
             if (f == null) { PopupHelper.showError(this, getString(R.string.file_unavailable)); return@fetch }
             docsAdapter.notifyDataSetChanged()
-            AppExecutor.io {
-                val bytes = try { f.readBytes() } catch (_: Exception) { null }
-                AppExecutor.main {
-                    if (!isFinishing && !isDestroyed && bytes != null &&
-                        !openWithApp(bytes, m.attachmentName ?: "dokument")) {
-                        saveToDevice(m)
-                        PopupHelper.show(this, getString(R.string.no_app_for_file))
-                    }
-                }
+            if (!openWithApp(f, m.attachmentName ?: "dokument")) {
+                saveToDevice(m)
+                PopupHelper.show(this, getString(R.string.no_app_for_file))
             }
         }
     }
@@ -916,18 +903,9 @@ class MediaGalleryActivity : AppCompatActivity() {
         }
     }
 
-    private fun openWithApp(bytes: ByteArray, fileName: String): Boolean {
+    private fun openWithApp(file: File, fileName: String): Boolean {
         return try {
-            val file = File(cacheDir, fileName)
-            file.writeBytes(bytes)
-            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-            val mimeType = contentResolver.getType(uri) ?: "*/*"
-
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-
+            val intent = pl.sinusoide.sinuschat.util.SealedProvider.viewIntent(this, file, fileName, mimeFor(fileName))
             val resInfo = packageManager.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
             if (resInfo.isEmpty()) return false
 

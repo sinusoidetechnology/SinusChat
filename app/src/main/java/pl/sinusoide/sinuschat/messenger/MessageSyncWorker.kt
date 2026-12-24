@@ -3,6 +3,7 @@ package pl.sinusoide.sinuschat.messenger
 import android.content.Context
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import pl.sinusoide.sinuschat.util.LinkLog
@@ -28,7 +29,7 @@ class MessageSyncWorker(
         val unread = ApiClient.getObject("/api/messages/waiting", ctx)?.optInt("count", 0)
             ?: return if (onDemand) Result.success() else Result.retry()
 
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = ctx.sealedPrefs(PREFS)
         val lastUnread = prefs.getInt(KEY_LAST_UNREAD, 0)
         prefs.edit().putInt(KEY_LAST_UNREAD, unread).apply()
         if (unread <= 0) return Result.success()

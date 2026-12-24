@@ -23,7 +23,8 @@ object ProfileCrypto {
     private const val PREFS = "profile_keys"
     private const val NAME_PREFIX = "p1:"
     private val AVATAR_MAGIC = byteArrayOf('S'.code.toByte(), 'C'.code.toByte(), 'A'.code.toByte(), '1'.code.toByte())
-    private const val AVATAR_DIR = "avatars_plain"
+    private const val AVATAR_DIR = "avatars"
+    private const val OLD_AVATAR_DIR = "avatars_plain"
     private const val AVATAR_MAX_PX = 512
 
     private fun prefs(ctx: Context) = SecurePrefs.get(ctx, PREFS)
@@ -313,7 +314,7 @@ object ProfileCrypto {
         if (hash.isEmpty() || me.isEmpty() || hash == me || contactKey(app, hash) != null) return
         if (pl.sinusoide.sinuschat.util.BlockList.isCutOff(app, hash)) return
         val now = System.currentTimeMillis()
-        val asked = app.getSharedPreferences(ASK_PREFS, Context.MODE_PRIVATE)
+        val asked = app.sealedPrefs(ASK_PREFS)
         if (now - asked.getLong(hash, 0L) < ASK_EVERY_MS) return
         asked.edit().putLong(hash, now).apply()
         AppExecutor.io { pl.sinusoide.sinuschat.messenger.MessageRepository.askProfileKeyBlocking(app, me, hash) }
@@ -424,17 +425,45 @@ object ProfileCrypto {
     } catch (_: Exception) { null }
 
     fun avatarReady(ctx: Context, hash: String, url: String): Boolean =
-        !isEncryptedAvatar(url) || plainFile(ctx, hash, url).exists()
+        !isEncryptedAvatar(url) || avatarFile(ctx, hash, url).exists()
 
-    private fun plainFile(ctx: Context, hash: String, url: String): File {
+    private fun avatarOwner(ctx: Context, owner: String): String =
+        DeviceVault.key(ctx, "avatar owner v1|$owner").take(12).joinToString("") { "%02x".format(it) } + "_"
+
+    private fun avatarName(ctx: Context, owner: String, tag: String): String = avatarOwner(ctx, owner) +
+        DeviceVault.key(ctx, "avatar file v1|$owner|$tag").take(8).joinToString("") { "%02x".format(it) } + ".jpg"
+
+    private fun avatarFile(ctx: Context, hash: String, url: String): File {
+        val owner = hash.take(32)
         val tag = E2EManager.sha256(url).take(12)
-        return File(File(ctx.filesDir, AVATAR_DIR), "${hash.take(32)}_$tag.jpg")
+        val file = File(File(ctx.filesDir, AVATAR_DIR), avatarName(ctx, owner, tag))
+        if (!file.exists()) {
+            val old = File(File(ctx.filesDir, OLD_AVATAR_DIR), "${owner}_$tag.jpg")
+            if (old.exists()) { file.parentFile?.mkdirs(); old.renameTo(file) }
+        }
+        return file
+    }
+
+    fun sealAvatars(ctx: Context) {
+        val dir = File(ctx.filesDir, AVATAR_DIR)
+        val old = File(ctx.filesDir, OLD_AVATAR_DIR)
+        old.listFiles()?.forEach { f ->
+            val name = f.nameWithoutExtension
+            if (!f.isFile || !name.contains('_')) return@forEach
+            dir.mkdirs()
+            f.renameTo(File(dir, avatarName(ctx, name.substringBeforeLast('_'), name.substringAfterLast('_'))))
+        }
+        old.deleteRecursively()
+        dir.listFiles()?.forEach { f ->
+            try { pl.sinusoide.sinuschat.util.MediaIo.sealDeviceInPlace(f) }
+            catch (e: Exception) { Log.w(TAG, "Zdjęcie nie zaszyfrowane: ${e.message}") }
+        }
     }
 
     fun displayAvatar(ctx: Context, hash: String, url: String?): String? {
         if (url.isNullOrEmpty() || url == "null") return null
         if (!isEncryptedAvatar(url)) return url
-        val f = plainFile(ctx, hash, url)
+        val f = avatarFile(ctx, hash, url)
         if (f.exists()) return f.absolutePath
         if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, hash)) return null
         if (isGroup(hash)) {
@@ -455,7 +484,7 @@ object ProfileCrypto {
     private val tried = HashMap<String, Long>()
 
     fun fetchAvatar(ctx: Context, hash: String, url: String, keyOverride: ByteArray? = null): String? {
-        val out = plainFile(ctx, hash, url)
+        val out = avatarFile(ctx, hash, url)
         if (out.exists()) return out.absolutePath
         if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, hash)) return null
         val key = keyOverride ?: when {
@@ -471,9 +500,9 @@ object ProfileCrypto {
             } ?: return null
             if (blob.size > 3 * 1024 * 1024) return null
             val jpeg = decrypt(key, blob) ?: return null
-            out.parentFile?.mkdirs()
-            out.parentFile?.listFiles { f -> f.name.startsWith("${hash.take(32)}_") }?.forEach { it.delete() }
-            out.writeBytes(jpeg)
+            val mine = avatarOwner(ctx, hash.take(32))
+            out.parentFile?.listFiles { f -> f.name.startsWith(mine) }?.forEach { it.delete() }
+            pl.sinusoide.sinuschat.util.MediaIo.sealForDevice(out) { it.write(jpeg) }
             pl.sinusoide.sinuschat.pclink.PcLinkHub.onAvatarChanged(hash)
             AppExecutor.main {
                 pl.sinusoide.sinuschat.util.AvatarHelper.onAvatarDecrypted()
@@ -510,9 +539,5 @@ object ProfileCrypto {
         if (url != before) AppExecutor.main {
             ctx.sendBroadcast(android.content.Intent("pl.sinusoide.sinuschat.REFRESH_CONVERSATIONS").setPackage(ctx.packageName))
         }
-    }
-
-    fun wipePlainAvatars(ctx: Context) {
-        try { File(ctx.filesDir, AVATAR_DIR).deleteRecursively() } catch (_: Exception) {}
     }
 }

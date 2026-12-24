@@ -5,6 +5,7 @@ import android.util.Log
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object LinkPreviewHelper {
 
@@ -34,7 +35,7 @@ object LinkPreviewHelper {
     private fun key(url: String) = pl.sinusoide.sinuschat.crypto.E2EManager.sha256(url).take(24)
 
     private fun noneSet(ctx: Context): LinkedHashSet<String> = synchronized(this) {
-        none ?: LinkedHashSet(ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE)
+        none ?: LinkedHashSet(ctx.applicationContext.sealedPrefs(NONE_PREFS)
             .getString(NONE_KEY, "").orEmpty().split(',').filter { it.isNotEmpty() }).also { none = it }
     }
 
@@ -46,7 +47,7 @@ object LinkPreviewHelper {
     private var stored: LinkedHashSet<String>? = null
 
     private fun storedSet(ctx: Context): LinkedHashSet<String> = synchronized(this) {
-        stored ?: LinkedHashSet(ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE)
+        stored ?: LinkedHashSet(ctx.applicationContext.sealedPrefs(NONE_PREFS)
             .getString(STORED_KEY, "").orEmpty().split(',').filter { it.isNotEmpty() }).also { stored = it }
     }
 
@@ -58,7 +59,7 @@ object LinkPreviewHelper {
         set.remove(k)
         if (on) set.add(k)
         while (set.size > STORED_MAX) set.remove(set.first())
-        ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE).edit()
+        ctx.applicationContext.sealedPrefs(NONE_PREFS).edit()
             .putString(STORED_KEY, set.joinToString(",")).apply()
     }
 
@@ -107,7 +108,7 @@ object LinkPreviewHelper {
         set.remove(key(url))
         set.add(key(url))
         while (set.size > NONE_MAX) set.remove(set.first())
-        ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE).edit()
+        ctx.applicationContext.sealedPrefs(NONE_PREFS).edit()
             .putString(NONE_KEY, set.joinToString(",")).apply()
     }
     private val worker = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -183,7 +184,7 @@ object LinkPreviewHelper {
         cache.remove(url)
         synchronized(this) {
             val set = noneSet(ctx)
-            if (set.remove(key(url))) ctx.applicationContext.getSharedPreferences(NONE_PREFS, Context.MODE_PRIVATE).edit()
+            if (set.remove(key(url))) ctx.applicationContext.sealedPrefs(NONE_PREFS).edit()
                 .putString(NONE_KEY, set.joinToString(",")).apply()
         }
         val app = ctx.applicationContext

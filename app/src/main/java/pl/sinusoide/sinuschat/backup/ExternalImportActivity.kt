@@ -45,6 +45,7 @@ class ExternalImportActivity : AppCompatActivity() {
         val source = ExternalBackup.importSource(intent?.action, intent?.dataString, stream?.toString())
         if (source == null) { finish(); return }
         val uri = Uri.parse(source)
+        if (pl.sinusoide.sinuschat.util.OwnUri.isGuessable(uri.authority, packageName)) { finish(); return }
         val from = ExternalBackup.callerFromReferrer(referrer?.toString())?.let { labelOf(it) }
         stage(uri, from)
     }

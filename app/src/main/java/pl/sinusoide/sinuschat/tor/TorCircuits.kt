@@ -14,6 +14,7 @@ import net.freehaven.tor.control.TorControlConnection
 import org.torproject.jni.TorService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object TorCircuits {
 
@@ -46,7 +47,7 @@ object TorCircuits {
     private var bound = false
     private var retries = 0
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun distinct(ctx: Context) = prefs(ctx).getBoolean(K_DISTINCT, false)
 

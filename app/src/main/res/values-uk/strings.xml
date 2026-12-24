@@ -836,7 +836,7 @@
     <string name="notif_preview_hidden_short">Приховано</string>
     <string name="notif_preview_full_desc">Видно, хто пише і що</string>
     <string name="notif_preview_name_desc">Видно, хто пише, без вмісту повідомлення</string>
-    <string name="notif_preview_hidden_desc">Ані відправника, ані вмісту — непомітні сповіщення</string>
+    <string name="notif_preview_hidden_desc">Ані відправника, ані вмісту. На заблокованому екрані не видно й того, хто дзвонить</string>
     <string name="notif_auth_title">Підтвердьте, щоб змінити сповіщення</string>
     <string name="priv_discreet_state_hidden">Увімкнено — лише «Нове повідомлення»</string>
     <string name="priv_discreet_state_name">Частково — видно лише відправника</string>
@@ -1273,7 +1273,6 @@
     <string name="enc_status_off">Застосунок не зашифровано</string>
     <string name="enc_status_error">Під час шифрування застосунку телефон натрапив на помилку: %1$s</string>
     <string name="enc_status_db_error">Виявлено проблему із шифруванням бази даних. Ваші повідомлення можуть бути захищені не повністю.</string>
-    <string name="enc_status_migrating">Шифрування бази даних… Зачекайте, стан оновиться автоматично.</string>
     <string name="msg_expired_private">Повідомлення не доставлено — одержувач не отримав його протягом 24 годин, а сервер не зберігає повідомлення довше.</string>
     <string name="msg_expired_group_none">Повідомлення не доставлено — ніхто з групи не отримав його протягом 24 годин, а сервер не зберігає повідомлення довше.</string>
     <string name="media_gone">Вміст видалено із сервера через 24 години. Попросіть надіслати його ще раз.</string>
@@ -1444,7 +1443,6 @@
     <string name="decoy_chats_info">Позначте чати, які ви побачите після введення коду-приманки. Решта буде зашифрована ключем із вашого PIN-коду, і код-приманка їх не відкриє. Нові чати теж буде приховано.</string>
     <string name="decoy_chats_saved">Чати в приманці збережено</string>
     <string name="lock_disable_pin_desc">Видаляє PIN — база залишається зашифрованою ключем телефона</string>
-    <string name="lock_enc_title_migrating">Триває шифрування</string>
     <string name="lock_enc_title_error">Проблема із шифруванням</string>
     <string name="lock_enc_on_desc">База повідомлень на цьому телефоні зашифрована ключем, захищеним вашим PIN-кодом</string>
     <string name="lock_enc_off_desc">База повідомлень на цьому телефоні не зашифрована</string>
@@ -1744,7 +1742,7 @@
     <string name="backup_kit_how_3">Скануйте QR-код із цього документа або введіть 12 слів у тому самому порядку.</string>
     <string name="backup_kit_keep_title">Як захистити цей документ</string>
     <string name="backup_kit_keep_1">Нікому його не надсилайте й не зберігайте поруч із копією — хто має і ключ, і файл копії, прочитає ваші розмови.</string>
-    <string name="backup_kit_keep_2">Тримайте його поза телефоном: роздрукованим або на іншому носії, ніж копії.</string>
+    <string name="backup_kit_keep_2">Тримайте його поза телефоном і поза хмарою: роздрукованим або на іншому носії, ніж копії.</string>
     <string name="backup_kit_keep_3">Документ загубився? У Налаштування → Резервна копія створіть новий ключ. Нові копії отримають новий ключ, а старі відкриються лише старим.</string>
     <string name="backup_kit_keep_4">Цей документ також відкриває SinusChat на вашому телефоні, якщо ви забудете PIN-код («Не пам’ятаю PIN-код» на екрані блокування). Тому не тримайте його на цьому телефоні.</string>
     <string name="backup_enter_title">Ключ відновлення</string>
@@ -2571,4 +2569,29 @@
     <string name="loc_example">Наприклад, 52.2297, 21.0122</string>
     <string name="loc_bad">Це не схоже на координати</string>
     <string name="link_preview_shared">Інша особа отримає готовий перегляд</string>
+    <string name="key_pdf_title">PDF із ключем лежить у цьому телефоні</string>
+    <string name="key_pdf_text">Хто отримає цей файл і резервну копію, прочитає ваші розмови. Роздрукуйте його або перенесіть на інший пристрій, а потім видаліть звідси.</string>
+    <string name="key_pdf_text_account">Хто отримає цей файл, увійде до вашого акаунта й відкриє ваші копії. Роздрукуйте його або перенесіть на інший пристрій, а потім видаліть звідси.</string>
+    <string name="key_pdf_where">Видалити його можна в Налаштування → Резервна копія → Ключ відновлення.</string>
+    <string name="key_pdf_row">Перенесіть його в безпечне місце й видаліть звідси</string>
+    <string name="key_pdf_delete">Видалити PDF з телефону</string>
+    <string name="key_pdf_delete_title">Видалити PDF з телефону?</string>
+    <string name="key_pdf_delete_text">Зробіть це лише тоді, коли він роздрукований або збережений в іншому місці. Ключ у застосунку залишиться.</string>
+    <string name="key_pdf_deleted">PDF видалено з телефону</string>
+    <string name="key_pdf_delete_failed">Не вдалося видалити файл. Видаліть його в застосунку «Файли».</string>
+    <string name="call_hidden_caller">Розблокуйте телефон, щоб побачити, хто дзвонить</string>
+    <string name="call_note_rejected">Співрозмовник відхилив дзвінок</string>
+    <string name="call_note_rejected_video">Співрозмовник відхилив відеодзвінок</string>
+    <string name="call_note_no_answer">Співрозмовник не відповів на дзвінок</string>
+    <string name="call_note_no_answer_video">Співрозмовник не відповів на відеодзвінок</string>
+    <string name="db_blocked_title">База повідомлень закрита</string>
+    <string name="db_blocked_busy">Сховище ключів у телефоні не відповідає, а без нього SinusChat не відкриє базу і нічого не збереже. Нічого не видалено. Зазвичай допомагає перезапуск телефона.</string>
+    <string name="db_blocked_space">У телефоні бракує місця, щоб зашифрувати базу повідомлень. Звільніть трохи місця і спробуйте ще раз. Нічого не видалено.</string>
+    <string name="db_blocked_lost">Телефон втратив ключ до бази повідомлень, і її вже не можна прочитати. Можна почати з порожньої історії, а повідомлення відновити з резервної копії.</string>
+    <string name="db_blocked_damaged">Стара база повідомлень пошкоджена, і її не вдається зашифрувати. Спробуйте ще раз або почніть з порожньої історії та відновіть повідомлення з резервної копії.</string>
+    <string name="db_blocked_still">Знову не вдалося</string>
+    <string name="db_blocked_fresh">Почати з порожньої історії</string>
+    <string name="db_blocked_fresh_title">Видалити стару базу?</string>
+    <string name="db_blocked_fresh_msg">Повідомлення, збережені в цьому телефоні, зникнуть назавжди. Обліковий запис залишиться. Історію можна повернути лише з резервної копії.</string>
+    <string name="db_blocked_fresh_yes">Видалити й почати</string>
 </resources>

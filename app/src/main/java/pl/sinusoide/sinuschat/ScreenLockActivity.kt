@@ -25,7 +25,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.materialswitch.MaterialSwitch
-import pl.sinusoide.sinuschat.crypto.DbCrypto
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.ui.AuroraBackgroundView
@@ -1115,46 +1114,13 @@ class ScreenLockActivity : AppCompatActivity() {
                     } else if (currentPin == firstPin) {
                         LockManager.setPin(this, currentPin)
                         LockManager.setAutoConfirm(this, isAutoConfirm)
-                        LockManager.sessionUnlocked = true
+                        LockManager.markUnlocked()
 
                         val appCtx = applicationContext
                         val pinCopy = currentPin
                         AppExecutor.io {
-                            val enabled = DbKeyManager.isEnabled(appCtx)
-                            val dbEnc = DbCrypto.isDbEncrypted(appCtx) || !DbCrypto.dbExists(appCtx)
-                            if (enabled && dbEnc) {
-                                if (DbKeyManager.cachedKey() == null && DbKeyManager.isTransparent(appCtx)) {
-                                    DbKeyManager.initTransparent(appCtx)
-                                }
-                                DbKeyManager.rewrapWithCachedKey(appCtx, pinCopy)
-                            } else {
-                                DbKeyManager.setMigrating(appCtx, true)
-                                val existingKey = DbKeyManager.cachedKey()
-                                if (existingKey != null && dbEnc) {
-                                    DbKeyManager.rewrapWithCachedKey(appCtx, pinCopy)
-                                } else {
-                                    val rk = pl.sinusoide.sinuschat.util.BackupPrefs.recoveryKey(appCtx)
-                                    val rkAt = pl.sinusoide.sinuschat.util.BackupPrefs.recoveryKeyCreatedMs(appCtx)
-                                    DbKeyManager.wipe(appCtx)
-                                    SinusChatDatabase.reset()
-                                    val dbk = DbKeyManager.setUp(appCtx, pinCopy)
-                                    if (dbk != null) {
-                                        val ok = DbCrypto.encryptExisting(appCtx, dbk)
-                                        if (ok) {
-                                            DbKeyManager.cacheKey(dbk)
-                                            rk?.let { pl.sinusoide.sinuschat.util.BackupPrefs.setRecoveryKey(appCtx, it, rkAt) }
-                                            DbKeyManager.syncUnlockCopies(appCtx)
-                                            SinusChatDatabase.reset()
-                                        } else {
-                                            val error = DbKeyManager.getMigrationError(appCtx)
-                                            DbKeyManager.wipe(appCtx)
-                                            DbKeyManager.setMigrationError(appCtx, error ?: "Nieznany błąd szyfrowania")
-                                            SinusChatDatabase.reset()
-                                        }
-                                    }
-                                }
-                                DbKeyManager.setMigrating(appCtx, false)
-                            }
+                            DbKeyManager.initTransparent(appCtx)
+                            DbKeyManager.rewrapWithCachedKey(appCtx, pinCopy)
                         }
                         playSuccess {
                             if (forcedNewPin) {
@@ -1340,7 +1306,7 @@ class ScreenLockActivity : AppCompatActivity() {
             restartApp()
             return
         }
-        LockManager.sessionUnlocked = true
+        LockManager.markUnlocked()
         SinusChatDatabase.warmUp(this)
         if (intent.getBooleanExtra(EXTRA_RETURN_RESULT, false)) {
             setResult(RESULT_OK)
@@ -1351,8 +1317,8 @@ class ScreenLockActivity : AppCompatActivity() {
         if (nextIntent != null) {
             startWithFade(nextIntent)
         } else {
+            pl.sinusoide.sinuschat.messenger.MessageListenerService.pollNow(this)
             startWithFade(Intent(this, MainActivity::class.java).apply {
-                putExtra("unlocked", true)
                 flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             })
         }
@@ -1400,9 +1366,9 @@ class ScreenLockActivity : AppCompatActivity() {
     }
 
     private fun restartApp() {
-        LockManager.sessionUnlocked = true
+        LockManager.markUnlocked()
+        pl.sinusoide.sinuschat.messenger.MessageListenerService.pollNow(this)
         startWithFade(Intent(this, MainActivity::class.java)
-            .putExtra("unlocked", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         finish()
     }
@@ -1411,9 +1377,7 @@ class ScreenLockActivity : AppCompatActivity() {
         val real = LockManager.verifyPin(this, pin)
         val decoyPin = !real && LockManager.verifyDecoyPin(this, pin)
         if (!real && !decoyPin && LockManager.verifyDuressPin(this, pin)) {
-            LockManager.wipeAllChats(this)
-            DbKeyManager.wipe(this)
-            finishAffinity()
+            pl.sinusoide.sinuschat.util.AccountWiper.panic(this)
             return
         }
 
@@ -1445,7 +1409,7 @@ class ScreenLockActivity : AppCompatActivity() {
                     } else {
                         runOnUiThread {
                             busy = false
-                            showError(getString(R.string.lock_incorrect_pin))
+                            showError(dbTrouble() ?: getString(R.string.lock_incorrect_pin))
                         }
                     }
                 }
@@ -1460,10 +1424,8 @@ class ScreenLockActivity : AppCompatActivity() {
     private fun onWrongSecret(message: String?) {
         val attempts = LockManager.incrementFailCount(this)
         if (LockManager.isWipeOnFailEnabled(this) && attempts >= LockManager.maxAttempts()) {
-            LockManager.wipeAllChats(this)
-            DbKeyManager.wipe(this)
-            PopupHelper.showError(this, getString(R.string.lock_wipe_exceeded))
-            finishAffinity()
+            android.widget.Toast.makeText(applicationContext, R.string.lock_wipe_exceeded, android.widget.Toast.LENGTH_LONG).show()
+            pl.sinusoide.sinuschat.util.AccountWiper.panic(this)
             return
         }
         val lockout = LockManager.lockoutFor(attempts)
@@ -1547,6 +1509,12 @@ class ScreenLockActivity : AppCompatActivity() {
         RecoveryKeyActivity.keyFrom(r.data)?.let { unlockWithRecovery(it) }
     }
 
+    private fun dbTrouble(): String? = when (DbKeyManager.trouble) {
+        pl.sinusoide.sinuschat.crypto.DbSwap.Trouble.NONE -> null
+        pl.sinusoide.sinuschat.crypto.DbSwap.Trouble.SPACE -> getString(R.string.db_blocked_space)
+        else -> getString(R.string.db_blocked_title)
+    }
+
     private fun askRecoveryKey() {
         recoveryLauncher.launch(RecoveryKeyActivity.unlockIntent(this, DbKeyManager.recoveryUnlockId(this)))
     }
@@ -1565,7 +1533,8 @@ class ScreenLockActivity : AppCompatActivity() {
             runOnUiThread {
                 busy = false
                 if (!ok) {
-                    onWrongSecret(getString(R.string.lock_forgot_failed))
+                    val trouble = dbTrouble()
+                    if (trouble != null) showError(trouble) else onWrongSecret(getString(R.string.lock_forgot_failed))
                     return@runOnUiThread
                 }
                 LockManager.resetFailCount(appCtx)
@@ -1619,6 +1588,8 @@ class ScreenLockActivity : AppCompatActivity() {
                         LockManager.resetFailCount(appCtx)
                         SinusChatDatabase.reset()
                         playSuccess { goToApp() }
+                    } else if (dbTrouble() != null) {
+                        showError(dbTrouble().orEmpty())
                     } else if (!isAuto) {
                         tvMessage.setTextColor(cSecondary)
                         tvMessage.text = getString(R.string.lock_bio_after_restart)

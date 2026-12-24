@@ -285,7 +285,7 @@ class ForwardActivity : AppCompatActivity() {
                 MessageEntity.TYPE_ATTACHMENT -> {
                     val name = m.attachmentName ?: ""
                     val file = MediaManager.getMediaFile(this, m.conversationId, m.id, name)
-                    if (file.exists() && file.length() > 0) out += ForwardSender.chatMedia(file, name).copy(album = m.albumId)
+                    if (pl.sinusoide.sinuschat.util.MediaIo.hasContent(file)) out += ForwardSender.chatMedia(file, name).copy(album = m.albumId)
                     else missing = true
                 }
                 MessageEntity.TYPE_VOICE -> {
@@ -313,7 +313,7 @@ class ForwardActivity : AppCompatActivity() {
     }
 
     private fun isSafeExternal(uri: Uri): Boolean =
-        uri.scheme == "content" && uri.authority?.startsWith(packageName) != true
+        uri.scheme == "content" && !uri.authority.isNullOrEmpty() && !pl.sinusoide.sinuschat.util.OwnUri.isOwn(uri.authority, packageName)
 
     private fun summary(list: List<ForwardSender.Item>): String {
         val media = list.filterIsInstance<ForwardSender.Item.Media>()

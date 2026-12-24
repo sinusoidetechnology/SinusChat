@@ -201,7 +201,7 @@ class ProfileSetupFragment : Fragment() {
 
     private fun applyPhoto(uri: Uri) {
         selectedAvatarUri = uri
-        avatarImage.setImageURI(uri)
+        avatarImage.setImageBitmap(uri.path?.let { pl.sinusoide.sinuschat.util.ImagePrep.decodeSampledFile(it, 1024) })
         avatarImage.visibility = View.VISIBLE
         avatarCircle.visibility = View.GONE
     }

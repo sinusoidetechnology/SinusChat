@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,7 +22,7 @@ object SafeMode {
     private const val PREFS = "safe_mode"
     private const val FAILS_TO_DISABLE = 2
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun begin(ctx: Context, part: Part) {
         prefs(ctx).edit().putLong("active_${part.id}", System.currentTimeMillis()).commit()

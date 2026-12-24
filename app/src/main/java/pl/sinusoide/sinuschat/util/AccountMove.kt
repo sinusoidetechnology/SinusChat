@@ -7,8 +7,11 @@ import org.json.JSONObject
 import org.signal.libsignal.protocol.ecc.ECPrivateKey
 import org.signal.libsignal.protocol.ecc.ECPublicKey
 import pl.sinusoide.sinuschat.crypto.E2EManager
+import pl.sinusoide.sinuschat.crypto.MediaVault
 import pl.sinusoide.sinuschat.crypto.ProfileCrypto
 import pl.sinusoide.sinuschat.crypto.SignalStore
+import pl.sinusoide.sinuschat.crypto.SealedPrefs
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.messenger.MessageRepository
 import java.io.File
@@ -187,17 +190,21 @@ object AccountMove {
     }
 
     private fun renameMediaDir(ctx: Context, oldId: String, newId: String) {
-        fun dir(id: String) = File(ctx.filesDir, "media/" + id.replace(Regex("[^A-Za-z0-9_-]"), "_"))
-        val from = dir(oldId)
-        if (from.exists() && !dir(newId).exists()) from.renameTo(dir(newId))
+        MediaVault.renamed(ctx, oldId, newId)
+        for (root in listOf(MediaManager.root(ctx), VideoThumbs.root(ctx))) {
+            val from = File(root, MediaVault.safe(oldId))
+            val to = File(root, MediaVault.safe(newId))
+            if (!from.isDirectory || from.renameTo(to)) continue
+            to.mkdirs()
+            from.listFiles()?.forEach { f -> File(to, f.name).let { if (!it.exists()) f.renameTo(it) } }
+            from.delete()
+        }
     }
 
     private fun renamePrefKeys(ctx: Context, old: String, new: String) {
-        val dir = File(ctx.applicationInfo.dataDir, "shared_prefs")
-        for (f in dir.listFiles() ?: return) {
-            val name = f.name.removeSuffix(".xml")
+        for (name in SealedPrefs.NAMES) {
             try {
-                val p = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
+                val p = ctx.sealedPrefs(name)
                 val hits = p.all.filterKeys { it.contains(old) }
                 if (hits.isEmpty()) continue
                 val e = p.edit()

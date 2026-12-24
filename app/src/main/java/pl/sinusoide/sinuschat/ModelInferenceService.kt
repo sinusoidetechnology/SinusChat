@@ -185,8 +185,8 @@ class ModelInferenceService : Service() {
                 val contentsList = mutableListOf<Content>()
 
                 if (imgPath != null) {
-                    Log.d(TAG, "Adding image from file: " + imgPath)
-                    contentsList.add(Content.ImageFile(imgPath))
+                    contentsList.add(Content.ImageBytes(pl.sinusoide.sinuschat.util.MediaIo.readBytes(java.io.File(imgPath))))
+                    dropImage(imgPath)
                 }
 
                 val promptText = text.ifEmpty { getString(R.string.sinia_describe_photo) }
@@ -206,11 +206,9 @@ class ModelInferenceService : Service() {
                         try { replyTo.send(reply) } catch (_: Exception) {}
                     }
                     override fun onDone() {
-                        dropImage(imgPath)
                         try { replyTo.send(AndroidMessage.obtain(null, MSG_DONE)) } catch (_: Exception) {}
                     }
                     override fun onError(throwable: Throwable) {
-                        dropImage(imgPath)
                         if (throwable is CancellationException) {
                             Log.i(TAG, "Inference cancelled")
                             try { replyTo.send(AndroidMessage.obtain(null, MSG_DONE)) } catch (_: Exception) {}

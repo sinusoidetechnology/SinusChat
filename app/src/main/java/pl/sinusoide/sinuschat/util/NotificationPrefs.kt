@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import java.util.Calendar
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object NotificationPrefs {
 
@@ -27,7 +28,7 @@ object NotificationPrefs {
         }
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.sealedPrefs(PREFS)
     private fun bool(ctx: Context, key: String, def: Boolean) = prefs(ctx).getBoolean(key, def)
     private fun setBool(ctx: Context, key: String, v: Boolean) = prefs(ctx).edit().putBoolean(key, v).apply()
 

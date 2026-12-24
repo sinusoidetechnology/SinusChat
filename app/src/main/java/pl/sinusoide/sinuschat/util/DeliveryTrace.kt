@@ -6,6 +6,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object DeliveryTrace {
 
@@ -46,7 +47,7 @@ object DeliveryTrace {
     private fun load(app: Context): ArrayDeque<String> {
         items?.let { return it }
         val raw = try {
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            app.sealedPrefs(PREFS).getString(KEY, null)
         } catch (_: Exception) { null }
         val list = ArrayDeque<String>()
         raw?.split('\n')?.filter { it.isNotEmpty() }?.let { list.addAll(it.takeLast(MAX)) }
@@ -63,7 +64,7 @@ object DeliveryTrace {
             list.joinToString("\n")
         }
         try {
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, text).commit()
+            app.sealedPrefs(PREFS).edit().putString(KEY, text).commit()
         } catch (_: Exception) {}
     }
 

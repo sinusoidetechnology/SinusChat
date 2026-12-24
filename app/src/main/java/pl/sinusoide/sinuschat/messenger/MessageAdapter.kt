@@ -535,7 +535,7 @@ class MessageAdapter(
                     waveform.setAmplitudes(cached)
                 } else {
                     pl.sinusoide.sinuschat.util.AppExecutor.io {
-                        val amps = pl.sinusoide.sinuschat.util.AudioWaveform.generate(cacheForWave.absolutePath)
+                        val amps = pl.sinusoide.sinuschat.util.AudioWaveform.generate(cacheForWave)
                         if (amps != null) {
                             waveformCache[item.id] = amps
                             pl.sinusoide.sinuschat.util.AppExecutor.main {
@@ -677,16 +677,10 @@ class MessageAdapter(
                     playFrom()
                 } else {
                     pl.sinusoide.sinuschat.util.AppExecutor.io {
-                        try {
-                            val part = java.io.File(cacheFile.parentFile, cacheFile.name + ".part")
-                            if (!pl.sinusoide.sinuschat.util.FileUploader
-                                    .downloadVoiceToFile(ctx, fileUrl, item.fileKey, part)) { part.delete(); return@io }
-                            if (!part.renameTo(cacheFile)) { part.copyTo(cacheFile, overwrite = true); part.delete() }
-                            pl.sinusoide.sinuschat.util.AppExecutor.main {
-                                if (currentlyPlayingId == item.id) playFrom()
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.e("VoiceMsg", "Download error: ${e.message}")
+                        if (pl.sinusoide.sinuschat.util.FileUploader
+                                .fetchVoiceBlocking(ctx, fileUrl, item.fileKey, item.conversationId, item.id) == null) return@io
+                        pl.sinusoide.sinuschat.util.AppExecutor.main {
+                            if (currentlyPlayingId == item.id) playFrom()
                         }
                     }
                 }
@@ -862,7 +856,7 @@ class MessageAdapter(
                 placeholder -> {
                     holder.docMeta!!.text = when {
                         item.status == MessageEntity.STATUS_FAILED -> ctx.getString(R.string.upload_failed_tap)
-                        file != null -> "$ext  ·  ${MediaManager.formatSize(file.length())}"
+                        file != null -> "$ext  ·  ${MediaManager.formatSize(pl.sinusoide.sinuschat.util.MediaIo.length(file))}"
                         else -> ext
                     }
                     holder.docAction!!.visibility = View.GONE
@@ -872,7 +866,7 @@ class MessageAdapter(
                     holder.docAction!!.visibility = View.GONE
                 }
                 dl && file != null -> {
-                    holder.docMeta!!.text = "$ext  ·  ${MediaManager.formatSize(file.length())}"
+                    holder.docMeta!!.text = "$ext  ·  ${MediaManager.formatSize(pl.sinusoide.sinuschat.util.MediaIo.length(file))}"
                     holder.docAction!!.visibility = View.VISIBLE
                     holder.docAction.setImageResource(R.drawable.ic_download)
                 }

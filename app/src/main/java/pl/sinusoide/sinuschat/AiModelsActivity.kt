@@ -16,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.ui.ConfirmSheet
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.PopupHelper
@@ -262,7 +263,7 @@ class AiModelsActivity : AppCompatActivity() {
         AppExecutor.io {
             e.files.forEach { it.delete() }
             if (e.id != null) {
-                val prefs = app.getSharedPreferences("sinia_offline", Context.MODE_PRIVATE)
+                val prefs = app.sealedPrefs("sinia_offline")
                 if (prefs.getString(SiniaOfflineFragment.PREF_MODEL_ID, null) == e.id) {
                     val next = SiniaOfflineFragment.MODELS.firstOrNull { m ->
                         m.id != e.id && File(app.filesDir, m.filename).let { it.isFile && it.length() >= m.minValidBytes }

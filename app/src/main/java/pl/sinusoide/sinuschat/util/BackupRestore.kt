@@ -3,6 +3,8 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.MediaVault
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import java.io.File
@@ -16,6 +18,8 @@ object BackupRestore {
                       val accountEmail: String, val displayName: String)
 
     private const val BATCH = 500
+    private val folder = Regex("[A-Za-z0-9_-]{1,200}")
+    private val stored = Regex("[A-Za-z0-9_-]{1,200}\\.[\\p{L}\\p{Nd}]{1,10}")
 
     fun restore(
         ctx: Context,
@@ -38,7 +42,6 @@ object BackupRestore {
         val conversations = HashSet<String>()
         var messages = 0
         var files = 0
-        val mediaRoot = File(app.filesDir, BackupManager.MEDIA_DIR).canonicalFile
 
         while (true) {
             val e = archive.next() ?: break
@@ -69,14 +72,11 @@ object BackupRestore {
                     onProgress(++done, total)
                 }
                 BackupArchive.FILE -> {
-                    val target = File(app.filesDir, e.name).canonicalFile
-                    if (!target.path.startsWith(mediaRoot.path + File.separator)) continue
-                    target.parentFile?.mkdirs()
-                    val part = File(target.path + ".part")
-                    archive.stream().use { src -> part.outputStream().use { src.copyTo(it) } }
-                    if (!part.renameTo(target)) {
-                        target.delete()
-                        if (!part.renameTo(target)) throw IOException("Nie udało się zapisać ${e.name}")
+                    val path = e.name.split('/')
+                    if (path.size != 3 || path[0] != BackupManager.MEDIA_DIR || !folder.matches(path[1]) || !stored.matches(path[2])) continue
+                    val room = MediaVault.room(app, path[1]) ?: throw MediaIo.LockedException()
+                    MediaIo.sealTo(File(File(MediaManager.root(app), room.dir), path[2]), room) { out ->
+                        archive.stream().use { it.copyTo(out, 256 * 1024) }
                     }
                     files++
                     onProgress(++done, total)
@@ -92,7 +92,7 @@ object BackupRestore {
     private fun restorePrefs(ctx: Context, all: JSONObject) {
         for (name in BackupManager.PREFS_RESTORED) {
             val o = all.optJSONObject(name) ?: continue
-            val ed = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+            val ed = ctx.sealedPrefs(name).edit()
             for (k in o.keys()) {
                 val t = o.optJSONObject(k) ?: continue
                 when (t.optString("t")) {

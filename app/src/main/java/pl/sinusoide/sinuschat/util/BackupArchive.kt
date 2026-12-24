@@ -5,7 +5,6 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -39,20 +38,20 @@ object BackupArchive {
             count++
         }
 
-        fun file(name: String, file: File) {
-            val len = file.length()
-            head(FILE, 0, name, len)
+        fun file(name: String, size: Long, src: InputStream): Boolean {
+            head(FILE, 0, name, size)
             val buf = ByteArray(BUF)
-            var left = len
-            file.inputStream().use { src ->
-                while (left > 0) {
-                    val n = src.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                    if (n < 0) throw IOException("Plik zmienił się w trakcie kopii: $name")
-                    out.write(buf, 0, n)
-                    left -= n
-                }
+            var left = size
+            var whole = true
+            while (left > 0) {
+                val want = minOf(buf.size.toLong(), left).toInt()
+                val n = if (!whole) want else try { src.read(buf, 0, want) } catch (_: IOException) { -1 }
+                if (n < 0) { whole = false; buf.fill(0); continue }
+                out.write(buf, 0, n)
+                left -= n
             }
             count++
+            return whole
         }
 
         private fun head(type: Int, flags: Int, name: String, size: Long) {

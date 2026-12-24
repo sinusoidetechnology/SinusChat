@@ -4,6 +4,7 @@ import android.content.Context
 import okhttp3.Request
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.AppConfig
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import java.util.concurrent.TimeUnit
@@ -19,7 +20,7 @@ object TermsGate {
 
     @Volatile private var checking = false
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.sealedPrefs(PREFS)
 
     fun newest(ctx: Context): String {
         val remote = prefs(ctx).getString(KEY_REMOTE, null)

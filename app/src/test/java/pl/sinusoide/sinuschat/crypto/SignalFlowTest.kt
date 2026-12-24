@@ -22,6 +22,7 @@ import org.signal.libsignal.protocol.message.CiphertextMessage
 import org.signal.libsignal.protocol.message.PreKeySignalMessage
 import org.signal.libsignal.protocol.message.SenderKeyDistributionMessage
 import org.signal.libsignal.protocol.message.SignalMessage
+import org.signal.libsignal.protocol.state.IdentityKeyStore
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.PreKeyBundle
 import org.signal.libsignal.protocol.state.PreKeyRecord
@@ -42,7 +43,11 @@ class SignalFlowTest {
 
     private class Party(val name: String) {
         val id = IdentityKeyPairHolder.make()
-        val store = InMemorySignalProtocolStore(id, 1 + (Math.random() * 16000).toInt())
+        val store = object : InMemorySignalProtocolStore(id, 1 + (Math.random() * 16000).toInt()) {
+            override fun isTrustedIdentity(
+                address: SignalProtocolAddress, identityKey: IdentityKey, direction: IdentityKeyStore.Direction
+            ) = true
+        }
         val addr = SignalProtocolAddress(name, 1)
     }
 
@@ -90,6 +95,24 @@ class SignalFlowTest {
         assertEquals(CiphertextMessage.WHISPER_TYPE, r1.type)
         val q1 = SessionCipher(alice.store, alice.addr, bob.addr).decrypt(SignalMessage(r1.serialize()))
         assertEquals("hej", String(q1))
+    }
+
+    @Test
+    fun sessionFromBeforeReinstallBringsTheOldKeyBack() {
+        val alice = Party("alice"); val before = Party("bob"); val after = Party("bob")
+        SessionBuilder(alice.store, before.addr, alice.addr).process(bundleOf(before, withOneTime = true))
+        alice.store.saveIdentity(after.addr, after.id.publicKey)
+        assertEquals(after.id.publicKey, alice.store.getIdentity(after.addr))
+
+        SessionCipher(alice.store, alice.addr, after.addr).encrypt("x".toByteArray())
+        assertEquals(before.id.publicKey, alice.store.getIdentity(after.addr))
+        assertEquals(before.id.publicKey, alice.store.loadSession(after.addr).remoteIdentityKey)
+
+        alice.store.deleteSession(after.addr)
+        SessionBuilder(alice.store, after.addr, alice.addr).process(bundleOf(after, withOneTime = true))
+        val m = SessionCipher(alice.store, alice.addr, after.addr).encrypt("y".toByteArray())
+        assertEquals(after.id.publicKey, alice.store.getIdentity(after.addr))
+        assertEquals("y", String(SessionCipher(after.store, after.addr, alice.addr).decrypt(PreKeySignalMessage(m.serialize()))))
     }
 
     @Test

@@ -22,6 +22,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.ui.PaperSheetDialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import pl.sinusoide.sinuschat.network.ApiClient
@@ -557,7 +558,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
     }
 
     private fun mutedConversationIds(): List<String> =
-        getSharedPreferences("sinuschat_mute", MODE_PRIVATE).all.keys
+        sealedPrefs("sinuschat_mute").all.keys
             .filter { it.startsWith("mute_") }
             .map { it.removePrefix("mute_") }
             .filter { MuteSettings.isMuted(this, it) }

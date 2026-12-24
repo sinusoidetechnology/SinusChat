@@ -3,6 +3,7 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import org.json.JSONObject
 import java.security.MessageDigest
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object DeleteGuard {
 
@@ -17,7 +18,7 @@ object DeleteGuard {
     fun resumeSend(id: String) { cancelled.remove(id) }
     fun isCancelled(id: String): Boolean = id in cancelled
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     private fun h(vararg parts: String): String {
         val d = MessageDigest.getInstance("SHA-256").digest(parts.joinToString("|").toByteArray(Charsets.UTF_8))

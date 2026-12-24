@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object ExperimentalFeatures {
     private const val PREFS = "sinuschat_experimental"
@@ -9,7 +10,7 @@ object ExperimentalFeatures {
     private const val KEY_BUBBLES = "chat_bubbles"
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
 
     fun isAiEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AI, false)

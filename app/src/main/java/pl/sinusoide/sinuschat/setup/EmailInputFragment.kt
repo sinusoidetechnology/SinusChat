@@ -114,6 +114,7 @@ class EmailInputFragment : Fragment() {
     private var anonMode = false
     private var anonKey: RecoveryKey? = null
     private var keySaved = false
+    private var pdfOnPhone = false
     private var wordsBox: ScrollView? = null
 
     private val backToEmail = object : OnBackPressedCallback(false) {
@@ -143,6 +144,7 @@ class EmailInputFragment : Fragment() {
                 false
             }
             val stored = ok && BackupPrefs.setRecoveryKey(app, key)
+            pdfOnPhone = ok && pl.sinusoide.sinuschat.util.KeyPdf.saved(app, uri)
             AppExecutor.main {
                 AnonAccount.creating = false
                 if (!isAdded) return@main
@@ -328,16 +330,30 @@ class EmailInputFragment : Fragment() {
                 setBusy(false)
                 if (r == AnonAccount.Result.Ok) {
                     errorText.visibility = View.INVISIBLE
-                    secure(false)
-                    (activity as? SetupActivity)?.navigateTo(ProfileSetupFragment().apply {
-                        arguments = Bundle().apply { putString("email", AnonAccount.idFor(key)) }
-                    })
+                    if (pdfOnPhone) pdfNotice { toProfile(key) } else toProfile(key)
                 } else {
                     showNote(getString(R.string.anon_failed), error = true)
                     if (keySaved) btnNext.text = getString(R.string.anon_retry)
                 }
             }
         }
+    }
+
+    private fun toProfile(key: RecoveryKey) {
+        if (!isAdded) return
+        secure(false)
+        (activity as? SetupActivity)?.navigateTo(ProfileSetupFragment().apply {
+            arguments = Bundle().apply { putString("email", AnonAccount.idFor(key)) }
+        })
+    }
+
+    private fun pdfNotice(onDone: () -> Unit) {
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(requireContext(), R.style.Theme_SinusChat_Dialog)
+            .setTitle(R.string.key_pdf_title)
+            .setMessage(getString(R.string.key_pdf_text_account) + "\n\n" + getString(R.string.key_pdf_where))
+            .setPositiveButton(R.string.understand, null)
+            .setOnDismissListener { onDone() }
+            .show()
     }
 
     private fun setBusy(busy: Boolean, message: String? = null) {

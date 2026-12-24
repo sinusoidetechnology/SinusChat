@@ -131,7 +131,7 @@ class CallsFragment : Fragment() {
 
     private fun observeCalls() {
         val ctx = context ?: return
-        if (DbKeyManager.isEnabled(ctx) && DbKeyManager.cachedKey() == null) return
+        if (DbKeyManager.isClosed()) return
 
         val dao = SinusChatDatabase.getInstance(ctx).callDao()
         dao.observeAll().observe(viewLifecycleOwner) { calls ->

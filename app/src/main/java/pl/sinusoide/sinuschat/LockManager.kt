@@ -6,12 +6,17 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import pl.sinusoide.sinuschat.setup.SetupActivity
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import java.security.MessageDigest
 
 object LockManager {
 
     @Volatile var sessionUnlocked = false
+        private set
+
+    fun markUnlocked() {
+        sessionUnlocked = true
+    }
 
     private const val KEY_RELOCK = "relock_after_ms"
     private const val RELOCK_DEFAULT = 30_000L
@@ -82,7 +87,7 @@ object LockManager {
     private const val MAX_ATTEMPTS = 10
 
     private fun prefs(ctx: Context): SharedPreferences =
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        ctx.sealedPrefs(PREFS_NAME)
 
     fun isLockEnabled(ctx: Context): Boolean {
         return hasPin(ctx)
@@ -315,39 +320,6 @@ object LockManager {
 
     fun maxAttempts(): Int = MAX_ATTEMPTS
 
-    fun wipeAllChats(ctx: Context) {
-        pl.sinusoide.sinuschat.decoy.Decoy.wipe(ctx)
-        pl.sinusoide.sinuschat.messenger.PendingLink.clear()
-        pl.sinusoide.sinuschat.util.ChatBubbles.clear(ctx)
-        pl.sinusoide.sinuschat.util.Drafts.wipe(ctx)
-        try {
-            SetupActivity.resetSetup(ctx)
-
-            pl.sinusoide.sinuschat.util.AppExecutor.io {
-                val db = pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(ctx)
-                db.runInTransaction {
-                    db.openHelper.writableDatabase.execSQL("DELETE FROM messages")
-                    db.openHelper.writableDatabase.execSQL("DELETE FROM conversations")
-                }
-
-                pl.sinusoide.sinuschat.network.ApiClient.post(
-                    "/api/conversations/wipe",
-                    org.json.JSONObject(),
-                    ctx
-                )
-            }
-
-            val mediaRoot = java.io.File(ctx.filesDir, "media")
-            if (mediaRoot.exists()) mediaRoot.deleteRecursively()
-            
-            val avatarFile = java.io.File(ctx.filesDir, "my_avatar.jpg")
-            if (avatarFile.exists()) avatarFile.delete()
-
-        } catch (e: Exception) {
-            android.util.Log.e("LockManager", "wipeAllChats failed", e)
-        }
-    }
-
     fun isStrongBiometricAvailable(ctx: Context): Boolean =
         BiometricManager.from(ctx).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
             BiometricManager.BIOMETRIC_SUCCESS
@@ -417,29 +389,13 @@ object LockManager {
         prompt.authenticate(info)
     }
 
-    private const val KS_PIN_MAC = "sinus_pin_mac"
     private const val MAC_PREFIX = "m1:"
     private const val LABEL_PIN = "pin"
     private const val LABEL_DURESS = "duress"
     private const val LABEL_DECOY = "decoy"
 
-    private fun pinMac(label: String, pin: String): String? = try {
-        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!ks.containsAlias(KS_PIN_MAC)) {
-            javax.crypto.KeyGenerator.getInstance(
-                android.security.keystore.KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore"
-            ).apply {
-                init(android.security.keystore.KeyGenParameterSpec.Builder(
-                    KS_PIN_MAC, android.security.keystore.KeyProperties.PURPOSE_SIGN).build())
-            }.generateKey()
-        }
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        mac.init(ks.getKey(KS_PIN_MAC, null) as javax.crypto.SecretKey)
-        MAC_PREFIX + hex(mac.doFinal("$label:$pin".toByteArray(Charsets.UTF_8)))
-    } catch (e: Throwable) {
-        android.util.Log.e("LockManager", "pinMac", e)
-        null
-    }
+    private fun pinMac(label: String, pin: String): String? =
+        pl.sinusoide.sinuschat.crypto.PinTie.mac("$label:$pin".toByteArray(Charsets.UTF_8))?.let { MAC_PREFIX + hex(it) }
 
     private const val SLOW_PREFIX = "p1:"
     private const val SLOW_ROUNDS = 210_000

@@ -3,6 +3,7 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object NetworkSettings {
 
@@ -15,7 +16,7 @@ object NetworkSettings {
     enum class Connection { WIFI, MOBILE, OTHER, NONE }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
 
     fun isWifiOnly(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WIFI_ONLY, true)

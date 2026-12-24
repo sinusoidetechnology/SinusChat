@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object MediaGone {
 
@@ -8,7 +9,7 @@ object MediaGone {
     private const val KEY = "ids"
     private const val MAX = 3000
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.sealedPrefs(PREFS)
 
     fun isGone(context: Context, messageId: String): Boolean =
         messageId.isNotEmpty() && prefs(context).getStringSet(KEY, null)?.contains(messageId) == true

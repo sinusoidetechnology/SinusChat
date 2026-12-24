@@ -83,7 +83,6 @@ object CallNotifier {
             description = ctx.getString(R.string.ringing_priority)
             setSound(null, null)
             enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             setBypassDnd(true)
             setShowBadge(false)
         }
@@ -142,13 +141,19 @@ object CallNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val hidden = CallPrivacy.hidden(ctx)
+        val shownName = if (hidden) ctx.getString(R.string.app_name) else fromName
+        val kind = ctx.getString(if (isVideo) R.string.incoming_video_call else R.string.incoming_voice_call)
+        val decline = NotificationCompat.Action(R.drawable.ic_call_end, ctx.getString(R.string.decline), declinePi)
+        val answer = NotificationCompat.Action(R.drawable.ic_call_answer, ctx.getString(R.string.answer), answerPi)
         val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call_answer)
-            .setContentTitle(fromName)
-            .setContentText(if (isVideo) ctx.getString(R.string.incoming_video_call) else ctx.getString(R.string.incoming_voice_call))
+            .setContentTitle(shownName)
+            .setContentText(kind)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(CallPrivacy.publicVersion(ctx, CHANNEL_ID, R.drawable.ic_call_answer, kind, listOf(decline, answer)))
             .setOngoing(true)
             .setAutoCancel(false)
             .setTimeoutAfter(35_000)
@@ -159,13 +164,13 @@ object CallNotifier {
 
         val face = {
             builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(
-                CallFace.person(ctx, fromHash, fromName), declinePi, answerPi))
+                CallFace.person(ctx, if (hidden) "" else fromHash, shownName), declinePi, answerPi))
         }
         val styled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !silent
         if (styled) face()
         else {
-            builder.addAction(R.drawable.ic_call_end, ctx.getString(R.string.decline), declinePi)
-            builder.addAction(R.drawable.ic_call_answer, ctx.getString(R.string.answer), answerPi)
+            builder.addAction(decline)
+            builder.addAction(answer)
         }
 
         try {
@@ -174,7 +179,7 @@ object CallNotifier {
             Log.w(TAG, "Nie mogę pokazać dzwonka", e)
             pl.sinusoide.sinuschat.util.LinkLog.add(ctx, "call", "powiadomienie o połączeniu odrzucone: ${e.javaClass.simpleName}")
         }
-        if (styled) CallFace.load(app, fromHash, fromName) {
+        if (styled && !hidden) CallFace.load(app, fromHash, fromName) {
             if (ringing[conversationId] === ring && CallActivity.activeConversationId == null) try {
                 face()
                 NotificationManagerCompat.from(app).notify(NOTIF_ID, builder.setOnlyAlertOnce(true).build())
@@ -228,7 +233,10 @@ object CallNotifier {
         val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(if (declined) R.drawable.ic_call_end else R.drawable.ic_call_missed)
             .setContentTitle(label)
-            .setContentText(fromName)
+            .setContentText(if (CallPrivacy.hidden(ctx)) null else fromName)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(CallPrivacy.publicVersion(ctx, CHANNEL_ID,
+                if (declined) R.drawable.ic_call_end else R.drawable.ic_call_missed, label))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)

@@ -13,30 +13,23 @@ object StorageUsage {
 
     private fun mediaRoot(context: Context) = File(context.filesDir, "media")
 
-    private fun shown(context: Context, dir: File) = !pl.sinusoide.sinuschat.decoy.Decoy.hidesMediaDir(context, dir.name)
-
-    fun totalBytes(context: Context): Long {
-        val root = mediaRoot(context)
-        if (!root.exists()) return 0L
-        return root.listFiles { f -> f.isDirectory && shown(context, f) }.orEmpty()
-            .sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-    }
-
-    fun filesLargerThan(context: Context, thresholdBytes: Long = 5L * 1024 * 1024): List<LargeFile> {
-        val root = mediaRoot(context)
-        if (!root.exists()) return emptyList()
-        val out = mutableListOf<LargeFile>()
-        root.listFiles { f -> f.isDirectory && shown(context, f) }?.forEach { dir ->
-            dir.walkTopDown().filter { it.isFile && it.length() >= thresholdBytes }.forEach {
-                out.add(LargeFile(dir.name, it, it.length()))
-            }
+    private fun media(context: Context): Map<String, List<File>> {
+        val owners = MediaManager.owners(context)
+        val all = !pl.sinusoide.sinuschat.crypto.DbKeyManager.isDecoySession()
+        val out = LinkedHashMap<String, ArrayList<File>>()
+        mediaRoot(context).listFiles { f -> f.isDirectory }?.forEach { dir ->
+            val conv = owners[dir.name] ?: if (all) dir.name else return@forEach
+            dir.listFiles()?.filterTo(out.getOrPut(conv) { ArrayList() }) { MediaManager.isStored(it) }
         }
-        return out.sortedByDescending { it.bytes }
+        return out
     }
+
+    fun filesLargerThan(context: Context, thresholdBytes: Long = 5L * 1024 * 1024): List<LargeFile> =
+        media(context).flatMap { (conv, files) ->
+            files.filter { it.length() >= thresholdBytes }.map { LargeFile(conv, it, it.length()) }
+        }.sortedByDescending { it.bytes }
 
     enum class Kind { IMAGE, VIDEO, VOICE, DOCUMENT }
-
-    private const val GLIDE_DIR = "image_manager_disk_cache"
 
     data class KindUsage(val kind: Kind, val count: Int, val bytes: Long)
 
@@ -64,20 +57,18 @@ object StorageUsage {
     }
 
     fun snapshot(context: Context): Snapshot {
-        val root = mediaRoot(context)
         val kindBytes = LongArray(Kind.values().size)
         val kindCount = IntArray(Kind.values().size)
         val convs = mutableListOf<ConvDetail>()
-        root.listFiles { f -> f.isDirectory && shown(context, f) }?.forEach { dir ->
+        for ((conv, files) in media(context)) {
             var bytes = 0L; var count = 0
-            dir.listFiles()?.forEach { f ->
-                if (!f.isFile || f.name == ".nomedia") return@forEach
+            for (f in files) {
                 val len = f.length()
                 val k = kindOf(f).ordinal
                 kindBytes[k] += len; kindCount[k]++
                 bytes += len; count++
             }
-            if (count > 0) convs.add(ConvDetail(dir.name, bytes, count))
+            if (count > 0) convs.add(ConvDetail(conv, bytes, count))
         }
         val kinds = Kind.values().map { KindUsage(it, kindCount[it.ordinal], kindBytes[it.ordinal]) }
         return Snapshot(
@@ -92,7 +83,7 @@ object StorageUsage {
         val cutoff = System.currentTimeMillis() - minAgeMs
         return context.cacheDir.walkTopDown()
             .filter { it.isFile }
-            .filter { !it.name.startsWith("voice_") && it.name != "migration_dec.tmp" }
+            .filter { !it.name.startsWith("voice_") }
             .filter { it.lastModified() < cutoff }
             .toList()
     }
@@ -102,20 +93,13 @@ object StorageUsage {
 
     fun clearCache(context: Context): Long {
         var freed = 0L
-        val glideDir = File(context.cacheDir, GLIDE_DIR)
-        val glideBefore = glideDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        try { com.bumptech.glide.Glide.get(context).clearDiskCache() } catch (_: Exception) {}
-        freed += (glideBefore - glideDir.walkTopDown().filter { it.isFile }.sumOf { it.length() })
-            .coerceAtLeast(0L)
         try {
             for (f in clearableCacheFiles(context, 5 * 60_000L)) {
-                if (f.path.contains("${File.separator}$GLIDE_DIR${File.separator}")) continue
                 val len = f.length()
                 if (f.delete()) freed += len
             }
             context.cacheDir.walkBottomUp()
-                .filter { it.isDirectory && it != context.cacheDir && it.name != GLIDE_DIR &&
-                    it.list()?.isEmpty() == true }
+                .filter { it.isDirectory && it != context.cacheDir && it.list()?.isEmpty() == true }
                 .forEach { it.delete() }
         } catch (_: Exception) {}
         return freed

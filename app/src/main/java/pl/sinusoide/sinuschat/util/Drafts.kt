@@ -29,8 +29,4 @@ object Drafts {
     }
 
     fun clear(ctx: Context, conversationId: String) = save(ctx, conversationId, "")
-
-    fun wipe(ctx: Context) {
-        prefs(ctx)?.edit()?.clear()?.apply()
-    }
 }

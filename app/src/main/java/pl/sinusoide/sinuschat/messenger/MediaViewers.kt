@@ -3,7 +3,6 @@ package pl.sinusoide.sinuschat.messenger
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
-import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -287,7 +286,7 @@ object MediaViewers {
                 onFail(m, file)
                 true
             }
-            v.setVideoURI(Uri.fromFile(file))
+            v.setVideoFile(file)
         }
 
         fun pageFor(position: Int): FrameLayout? =

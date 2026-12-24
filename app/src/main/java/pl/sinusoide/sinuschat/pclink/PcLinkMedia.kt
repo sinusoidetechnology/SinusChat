@@ -18,12 +18,16 @@ import pl.sinusoide.sinuschat.messenger.AttachmentSender
 import pl.sinusoide.sinuschat.messenger.GroupRepository
 import pl.sinusoide.sinuschat.messenger.ReplyLabel
 import pl.sinusoide.sinuschat.messenger.ViewOnceManager
+import pl.sinusoide.sinuschat.crypto.MediaVault
 import pl.sinusoide.sinuschat.crypto.ProfileCrypto
+import pl.sinusoide.sinuschat.crypto.SealedFile
 import pl.sinusoide.sinuschat.util.ContactCache
 import pl.sinusoide.sinuschat.util.FileUploader
 import pl.sinusoide.sinuschat.util.ImagePrep
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import pl.sinusoide.sinuschat.util.VideoThumbs
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -55,7 +59,7 @@ object PcLinkMedia {
         val mime: String,
         val size: Long,
         val file: File,
-        val out: FileOutputStream,
+        val out: SealedFile.Writer,
         val viewOnce: Boolean,
         val original: Boolean
     ) {
@@ -82,7 +86,7 @@ object PcLinkMedia {
         val name = e.attachmentName ?: return 0L
         if (e.type == MessageEntity.TYPE_VOICE) return 0L
         val local = MediaManager.getMediaFile(ctx, e.conversationId, e.id, name)
-        if (local.exists()) return local.length()
+        if (local.exists()) return MediaIo.length(local)
         return VideoThumbs.load(ctx, e.conversationId, e.id)?.sizeBytes ?: 0L
     }
 
@@ -172,7 +176,7 @@ object PcLinkMedia {
     private fun localFile(ctx: Context, msg: MessageEntity): File? {
         val name = msg.attachmentName ?: return null
         val local = MediaManager.getMediaFile(ctx, msg.conversationId, msg.id, name)
-        if (local.exists() && local.length() > 0) return local
+        if (MediaIo.hasContent(local)) return local
         val result = AtomicReference<File?>(null)
         val latch = CountDownLatch(1)
         AttachmentDownloader.fetch(ctx, msg) { file ->
@@ -268,22 +272,17 @@ object PcLinkMedia {
 
     private fun voiceWav(ctx: Context, msg: MessageEntity): ByteArray? {
         if (durationOf(ctx, msg) > MAX_PC_VOICE_MS) return null
-        val cache = MediaManager.voiceCacheFile(ctx, msg.id)
-        if (!cache.exists() || cache.length() == 0L) {
-            val url = msg.fileId ?: return null
-            val part = File(cache.parentFile, cache.name + ".part")
-            if (!FileUploader.downloadVoiceToFile(ctx,
-                    pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(url), msg.fileKey, part)) { part.delete(); return null }
-            if (!part.renameTo(cache)) { part.copyTo(cache, overwrite = true); part.delete() }
-        }
-        return decodeToWav(cache)
+        val url = msg.fileId ?: return null
+        val local = FileUploader.fetchVoiceBlocking(ctx, pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(url),
+            msg.fileKey, msg.conversationId, msg.id) ?: return null
+        return decodeToWav(local)
     }
 
     fun decodeToWav(file: File): ByteArray? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(file.absolutePath)
+            MediaIo.attach(extractor, file)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: return null
@@ -393,7 +392,7 @@ object PcLinkMedia {
         stream(conn, req, name, mime, bytes.size.toLong(), bytes.inputStream(), flag)
 
     private fun streamFile(conn: LinkConnection, req: String, name: String, mime: String, file: File, flag: AtomicBoolean) {
-        file.inputStream().use { stream(conn, req, name, mime, file.length(), it, flag) }
+        MediaIo.open(file).use { stream(conn, req, name, mime, MediaIo.length(file), it, flag) }
     }
 
     private fun stream(conn: LinkConnection, req: String, name: String, mime: String, size: Long, input: InputStream, flag: AtomicBoolean): Boolean {
@@ -429,7 +428,8 @@ object PcLinkMedia {
         val clean = f.name.substringAfterLast('/').substringAfterLast('\\').filter { it >= ' ' }.trim().ifEmpty { "plik" }
         val ext = clean.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" }
         val file = File(uploadDir(ctx), "pc_" + java.util.UUID.randomUUID().toString() + "." + ext)
-        uploads[f.req] = Upload(f.req, f.batch, clean.take(120), f.mime, f.size, file, FileOutputStream(file), f.viewOnce, f.original)
+        val out = SealedFile.Writer(BufferedOutputStream(FileOutputStream(file), 128 * 1024), MediaVault.tempKey, SealedFile.TEMP, MediaVault.NO_ID)
+        uploads[f.req] = Upload(f.req, f.batch, clean.take(120), f.mime, f.size, file, out, f.viewOnce, f.original)
     }
 
     fun uploadChunk(f: LinkFrame.UploadChunk) {
@@ -450,8 +450,9 @@ object PcLinkMedia {
 
     fun uploadEnd(f: LinkFrame.UploadEnd) {
         val u = uploads[f.req] ?: return
-        runCatching { u.out.close() }
-        u.done = !u.failed && u.received == u.size
+        val whole = !u.failed && u.received == u.size
+        val closed = runCatching { if (whole) u.out.finish(); u.out.close() }.isSuccess
+        u.done = whole && closed
         if (!u.done) u.failed = true
     }
 

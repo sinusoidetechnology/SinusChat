@@ -4,12 +4,15 @@ import android.content.Context
 import android.util.Log
 import pl.sinusoide.sinuschat.SiniaFile
 import java.io.File
+import java.io.OutputStream
+import java.util.UUID
 
 object ModelArtifacts {
 
     data class Result(val text: String, val file: SiniaFile?)
 
     private const val TAG = "SiniaArtifacts"
+    const val DIR = "sinia_files"
     private val SLIDE_LINE = Regex("""(?i)(slajd|slide)\s*\d+\s*[:.-]?\s*(.*)""")
     private val BLOCK = Regex("""```[ \t]*([A-Za-z0-9_+#-]*)[ \t]*\r?\n(.*?)```""", RegexOption.DOT_MATCHES_ALL)
 
@@ -22,6 +25,8 @@ object ModelArtifacts {
         "yaml" to "yaml", "yml" to "yml", "bash" to "sh", "sh" to "sh", "shell" to "sh",
         "css" to "css", "html" to "html", "htm" to "html", "markdown" to "md", "md" to "md"
     )
+
+    private fun dir(ctx: Context) = File(ctx.cacheDir, DIR)
 
     fun hideBlocks(raw: String, building: String): String {
         val cut = raw.indexOf("```")
@@ -49,35 +54,31 @@ object ModelArtifacts {
     }
 
     private fun build(ctx: Context, tag: String, body: String, before: String): SiniaFile {
-        val dir = File(ctx.filesDir, "sinia_files").apply { mkdirs() }
         val stamp = System.currentTimeMillis().toString().takeLast(6)
+
+        fun keep(name: String, kind: SiniaFile.Kind, write: (OutputStream) -> Unit): SiniaFile {
+            val out = File(dir(ctx), UUID.randomUUID().toString())
+            MediaIo.sealTemp(out, write)
+            return SiniaFile(name, kind, out.absolutePath, body)
+        }
 
         return when (tag) {
             "pptx", "powerpoint", "prezentacja", "presentation" -> {
                 val name = nameFrom(before, "pptx") ?: "prezentacja_$stamp.pptx"
-                val out = File(dir, name)
-                OfficeFiles.buildPptx(out, slidesFrom(body))
-                SiniaFile(name, SiniaFile.Kind.PPTX, out.absolutePath, body)
+                keep(name, SiniaFile.Kind.PPTX) { OfficeFiles.buildPptx(it, slidesFrom(body)) }
             }
             "docx", "word", "dokument", "document" -> {
                 val name = nameFrom(before, "docx") ?: "dokument_$stamp.docx"
-                val out = File(dir, name)
-                OfficeFiles.buildDocx(out, body.lines())
-                SiniaFile(name, SiniaFile.Kind.DOCX, out.absolutePath, body)
+                keep(name, SiniaFile.Kind.DOCX) { OfficeFiles.buildDocx(it, body.lines()) }
             }
             "xlsx", "excel", "arkusz", "spreadsheet", "csv" -> {
                 val name = nameFrom(before, "xlsx") ?: "arkusz_$stamp.xlsx"
-                val out = File(dir, name)
-                OfficeFiles.buildXlsx(out, rowsFrom(body))
-                SiniaFile(name, SiniaFile.Kind.XLSX, out.absolutePath, body)
+                keep(name, SiniaFile.Kind.XLSX) { OfficeFiles.buildXlsx(it, rowsFrom(body)) }
             }
             else -> {
                 val ext = EXTENSIONS[tag] ?: "txt"
                 val name = nameFrom(before, ext) ?: "sinia_$stamp.$ext"
-                val out = File(dir, name)
-                out.writeText(body)
-                val kind = if (ext == "html") SiniaFile.Kind.HTML else SiniaFile.Kind.CODE
-                SiniaFile(name, kind, out.absolutePath, body)
+                keep(name, if (ext == "html") SiniaFile.Kind.HTML else SiniaFile.Kind.CODE) { it.write(body.toByteArray()) }
             }
         }
     }

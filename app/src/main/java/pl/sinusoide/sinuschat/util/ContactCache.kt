@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object ContactCache {
 
@@ -9,7 +10,7 @@ object ContactCache {
     fun saveName(context: Context, hash: String, name: String) {
         if (name.isEmpty() || hash.isEmpty() || name.startsWith("p1:")) return
         if (BlockList.isBlocked(context, hash) && realName(context, hash) != null) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().putString("n_$hash", name).apply()
     }
 
@@ -17,18 +18,18 @@ object ContactCache {
         getNick(context, hash) ?: realName(context, hash)
 
     fun realName(context: Context, hash: String): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .getString("n_$hash", null)
 
     fun getNick(context: Context, hash: String): String? =
         if (hash.isEmpty()) null
-        else context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        else context.sealedPrefs(PREFS)
             .getString("nick_$hash", null)?.takeIf { it.isNotBlank() }
 
     fun setNick(context: Context, hash: String, nick: String?) {
         if (hash.isEmpty()) return
         val clean = nick?.trim()?.take(MAX_NICK)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().also {
+        context.sealedPrefs(PREFS).edit().also {
             if (clean.isNullOrEmpty()) it.remove("nick_$hash") else it.putString("nick_$hash", clean)
         }.apply()
         context.sendBroadcast(android.content.Intent("pl.sinusoide.sinuschat.REFRESH_CONVERSATIONS")
@@ -43,7 +44,7 @@ object ContactCache {
 
     fun saveAvatarUrl(context: Context, hash: String, url: String?) {
         if (hash.isEmpty() || BlockList.isBlocked(context, hash)) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PREFS)
         val old = prefs.getString("av_$hash", null)
         prefs.edit().also {
             if (!url.isNullOrEmpty()) it.putString("av_$hash", url)
@@ -53,11 +54,11 @@ object ContactCache {
     }
 
     fun storedAvatarUrl(context: Context, hash: String): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("av_$hash", null)
+        context.sealedPrefs(PREFS).getString("av_$hash", null)
 
     fun getAvatarUrl(context: Context, hash: String): String? =
         pl.sinusoide.sinuschat.crypto.ProfileCrypto.displayAvatar(context, hash,
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("av_$hash", null))
+            context.sealedPrefs(PREFS).getString("av_$hash", null))
 
     fun bestName(context: Context, hash: String, freshName: String? = null): String {
         if (BlockList.isBlocked(context, hash)) realName(context, hash)?.let { return getNick(context, hash) ?: it }

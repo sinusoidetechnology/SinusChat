@@ -56,6 +56,7 @@
         android:name=".SinusApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
+        android:allowAudioPlaybackCapture="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"
@@ -156,6 +157,11 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <activity
+            android:name=".StorageBlockedActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
 
         <activity
             android:name=".ScreenLockActivity"
@@ -289,6 +295,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <provider
+            android:name=".util.SealedProvider"
+            android:authorities="${applicationId}.media"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <activity
             android:name=".call.CallActivity"

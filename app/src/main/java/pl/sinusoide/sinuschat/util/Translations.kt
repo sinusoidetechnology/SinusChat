@@ -11,6 +11,7 @@ import com.duckduckgo.translatekit.TranslateKit
 import com.duckduckgo.translatekit.TranslationModel
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.MessageEntity
 import java.io.File
 import java.security.MessageDigest
@@ -51,7 +52,7 @@ object Translations {
         }
     }
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
 
     fun supported(): Boolean =
         Build.VERSION.SDK_INT >= 28 && engine >= 0 &&

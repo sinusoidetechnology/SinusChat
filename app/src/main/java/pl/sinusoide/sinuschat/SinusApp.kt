@@ -30,23 +30,30 @@ class SinusApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
-        if (pl.sinusoide.sinuschat.util.RestartActivity.isRestartProcess()) return
+        if (!pl.sinusoide.sinuschat.util.AppProcess.isMain(this)) return
         pl.sinusoide.sinuschat.ui.TwoPane.install(this)
         val crashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            pl.sinusoide.sinuschat.util.LinkLog.crash(this, e)
+            try {
+                pl.sinusoide.sinuschat.util.LinkLog.crash(this, e)
+                pl.sinusoide.sinuschat.crypto.SealedPrefs.flush()
+            } catch (_: Throwable) {}
             crashHandler?.uncaughtException(t, e)
         }
         ThemeManager.applyNightMode(this)
-        
+
+        pl.sinusoide.sinuschat.decoy.Decoy.adoptFormerNames(this)
         DbKeyManager.dropLegacyBio(this)
         DbKeyManager.initTransparent(this)
-        if (android.os.Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) {
-            pl.sinusoide.sinuschat.util.SafeMode.checkOnStart(this)
-            pl.sinusoide.sinuschat.util.AppExecutor.io { pl.sinusoide.sinuschat.util.LastPreviews.dropOldFile(this) }
-            pl.sinusoide.sinuschat.data.SinusChatDatabase.warmUp(this)
-            if (SetupActivity.isSetupDone(this)) pl.sinusoide.sinuschat.pclink.PcLinkServer.init(this)
+        pl.sinusoide.sinuschat.util.SafeMode.checkOnStart(this)
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            pl.sinusoide.sinuschat.util.LastPreviews.dropOldFile(this)
+            pl.sinusoide.sinuschat.crypto.SealedPrefs.adoptAll(this)
+            pl.sinusoide.sinuschat.decoy.Decoy.keepStandIn(this)
         }
+        pl.sinusoide.sinuschat.data.SinusChatDatabase.warmUp(this)
+        pl.sinusoide.sinuschat.util.MediaUpkeep.start(this)
+        if (SetupActivity.isSetupDone(this)) pl.sinusoide.sinuschat.pclink.PcLinkServer.init(this)
         pl.sinusoide.sinuschat.util.Translations.attach(this)
 
         pl.sinusoide.sinuschat.push.PushManager.initIfFcm(this)
@@ -95,6 +102,7 @@ class SinusApp : Application() {
             override fun onActivityPreCreated(a: Activity, s: Bundle?) { theme(a) }
             override fun onActivityCreated(a: Activity, s: Bundle?) {
                 if (android.os.Build.VERSION.SDK_INT < 29) theme(a)
+                pl.sinusoide.sinuschat.util.PrivacySettings.hideFromRecents(a)
                 pl.sinusoide.sinuschat.util.PrivacySettings.applyAntyView(a)
                 check(a)
             }
@@ -154,6 +162,11 @@ class SinusApp : Application() {
             }
 
             private fun check(a: Activity): Boolean {
+                if (DbKeyManager.isBlocked(a) && !worksWithoutDb(a)) {
+                    StorageBlockedActivity.open(a)
+                    a.finish()
+                    return false
+                }
                 if (exempt(a)) return false
                 LockManager.expireIfIdle(a)
                 val dbLocked = DbKeyManager.needsPinUnlock(a)
@@ -225,8 +238,14 @@ class SinusApp : Application() {
 
     @Volatile private var top: java.lang.ref.WeakReference<Activity>? = null
 
+    private fun worksWithoutDb(a: Activity): Boolean =
+        a is StorageBlockedActivity || a is ScreenLockActivity || a is UpdateActivity ||
+        a is pl.sinusoide.sinuschat.call.IncomingCallActivity ||
+        a is pl.sinusoide.sinuschat.call.CallActivity ||
+        a is pl.sinusoide.sinuschat.call.GroupCallActivity
+
     private fun exempt(a: Activity): Boolean =
-        a is ScreenLockActivity || a is SetupActivity || a is UpdateActivity ||
+        a is StorageBlockedActivity || a is ScreenLockActivity || a is SetupActivity || a is UpdateActivity ||
         a is pl.sinusoide.sinuschat.backup.ExternalExportActivity ||
         a is pl.sinusoide.sinuschat.backup.ExternalImportActivity ||
         a is pl.sinusoide.sinuschat.call.IncomingCallActivity ||

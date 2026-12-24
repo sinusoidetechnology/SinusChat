@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.messenger.MessageListenerService
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.network.WebSocketManager
@@ -69,7 +70,7 @@ object NetReturn {
         if (pl.sinusoide.sinuschat.SinusApp.isForeground) return
         if (MessageListenerService.isRunning && WebSocketManager.isConnected()) return
         if (!ApiClient.isAuthenticated(ctx)) return
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = ctx.sealedPrefs(PREFS)
         val now = System.currentTimeMillis()
         if (now - prefs.getLong(KEY_LAST, 0L) in 0 until MIN_GAP_MS) return
         val waiting = ApiClient.getObject("/api/messages/waiting", ctx)?.optInt("count", -1) ?: -1

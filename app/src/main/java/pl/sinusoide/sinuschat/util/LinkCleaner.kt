@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import android.content.Context
 import okhttp3.Request
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.link.LinkTrackers
 import pl.sinusoide.sinuschat.network.ApiClient
 import java.util.concurrent.TimeUnit
@@ -21,7 +22,7 @@ object LinkCleaner {
     fun remembersYes(ctx: Context) = prefs(ctx).getBoolean(KEY_REMEMBER, false)
     fun rememberYes(ctx: Context) { prefs(ctx).edit().putBoolean(KEY_REMEMBER, true).apply() }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.sealedPrefs(PREFS)
 
     fun urls(text: String): List<String> = LinkTrackers.urls(text)
 

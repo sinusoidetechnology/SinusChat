@@ -35,6 +35,7 @@ import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.CodeHighlighter
 import pl.sinusoide.sinuschat.util.CodeSnippets
 import pl.sinusoide.sinuschat.util.FileIcons
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import java.io.File
 
@@ -88,8 +89,8 @@ object CodePreview {
         CodeHighlighter.language(fileName)?.name?.takeIf { it.isNotEmpty() } ?: ctx.getString(R.string.code_plain)
 
     private fun readHead(file: File, cap: Int): ByteArray? = try {
-        file.inputStream().use { input ->
-            val buf = ByteArray(minOf(cap.toLong(), file.length()).toInt().coerceAtLeast(0))
+        MediaIo.open(file).use { input ->
+            val buf = ByteArray(minOf(cap.toLong(), MediaIo.length(file)).toInt().coerceAtLeast(0))
             var off = 0
             while (off < buf.size) {
                 val n = input.read(buf, off, buf.size - off)
@@ -101,7 +102,7 @@ object CodePreview {
     } catch (_: Exception) { null }
 
     private fun countLines(file: File, bytes: ByteArray): Int {
-        if (file.length() > bytes.size) return -1
+        if (MediaIo.length(file) > bytes.size) return -1
         if (bytes.isEmpty()) return 0
         var n = bytes.count { it == '\n'.code.toByte() }
         if (bytes.last() != '\n'.code.toByte()) n++
@@ -175,7 +176,7 @@ object CodePreview {
 
     private fun linesLabel(ctx: Context, file: File, loaded: Loaded): String =
         if (loaded.totalLines >= 0) ctx.resources.getQuantityString(R.plurals.code_lines, loaded.totalLines, loaded.totalLines)
-        else MediaManager.formatSize(file.length())
+        else MediaManager.formatSize(MediaIo.length(file))
 
     private fun iconButton(ctx: Context, icon: Int, tint: Int, desc: String, sizeDp: Int, padDp: Int, onClick: () -> Unit) =
         ImageView(ctx).apply {
@@ -402,7 +403,7 @@ object CodePreview {
     }
 
     fun showViewer(activity: Activity, file: File, fileName: String, onSave: (() -> Unit)? = null) {
-        val size = MediaManager.formatSize(file.length())
+        val size = MediaManager.formatSize(MediaIo.length(file))
         viewer(activity, fileName, languageLabel(activity, fileName) + "  ·  " + size, onSave,
             load = { dark -> load(file, fileName, inline = false, dark = dark) },
             subtitle = { loaded ->

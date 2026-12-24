@@ -1,13 +1,10 @@
 package pl.sinusoide.sinuschat
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -46,12 +43,6 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
         val action = onAuthSuccess
         onAuthSuccess = null
         if (result.resultCode == RESULT_OK) action?.invoke()
-    }
-
-    private val migrationReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            runOnUiThread { refresh() }
-        }
     }
 
     private var cBg = 0; private var cSurface = 0; private var cCard = 0
@@ -104,25 +95,12 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
         cYellow = 0xFFE0A030.toInt()
 
         buildUi()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(migrationReceiver,
-                IntentFilter("pl.sinusoide.sinuschat.DB_MIGRATION_STATUS_CHANGED"), RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(migrationReceiver, IntentFilter("pl.sinusoide.sinuschat.DB_MIGRATION_STATUS_CHANGED"))
-        }
     }
 
     override fun onResume() {
         super.onResume()
         if (!LockManager.hasPin(this)) { finish(); return }
         refresh()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        try { unregisterReceiver(migrationReceiver) } catch (_: Exception) {}
     }
 
     private fun buildUi() {
@@ -404,11 +382,8 @@ class ScreenLockSettingsActivity : AppCompatActivity() {
         val dbEncrypted = DbCrypto.isDbEncrypted(this) || !DbCrypto.dbExists(this)
         val keyEnabled = DbKeyManager.isEnabled(this)
         val migrationError = DbKeyManager.getMigrationError(this)
-        val migrating = DbKeyManager.isMigrating(this)
         val e2e = E2EManager.encryptionStatus(this)
         val (icon, color, title, desc) = when {
-            migrating -> Quad(R.drawable.ic_clock, cAccent, getString(R.string.lock_enc_title_migrating),
-                getString(R.string.enc_status_migrating))
             migrationError != null -> Quad(R.drawable.ic_encryptionerror, cYellow, getString(R.string.lock_enc_title_error),
                 getString(R.string.enc_status_error, migrationError))
             keyEnabled && !dbEncrypted -> Quad(R.drawable.ic_encryptionerror, cYellow, getString(R.string.lock_enc_title_error),

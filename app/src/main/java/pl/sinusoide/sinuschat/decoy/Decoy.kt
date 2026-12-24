@@ -8,9 +8,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.LockManager
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.MediaVault
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import pl.sinusoide.sinuschat.util.AppExecutor
+import java.io.File
+import java.io.RandomAccessFile
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -29,6 +33,9 @@ object Decoy {
     private const val L_REAL = "SinusChat decoy key v1"
     private const val L_SET = "SinusChat decoy set v1"
     private const val SYNC_GAP_MS = 60_000L
+    private const val FORMER_DB = "sinuschat_decoy.db"
+    private const val PAGE = 4096
+    private const val SALT = 16
     private val EPHEMERAL = setOf("presence", "typing", "typing_stop", "pong", "read_receipt_live")
 
     @Volatile private var ids: Set<String> = emptySet()
@@ -36,7 +43,50 @@ object Decoy {
 
     val active: Boolean get() = DbKeyManager.isDecoySession()
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
+
+    fun adoptFormerNames(ctx: Context) {
+        val from = ctx.getDatabasePath(FORMER_DB)
+        if (from.exists()) {
+            val to = ctx.getDatabasePath(SinusChatDatabase.DECOY_NAME)
+            if (to.exists()) ctx.deleteDatabase(SinusChatDatabase.DECOY_NAME)
+            for (end in listOf("-journal", "-wal", "-shm", "")) {
+                val part = File(from.path + end)
+                if (part.exists() && !part.renameTo(File(to.path + end))) Log.w(TAG, "Zmiana nazwy bazy nieudana")
+            }
+        }
+        DecoyVault.adoptFormerDir(ctx)
+    }
+
+    fun keepStandIn(ctx: Context, refresh: Boolean = false) {
+        val app = ctx.applicationContext
+        if (!SetupActivity.isSetupDone(app)) return
+        synchronized(DecoyVault) {
+            DecoyVault.keepDir(app)
+            if (active || isConfigured(app) || prefs(app).contains(K_REAL)) return
+            val file = app.getDatabasePath(SinusChatDatabase.DECOY_NAME)
+            if (file.exists() && !refresh) return
+            val rnd = SecureRandom()
+            try {
+                file.parentFile?.mkdirs()
+                RandomAccessFile(file, "rw").use { f ->
+                    val page = ByteArray(PAGE)
+                    val had = (f.length() / PAGE).toInt()
+                    val pages = if (had > 0) had else 24 + rnd.nextInt(40)
+                    for (i in 0 until pages) {
+                        if (had > 0 && i > 0 && rnd.nextInt(4) != 0) continue
+                        rnd.nextBytes(page)
+                        val skip = if (had > 0 && i == 0) SALT else 0
+                        f.seek(i.toLong() * PAGE + skip)
+                        f.write(page, skip, PAGE - skip)
+                    }
+                    f.setLength(pages.toLong() * PAGE)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Drugi plik bazy: ${e.javaClass.simpleName}")
+            }
+        }
+    }
 
     fun isConfigured(ctx: Context): Boolean = prefs(ctx).contains(K_WRAP) && LockManager.hasDecoyPin(ctx)
 
@@ -47,13 +97,6 @@ object Decoy {
         val me = SetupActivity.getUserPhoneHash(ctx)
         val now = runCatching { pl.sinusoide.sinuschat.util.AccountMove.currentConvId(ctx, convId, me) }.getOrDefault(convId)
         return now !in set
-    }
-
-    private val unsafe = Regex("[^A-Za-z0-9_-]")
-
-    fun hidesMediaDir(ctx: Context, dirName: String): Boolean {
-        if (!active) return false
-        return ids.none { it.replace(unsafe, "_") == dirName }
     }
 
     fun filter(ctx: Context, arr: JSONArray?): JSONArray? {
@@ -114,6 +157,7 @@ object Decoy {
     }
 
     private fun syncDown(app: Context, key: ByteArray, set: Set<String>): Boolean {
+        MediaVault.syncDecoy(app, key, set)
         if (prefs(app).getBoolean(K_DIRTY, false)) return false
         val ok = DecoySync.mainToDecoy(app, key, set)
         if (ok) prefs(app).edit().putLong(K_SYNCED, System.currentTimeMillis()).commit()
@@ -137,6 +181,7 @@ object Decoy {
             if (!DecoyVault.ensureKeys(app)) return false
             val wrap = DbKeyManager.wrapWithPin(key, pin)
             if (!DecoySync.mainToDecoy(app, key, chosen)) return false
+            MediaVault.syncDecoy(app, key, chosen)
             val ok = prefs(app).edit()
                 .putString(K_WRAP, wrap)
                 .putString(K_REAL, real)
@@ -191,8 +236,7 @@ object Decoy {
     }
 
     private fun dropPrefs(app: Context) {
-        prefs(app).edit().clear().commit()
-        java.io.File(app.dataDir, "shared_prefs/$PREFS.xml").delete()
+        pl.sinusoide.sinuschat.crypto.SealedPrefs.delete(app, PREFS)
     }
 
     fun disable(ctx: Context): Boolean {
@@ -203,20 +247,13 @@ object Decoy {
             LockManager.removeDecoyPin(app)
             dropPrefs(app)
             deleteDb(app)
+            MediaVault.dropDecoy(app)
             ids = emptySet()
+            keepStandIn(app)
         }
         DecoyVault.retireIfUnused(app)
         pl.sinusoide.sinuschat.util.ShareTargets.request(app)
         return true
-    }
-
-    fun wipe(ctx: Context) {
-        val app = ctx.applicationContext
-        ids = emptySet()
-        LockManager.removeDecoyPin(app)
-        dropPrefs(app)
-        deleteDb(app)
-        DecoyVault.wipe(app)
     }
 
     private fun deleteDb(app: Context) {
@@ -227,6 +264,7 @@ object Decoy {
         val app = ctx.applicationContext
         val wrap = prefs(app).getString(K_WRAP, null) ?: return false
         val key = DbKeyManager.unwrapWithPin(wrap, pin) ?: return false
+        if (!DbKeyManager.isTied(wrap)) runCatching { prefs(app).edit().putString(K_WRAP, DbKeyManager.wrapWithPin(key, pin)).commit() }
         val set = openSet(key, prefs(app).getString(K_SET, null)).orEmpty()
         if (DbKeyManager.realKey() != null) {
             mergeIfDirty(app)
@@ -256,7 +294,14 @@ object Decoy {
         if (active) return
         ids = emptySet()
         mergeIfDirty(app)
-        if (isConfigured(app)) DecoyVault.ensureKeys(app)
+        if (isConfigured(app)) {
+            DecoyVault.ensureKeys(app)
+            if (!MediaVault.hasDecoy(app)) realDecoyKey(app)?.let { key ->
+                try { MediaVault.syncDecoy(app, key, openSet(key, prefs(app).getString(K_SET, null)).orEmpty()) }
+                finally { key.fill(0) }
+            }
+        }
+        pl.sinusoide.sinuschat.util.MediaUpkeep.unlocked(app)
         if (DecoyVault.count(app) > 0) pl.sinusoide.sinuschat.messenger.MessageListenerService.pollNow(app)
     }
 
@@ -271,11 +316,12 @@ object Decoy {
 
     fun onBackground(ctx: Context) {
         val app = ctx.applicationContext
-        if (active || DbKeyManager.realKey() == null || !isConfigured(app)) return
+        if (active || DbKeyManager.realKey() == null) return
         val now = SystemClock.elapsedRealtime()
         if (lastSync != 0L && now - lastSync < SYNC_GAP_MS) return
         lastSync = now
         AppExecutor.io {
+            if (!isConfigured(app)) { keepStandIn(app, refresh = true); return@io }
             mergeIfDirty(app)
             DecoyVault.ensureKeys(app)
             val key = realDecoyKey(app) ?: return@io

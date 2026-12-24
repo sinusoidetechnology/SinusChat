@@ -1,14 +1,16 @@
 package pl.sinusoide.sinuschat.crypto
 
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.util.Base64
 import android.util.Log
 import pl.sinusoide.sinuschat.util.RecoveryKey
+import java.io.File
+import java.io.IOException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -51,15 +53,19 @@ object DbKeyManager {
     private const val RK_LABEL = "SinusChat db unlock v1"
     private const val K_STRONGBOX = "strongbox"
     private const val K_MIGRATION_ERROR = "migration_error"
-    private const val K_IS_MIGRATING = "is_migrating"
     private const val K_IS_TRANSPARENT = "is_transparent"
     private const val K_FAST_NO_PIN = "no_pin_fast"
+    private const val K_PIN_TIED = "pin_tied"
+    private const val TIED = "t1."
 
     private const val PBKDF2_ITERS = 210_000
     private const val GCM_TAG_BITS = 128
     private const val DB_KEY_LEN = 32
     private const val SALT_LEN = 16
     private const val GCM_IV_LEN = 12
+    private const val OPEN_TRIES = 4
+    private const val OPEN_WAIT_MS = 120L
+    private const val REOPEN_GAP_MS = 30_000L
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -69,54 +75,100 @@ object DbKeyManager {
 
     fun needsPinUnlock(ctx: Context): Boolean = isEnabled(ctx) && cachedKey() == null && !isTransparent(ctx)
 
+    fun isClosed(): Boolean = cachedKey() == null
+
+    fun isBlocked(ctx: Context): Boolean = isClosed() && (!isEnabled(ctx) || isTransparent(ctx))
+
+    @Volatile internal var trouble = DbSwap.Trouble.NONE
+        private set
+
     fun getMigrationError(ctx: Context): String? = prefs(ctx).getString(K_MIGRATION_ERROR, null)
 
     fun setMigrationError(ctx: Context, error: String?) {
         prefs(ctx).edit().putString(K_MIGRATION_ERROR, error).apply()
     }
 
-    fun isMigrating(ctx: Context): Boolean = prefs(ctx).getBoolean(K_IS_MIGRATING, false)
-
-    fun setMigrating(ctx: Context, migrating: Boolean) {
-        prefs(ctx).edit().putBoolean(K_IS_MIGRATING, migrating).apply()
-        ctx.sendBroadcast(Intent("pl.sinusoide.sinuschat.DB_MIGRATION_STATUS_CHANGED"))
-    }
-
+    @Synchronized
     fun initTransparent(ctx: Context): ByteArray? {
-        if (isEnabled(ctx)) return if (isTransparent(ctx)) unlockTransparent(ctx) else null
-        return try {
-            val dbKey = ByteArray(DB_KEY_LEN).also { SecureRandom().nextBytes(it) }
-            val dbFile = ctx.getDatabasePath("sinuschat_messages.db")
-            if (dbFile.exists() && DbCrypto.isDbEncrypted(ctx)) {
-                Log.w(TAG, "initTransparent: zaszyfrowana baza bez klucza — usuwam")
-                for (f in listOf(dbFile, java.io.File(dbFile.path + "-wal"), java.io.File(dbFile.path + "-shm"))) {
-                    if (f.exists()) f.delete()
-                }
-            }
-            if (dbFile.exists() && !DbCrypto.isDbEncrypted(ctx)) {
-                if (!DbCrypto.encryptExisting(ctx, dbKey)) {
-                    Log.e(TAG, "initTransparent: nie udało się zaszyfrować istniejącej bazy — ponowię przy następnym starcie")
-                    dbKey.fill(0)
-                    return null
-                }
-            }
-            val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
-            storeWrapped(ctx, dbKey, "", salt)
-            setReal(dbKey)
-            syncUnlockCopiesAsync(ctx)
-            dbKey
+        sessionKey?.let { return it }
+        val enabled = isEnabled(ctx)
+        if (enabled && !isTransparent(ctx)) return null
+        val key = try {
+            if (enabled) openTransparent(ctx) else createTransparent(ctx)
         } catch (e: Throwable) {
-            Log.e(TAG, "initTransparent failed", e); null
-        }
+            Log.e(TAG, "initTransparent failed", e)
+            trouble = DbSwap.Trouble.BUSY
+            null
+        } ?: return null
+        return if (adopt(ctx, key)) key else null
     }
 
-    private fun unlockTransparent(ctx: Context): ByteArray? {
-        val key = unlock(ctx, "")
-        if (key != null) {
-            setReal(key)
-            syncUnlockCopiesAsync(ctx)
+    private fun openTransparent(ctx: Context): ByteArray? {
+        var gone = 0
+        for (n in 0 until OPEN_TRIES) {
+            if (n > 0) try { Thread.sleep(OPEN_WAIT_MS * n) } catch (_: InterruptedException) {}
+            unlock(ctx, "")?.let { return it }
+            if (isKeyGone()) gone++
+        }
+        trouble = if (gone == OPEN_TRIES) DbSwap.Trouble.LOST else DbSwap.Trouble.BUSY
+        return null
+    }
+
+    private fun isKeyGone(): Boolean = try {
+        !KeyStore.getInstance(ANDROID_KS).apply { load(null) }.containsAlias(KS_ALIAS)
+    } catch (_: Throwable) { false }
+
+    private fun createTransparent(ctx: Context): ByteArray? {
+        if (isKeyOnDisk(ctx)) {
+            Log.e(TAG, "Plik klucza bazy istnieje, ale nie dał się wczytać")
+            trouble = DbSwap.Trouble.BUSY
+            return null
+        }
+        val key = ByteArray(DB_KEY_LEN).also { SecureRandom().nextBytes(it) }
+        fun store() = storeWrapped(ctx, key, "", ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) })
+        DbCrypto.dropWithoutKey(ctx)
+        try { store() } catch (e: Throwable) {
+            Log.w(TAG, "Klucz bazy bez StrongBox: ${e.message}")
+            withoutStrongBox = true
+            KeyStore.getInstance(ANDROID_KS).apply { load(null) }.deleteEntry(KS_ALIAS)
+            store()
         }
         return key
+    }
+
+    private fun isKeyOnDisk(ctx: Context): Boolean = try {
+        listOf("$PREFS.xml", "$PREFS.xml.bak").map { File(ctx.dataDir, "shared_prefs/$it") }
+            .any { it.isFile && "name=\"$K_BLOB\"" in it.readText() }
+    } catch (_: Exception) { false }
+
+    @Synchronized
+    private fun adopt(ctx: Context, key: ByteArray): Boolean {
+        trouble = DbCrypto.ensureEncrypted(ctx, key)
+        if (trouble != DbSwap.Trouble.NONE) {
+            key.fill(0)
+            return false
+        }
+        setReal(key)
+        syncUnlockCopiesAsync(ctx)
+        return true
+    }
+
+    @Volatile private var reopenedAt = 0L
+
+    fun reopen(ctx: Context): Boolean {
+        if (!isBlocked(ctx)) return !isClosed()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (reopenedAt != 0L && now - reopenedAt < REOPEN_GAP_MS) return false
+        reopenedAt = now
+        return initTransparent(ctx) != null
+    }
+
+    @Synchronized
+    fun startFresh(ctx: Context): Boolean {
+        if (!isBlocked(ctx)) return false
+        DbCrypto.dropAll(ctx)
+        wipe(ctx)
+        return initTransparent(ctx) != null
     }
 
     private val OAEP = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
@@ -205,14 +257,13 @@ object DbKeyManager {
     }
 
     fun unlockWithBiometricCipher(ctx: Context, cipher: Cipher): Boolean {
+        trouble = DbSwap.Trouble.NONE
         val p = prefs(ctx)
         return try {
             val rsa = p.getString(K_BLOB_BIO_PQ, null)?.let { ksOpen(fromBase64(it)) }
                 ?: p.getString(K_BLOB_BIO_RSA, null)?.let { fromBase64(it) }
                 ?: return false
-            setReal(cipher.doFinal(rsa))
-            syncUnlockCopiesAsync(ctx)
-            true
+            adopt(ctx, cipher.doFinal(rsa))
         } catch (e: Throwable) {
             Log.e(TAG, "unlockWithBiometricCipher", e); false
         }
@@ -236,6 +287,7 @@ object DbKeyManager {
     }
 
     fun unlockWithRecoveryKey(ctx: Context, rk: RecoveryKey): Boolean {
+        trouble = DbSwap.Trouble.NONE
         return try {
             val p = prefs(ctx)
             val blob = fromBase64(p.getString(K_BLOB_RK, null) ?: return false)
@@ -243,15 +295,23 @@ object DbKeyManager {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(rk.proof(RK_LABEL, salt), "AES"),
                 GCMParameterSpec(GCM_TAG_BITS, blob.copyOfRange(0, GCM_IV_LEN)))
-            setReal(cipher.doFinal(blob.copyOfRange(GCM_IV_LEN, blob.size)))
-            syncUnlockCopiesAsync(ctx)
-            true
+            adopt(ctx, cipher.doFinal(blob.copyOfRange(GCM_IV_LEN, blob.size)))
         } catch (e: AEADBadTagException) { false }
         catch (e: Throwable) { Log.e(TAG, "unlockWithRecoveryKey", e); false }
     }
 
-    fun seal(label: String, plain: ByteArray): String? {
-        val key = sessionKey ?: return null
+    fun seal(label: String, plain: ByteArray): String? = sealWith(sessionKey, label, plain)
+
+    fun unseal(label: String, sealed: String): ByteArray? = openWith(sessionKey, label, sealed)
+
+    fun sealUnder(key: ByteArray, label: String, plain: ByteArray): String? = sealWith(key, label, plain)
+
+    fun sealForSession(label: String, plain: ByteArray): String? = sealWith(cachedKey(), label, plain)
+
+    fun openForSession(label: String, sealed: String): ByteArray? = openWith(cachedKey(), label, sealed)
+
+    private fun sealWith(key: ByteArray?, label: String, plain: ByteArray): String? {
+        if (key == null) return null
         return try {
             val iv = ByteArray(GCM_IV_LEN).also { SecureRandom().nextBytes(it) }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -260,8 +320,8 @@ object DbKeyManager {
         } catch (e: Throwable) { Log.e(TAG, "seal", e); null }
     }
 
-    fun unseal(label: String, sealed: String): ByteArray? {
-        val key = sessionKey ?: return null
+    private fun openWith(key: ByteArray?, label: String, sealed: String): ByteArray? {
+        if (key == null) return null
         return try {
             val raw = fromBase64(sealed)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -317,17 +377,6 @@ object DbKeyManager {
     private fun b64(x: ByteArray) = toBase64(x)
     private fun b64(x: String) = fromBase64(x)
 
-    fun setUp(ctx: Context, pin: String): ByteArray? {
-        return try {
-            val dbKey = ByteArray(DB_KEY_LEN).also { SecureRandom().nextBytes(it) }
-            val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
-            storeWrapped(ctx, dbKey, pin, salt)
-            dbKey
-        } catch (e: Throwable) {
-            Log.e(TAG, "setUp failed", e); null
-        }
-    }
-
     fun unlock(ctx: Context, pin: String): ByteArray? {
         return try {
             val p = prefs(ctx)
@@ -350,28 +399,20 @@ object DbKeyManager {
             if (pin.isEmpty() && p.getBoolean(K_FAST_NO_PIN, false)) {
                 try { return open(noPinKey(salt)) } catch (_: AEADBadTagException) {}
             }
+            val tied = p.getBoolean(K_PIN_TIED, false)
             val key = try {
-                open(deriveKp(pin, salt))
+                val kp = deriveKp(pin, salt)
+                open(if (tied) PinTie.tie(kp) ?: return null else kp)
             } catch (e: AEADBadTagException) {
                 if (pin.isEmpty()) open(deriveRaw("", salt)) else throw e
             }
-            if (pin.isEmpty() && p.getBoolean(K_IS_TRANSPARENT, false)) {
-                try { storeWrapped(ctx, key, "", ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }) }
-                catch (e: Throwable) { Log.w(TAG, "Szybkie odblokowanie bez PIN-u nie zapisane", e) }
+            if (if (pin.isEmpty()) p.getBoolean(K_IS_TRANSPARENT, false) else !tied) {
+                try { storeWrapped(ctx, key, pin, ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }) }
+                catch (e: Throwable) { Log.w(TAG, "Nowe zapakowanie klucza nie zapisane", e) }
             }
             key
         } catch (e: AEADBadTagException) { null }
         catch (e: Throwable) { Log.e(TAG, "unlock failed", e); null }
-    }
-
-    fun rewrapPin(ctx: Context, oldPin: String, newPin: String): Boolean {
-        val dbKey = unlock(ctx, oldPin) ?: return false
-        return try {
-            val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
-            storeWrapped(ctx, dbKey, newPin, salt)
-            true
-        } catch (e: Throwable) { Log.e(TAG, "rewrapPin failed", e); false }
-        finally { dbKey.fill(0) }
     }
 
     fun wipe(ctx: Context) {
@@ -381,11 +422,15 @@ object DbKeyManager {
             if (ks.containsAlias(KS_ALIAS_BIO)) ks.deleteEntry(KS_ALIAS_BIO)
             if (ks.containsAlias(KS_ALIAS_BIO_RSA)) ks.deleteEntry(KS_ALIAS_BIO_RSA)
         } catch (e: Throwable) { Log.e(TAG, "wipe ks failed", e) }
-        prefs(ctx).edit().clear().apply()
+        prefs(ctx).edit().clear().commit()
     }
 
     private fun storeWrapped(ctx: Context, dbKey: ByteArray, pin: String, salt: ByteArray) {
-        val kp = if (pin.isEmpty()) noPinKey(salt) else deriveKp(pin, salt)
+        val plainKp = if (pin.isEmpty()) noPinKey(salt) else deriveKp(pin, salt)
+        val tiedKp = if (pin.isEmpty()) null else PinTie.tie(plainKp)
+        if (tiedKp != null && PinTie.tie(plainKp)?.encoded?.contentEquals(tiedKp.encoded) != true)
+            throw IllegalStateException("klucz PIN-u nie jest stały")
+        val kp = tiedKp ?: plainKp
         val pinIv = ByteArray(GCM_IV_LEN).also { SecureRandom().nextBytes(it) }
         val pinCipher = Cipher.getInstance("AES/GCM/NoPadding")
         pinCipher.init(Cipher.ENCRYPT_MODE, kp, GCMParameterSpec(GCM_TAG_BITS, pinIv))
@@ -398,16 +443,33 @@ object DbKeyManager {
         ksCipher.init(Cipher.ENCRYPT_MODE, ksKey)
         val ksIv = ksCipher.iv
         val blob = ksCipher.doFinal(pinBlob)
+        if (!ksOpen(ksIv + blob).contentEquals(pinBlob)) throw IllegalStateException("klucz telefonu nie jest stały")
 
-        prefs(ctx).edit()
+        val p = prefs(ctx)
+        val before = p.all
+        val saved = p.edit()
             .putString(K_SALT, b64(salt))
             .putString(K_KS_IV, b64(ksIv))
             .putString(K_BLOB, b64(blob))
             .putBoolean(K_STRONGBOX, strongBox)
             .putBoolean(K_IS_TRANSPARENT, pin.isEmpty())
             .putBoolean(K_FAST_NO_PIN, pin.isEmpty())
+            .putBoolean(K_PIN_TIED, tiedKp != null)
             .commit()
+        if (saved) return
+        val undo = p.edit()
+        for (k in listOf(K_SALT, K_KS_IV, K_BLOB, K_STRONGBOX, K_IS_TRANSPARENT, K_FAST_NO_PIN, K_PIN_TIED)) {
+            when (val v = before[k]) {
+                is String -> undo.putString(k, v)
+                is Boolean -> undo.putBoolean(k, v)
+                else -> undo.remove(k)
+            }
+        }
+        undo.commit()
+        throw IOException("klucz bazy nie zapisał się na dysku")
     }
+
+    @Volatile private var withoutStrongBox = false
 
     private const val NO_PIN_SECRET = "sinuschat:no-pin"
 
@@ -430,7 +492,7 @@ object DbKeyManager {
     private fun ensureKsKey(): Boolean {
         val ks = KeyStore.getInstance(ANDROID_KS).apply { load(null) }
         if (ks.containsAlias(KS_ALIAS)) return isStrongBoxEntry()
-        val useStrongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val useStrongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !withoutStrongBox
         if (useStrongBox) {
             try { generateKsKey(true); return true }
             catch (e: Throwable) { Log.w(TAG, "StrongBox niedostępny", e) }
@@ -454,7 +516,11 @@ object DbKeyManager {
         return (ks.getEntry(KS_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
     }
 
-    private fun isStrongBoxEntry(): Boolean = false
+    private fun isStrongBoxEntry(): Boolean = try {
+        val key = loadKsKey()
+        val info = SecretKeyFactory.getInstance(key!!.algorithm, ANDROID_KS).getKeySpec(key, KeyInfo::class.java) as KeyInfo
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
+    } catch (_: Throwable) { false }
 
     @Volatile private var sessionKey: ByteArray? = null
     @Volatile private var decoyKey: ByteArray? = null
@@ -471,6 +537,7 @@ object DbKeyManager {
         sessionKey?.fill(0)
         sessionKey = null
         decoyKey = key.copyOf()
+        MediaVault.forget()
     }
 
     fun isDecoySession(): Boolean = sessionKey == null && decoyKey != null
@@ -478,30 +545,32 @@ object DbKeyManager {
     fun realKey(): ByteArray? = sessionKey
 
     fun unlockSession(ctx: Context, pin: String): Boolean {
+        trouble = DbSwap.Trouble.NONE
         val k = unlock(ctx, pin) ?: return false
-        setReal(k)
-        syncUnlockCopiesAsync(ctx)
-        return true
+        return adopt(ctx, k)
     }
 
-    fun cacheKey(key: ByteArray) { setReal(key.copyOf()) }
     fun cachedKey(): ByteArray? = sessionKey ?: decoyKey
     fun passphrase(key: ByteArray): String = Base64.encodeToString(key, Base64.NO_WRAP)
-    fun sessionPassphraseBytes(): ByteArray? = cachedKey()?.let { passphrase(it).toByteArray(Charsets.UTF_8) }
 
     fun wrapWithPin(secret: ByteArray, pin: String): String {
         val salt = ByteArray(SALT_LEN).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(GCM_IV_LEN).also { SecureRandom().nextBytes(it) }
+        val kp = deriveKp(pin, salt)
+        val tied = PinTie.tie(kp)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, deriveKp(pin, salt), GCMParameterSpec(GCM_TAG_BITS, iv))
-        return toBase64(salt) + "." + toBase64(ksSeal(iv + c.doFinal(secret)))
+        c.init(Cipher.ENCRYPT_MODE, tied ?: kp, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return (if (tied != null) TIED else "") + toBase64(salt) + "." + toBase64(ksSeal(iv + c.doFinal(secret)))
     }
 
+    fun isTied(stored: String): Boolean = stored.startsWith(TIED)
+
     fun unwrapWithPin(stored: String, pin: String): ByteArray? = try {
-        val salt = fromBase64(stored.substringBefore('.'))
-        val inner = ksOpen(fromBase64(stored.substringAfter('.')))
+        val body = stored.removePrefix(TIED)
+        val inner = ksOpen(fromBase64(body.substringAfter('.')))
+        val kp = deriveKp(pin, fromBase64(body.substringBefore('.')))
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, deriveKp(pin, salt), GCMParameterSpec(GCM_TAG_BITS, inner.copyOfRange(0, GCM_IV_LEN)))
+        c.init(Cipher.DECRYPT_MODE, if (isTied(stored)) PinTie.tie(kp) else kp, GCMParameterSpec(GCM_TAG_BITS, inner.copyOfRange(0, GCM_IV_LEN)))
         c.doFinal(inner.copyOfRange(GCM_IV_LEN, inner.size))
     } catch (e: AEADBadTagException) { null }
     catch (e: Throwable) { Log.e(TAG, "unwrapWithPin", e); null }

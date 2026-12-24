@@ -165,7 +165,7 @@ object VoiceTranscriber {
     private fun decode(file: File): ByteArray? {
         val ex = MediaExtractor()
         try {
-            ex.setDataSource(file.absolutePath)
+            MediaIo.attach(ex, file)
             var track = -1
             var format: MediaFormat? = null
             for (i in 0 until ex.trackCount) {

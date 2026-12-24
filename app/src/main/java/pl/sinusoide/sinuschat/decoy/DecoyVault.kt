@@ -17,6 +17,7 @@ import org.bouncycastle.crypto.params.MLKEMParameters
 import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
 import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -32,7 +33,8 @@ object DecoyVault {
     private const val K_PUB = "pub"
     private const val K_PRIV = "priv"
     private const val L_PRIV = "SinusChat decoy vault v1"
-    private const val DIR = "decoy_vault"
+    private const val DIR = "pending"
+    private const val FORMER_DIR = "decoy_vault"
     private const val MAX_FILES = 5000
     private const val BATCH = 200
     private const val X_LEN = 32
@@ -43,8 +45,20 @@ object DecoyVault {
     private val params: MLKEMParameters get() = MLKEMParameters.ml_kem_1024
     private val seq = AtomicLong()
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.sealedPrefs(PREFS)
     private fun dir(ctx: Context) = File(ctx.applicationContext.filesDir, DIR)
+
+    @Synchronized
+    fun adoptFormerDir(ctx: Context) {
+        val from = File(ctx.filesDir, FORMER_DIR)
+        if (!from.exists()) return
+        val to = dir(ctx).apply { mkdirs() }
+        from.listFiles()?.forEach { it.renameTo(File(to, it.name)) }
+        from.delete()
+    }
+
+    fun keepDir(ctx: Context) { dir(ctx).mkdirs() }
+
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun unb64(s: String): ByteArray? = runCatching { Base64.decode(s, Base64.NO_WRAP) }.getOrNull()
 
@@ -160,15 +174,7 @@ object DecoyVault {
     fun retireIfUnused(ctx: Context) {
         val p = prefs(ctx)
         val unused = !Decoy.isConfigured(ctx) && count(ctx) == 0
-        if (unused) dir(ctx).deleteRecursively()
-        if (p.all.isNotEmpty() && unused) p.edit().clear().commit()
-        if (p.all.isEmpty()) File(ctx.applicationContext.dataDir, "shared_prefs/$PREFS.xml").delete()
-    }
-
-    @Synchronized
-    fun wipe(ctx: Context) {
-        dir(ctx).deleteRecursively()
-        prefs(ctx).edit().clear().commit()
-        File(ctx.applicationContext.dataDir, "shared_prefs/$PREFS.xml").delete()
+        if (unused) dir(ctx).listFiles()?.forEach { it.delete() }
+        if (p.all.isNotEmpty() && unused) pl.sinusoide.sinuschat.crypto.SealedPrefs.delete(ctx, PREFS)
     }
 }

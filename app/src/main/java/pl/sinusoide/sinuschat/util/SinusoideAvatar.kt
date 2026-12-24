@@ -67,7 +67,7 @@ object SinusoideAvatar {
         dir.listFiles()?.forEach { if (it.name.startsWith("sinusoide_")) it.delete() }
         val f = File(dir, "sinusoide_${System.currentTimeMillis()}.png")
         val bmp = render(ctx, name)
-        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        MediaIo.sealTemp(f) { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bmp.recycle()
         f
     } catch (_: Exception) { null }

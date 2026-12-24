@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.messenger
 
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.optStringOrNull
 
 import android.content.Context
@@ -117,19 +118,17 @@ class MessengerFragment : Fragment() {
     private val expiryTick = Runnable {
         val ctx = context ?: return@Runnable
         AppExecutor.io {
-            if (!dbLocked(ctx)) pl.sinusoide.sinuschat.util.DisappearingMessages.sweepExpired(ctx)
+            if (!DbKeyManager.isClosed()) pl.sinusoide.sinuschat.util.DisappearingMessages.sweepExpired(ctx)
             AppExecutor.main { refreshPreviews() }
         }
     }
 
     private val expiryWatcher: () -> Unit = { armExpiry() }
 
-    private fun dbLocked(ctx: Context) = DbKeyManager.isEnabled(ctx) && DbKeyManager.cachedKey() == null
-
     private fun armExpiry() {
         val ctx = context ?: return
         AppExecutor.local {
-            if (!dbLocked(ctx)) scheduleExpiry(SinusChatDatabase.getInstance(ctx).messageDao().nextExpiry(System.currentTimeMillis()))
+            if (!DbKeyManager.isClosed()) scheduleExpiry(SinusChatDatabase.getInstance(ctx).messageDao().nextExpiry(System.currentTimeMillis()))
         }
     }
 
@@ -280,17 +279,17 @@ class MessengerFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
-        requireContext().getSharedPreferences("sinuschat_privacy", android.content.Context.MODE_PRIVATE)
+        requireContext().sealedPrefs("sinuschat_privacy")
             .registerOnSharedPreferenceChangeListener(privacyListener)
-        requireContext().getSharedPreferences("sinuschat_avatar_prefs", android.content.Context.MODE_PRIVATE)
+        requireContext().sealedPrefs("sinuschat_avatar_prefs")
             .registerOnSharedPreferenceChangeListener(avatarColorListener)
     }
 
     override fun onStop() {
         super.onStop()
-        requireContext().getSharedPreferences("sinuschat_privacy", android.content.Context.MODE_PRIVATE)
+        requireContext().sealedPrefs("sinuschat_privacy")
             .unregisterOnSharedPreferenceChangeListener(privacyListener)
-        requireContext().getSharedPreferences("sinuschat_avatar_prefs", android.content.Context.MODE_PRIVATE)
+        requireContext().sealedPrefs("sinuschat_avatar_prefs")
             .unregisterOnSharedPreferenceChangeListener(avatarColorListener)
     }
 
@@ -388,7 +387,7 @@ class MessengerFragment : Fragment() {
             val groupColor = j.optStringOrNull("group_avatar_color") ?: "#5288C1"
 
             val displayName = if (isGroup) {
-                j.optStringOrNull("group_name") ?: getString(R.string.group)
+                j.optStringOrNull("group_name") ?: ctx.getString(R.string.group)
             } else {
                 val freshName = j.optStringOrNull("other_name")
                 ContactCache.bestName(ctx, otherHash, freshName)
@@ -468,18 +467,18 @@ class MessengerFragment : Fragment() {
     }
 
     private fun enrichWithPreviewsSync(ctx: Context, list: List<ConversationItem>): List<ConversationItem> {
-        if (dbLocked(ctx)) return list
+        if (DbKeyManager.isClosed()) return list
         val dao = SinusChatDatabase.getInstance(ctx).messageDao()
         val now = System.currentTimeMillis()
         val enriched = list.map { conv ->
             if (conv.isInvite) {
                 val p = GroupInvites.get(ctx, conv.id)
                 return@map conv.copy(lastMessage = if (p == null) "" else
-                    getString(R.string.group_invite_preview, GroupInvites.inviterName(ctx, p)))
+                    ctx.getString(R.string.group_invite_preview, GroupInvites.inviterName(ctx, p)))
             }
             val last = dao.getLastMessage(conv.id, now)
             val vanished = last == null && pl.sinusoide.sinuschat.util.DisappearingMessages.isEnabled(ctx, conv.id)
-            val text = last?.let { previewText(it) }.orEmpty()
+            val text = last?.let { previewText(ctx, it) }.orEmpty()
             pl.sinusoide.sinuschat.util.LastPreviews.put(conv.id, text, vanished, last?.expiresAtMs)
             conv.copy(lastMessage = text, lastVanished = vanished, lastUntil = last?.expiresAtMs)
         }
@@ -487,15 +486,15 @@ class MessengerFragment : Fragment() {
         return enriched
     }
 
-    private fun previewText(last: MessageEntity): String = when (last.type) {
+    private fun previewText(ctx: Context, last: MessageEntity): String = when (last.type) {
         MessageEntity.TYPE_ATTACHMENT -> {
             val name = last.attachmentName ?: ""
             val isPhoto = PHOTO_EXTS.any { name.lowercase().endsWith(it) } ||
                 name.contains("SinusChat_") || name.contains("location_")
-            if (isPhoto) getString(R.string.photo_cd) else name.ifEmpty { getString(R.string.attachment) }
+            if (isPhoto) ctx.getString(R.string.photo_cd) else name.ifEmpty { ctx.getString(R.string.attachment) }
         }
-        MessageEntity.TYPE_VOICE -> getString(R.string.voice_message)
-        MessageEntity.TYPE_ACCOUNT -> getString(R.string.acct_title)
+        MessageEntity.TYPE_VOICE -> ctx.getString(R.string.voice_message)
+        MessageEntity.TYPE_ACCOUNT -> ctx.getString(R.string.acct_title)
         else -> last.text
     }
 
@@ -910,7 +909,7 @@ class MessengerFragment : Fragment() {
     }
 
     private fun setupGreeting() {
-        val prefs = requireContext().getSharedPreferences("sinuschat_greetings", android.content.Context.MODE_PRIVATE)
+        val prefs = requireContext().sealedPrefs("sinuschat_greetings")
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         val lastDay = prefs.getString("last_day", "")
         var count = prefs.getInt("open_count", 0)

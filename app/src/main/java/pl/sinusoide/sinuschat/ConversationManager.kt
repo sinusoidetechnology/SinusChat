@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
+import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 data class Conversation(
     val id       : String,
@@ -16,14 +18,41 @@ data class Conversation(
 
 object ConversationManager {
 
-    private const val PREFS_NAME  = "sinia_conversations"
-    private const val KEY_LIST    = "conv_list"
+    const val PREFS_NAME = "sinia_conversations"
+    const val KEY_LIST = "conv_list"
+    private const val KEY_REAL = "conv_list_s"
+    private const val KEY_DECOY = "conv_list_d"
+    private const val LABEL = "SinusChat ai history v1"
     private const val MAX_CONVS   = 50
+
+    private fun slot() = if (DbKeyManager.isDecoySession()) KEY_DECOY else KEY_REAL
+
+    @Synchronized
+    fun readRaw(ctx: Context): String? {
+        val p = ctx.sealedPrefs(PREFS_NAME)
+        val open = p.getString(KEY_LIST, null)
+        if (open != null && !DbKeyManager.isDecoySession()) {
+            writeRaw(ctx, open)
+            return open
+        }
+        return p.getString(slot(), null)?.let { DbKeyManager.openForSession(LABEL, it) }?.toString(Charsets.UTF_8)
+    }
+
+    @Synchronized
+    private fun writeRaw(ctx: Context, raw: String) {
+        val e = ctx.sealedPrefs(PREFS_NAME).edit()
+        val sealed = DbKeyManager.sealForSession(LABEL, raw.toByteArray(Charsets.UTF_8))
+        if (sealed == null) {
+            if (!DbKeyManager.isDecoySession()) e.putString(KEY_LIST, raw).apply()
+            return
+        }
+        e.putString(slot(), sealed)
+        if (!DbKeyManager.isDecoySession()) e.remove(KEY_LIST)
+        e.apply()
+    }
 
     fun saveConversation(ctx: Context, id: String, modelId: String, messages: List<ChatMessage>) {
         if (messages.isEmpty()) return
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
         val title = messages.firstOrNull { it.role == ChatMessage.Role.USER }?.text
             ?.take(50) ?: "Rozmowa"
 
@@ -50,7 +79,7 @@ object ConversationManager {
 
         val trimmed = list.take(MAX_CONVS)
         val arr = JSONArray(); trimmed.forEach { arr.put(it) }
-        prefs.edit().putString(KEY_LIST, arr.toString()).apply()
+        writeRaw(ctx, arr.toString())
     }
 
     fun loadAll(ctx: Context, modelId: String? = null): List<Conversation> {
@@ -100,13 +129,11 @@ object ConversationManager {
 
     private fun save(ctx: Context, list: List<JSONObject>) {
         val arr = JSONArray(); list.forEach { arr.put(it) }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(KEY_LIST, arr.toString()).apply()
+        writeRaw(ctx, arr.toString())
     }
 
     private fun loadRawList(ctx: Context): List<JSONObject> {
-        val raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_LIST, null) ?: return emptyList()
+        val raw = readRaw(ctx) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { arr.getJSONObject(it) }

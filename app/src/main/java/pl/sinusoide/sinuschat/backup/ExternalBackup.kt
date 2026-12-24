@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.BackupCrypto
 import pl.sinusoide.sinuschat.util.BackupManager
 import java.io.File
@@ -86,11 +87,11 @@ object ExternalBackup {
     fun pendingRestore(ctx: Context): File? = restoreFile(ctx).takeIf { it.isFile && it.length() > 0 }
 
     fun sourceLabel(ctx: Context): String? =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SOURCE, null)
+        ctx.sealedPrefs(PREFS).getString(KEY_SOURCE, null)
 
     fun clearPending(ctx: Context) {
         restoreFile(ctx).delete()
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_SOURCE).apply()
+        ctx.sealedPrefs(PREFS).edit().remove(KEY_SOURCE).apply()
     }
 
     fun clearInspect(ctx: Context) {
@@ -152,7 +153,7 @@ object ExternalBackup {
             target.delete()
             if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
             if (forRestore) {
-                app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SOURCE, source).apply()
+                app.sealedPrefs(PREFS).edit().putString(KEY_SOURCE, source).apply()
             }
             return header
         } finally {

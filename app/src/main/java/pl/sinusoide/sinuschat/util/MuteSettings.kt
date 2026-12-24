@@ -3,19 +3,20 @@ package pl.sinusoide.sinuschat.util
 import android.content.Context
 import java.text.SimpleDateFormat
 import java.util.*
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object MuteSettings {
 
     private const val PREFS = "sinuschat_mute"
 
     fun setMutedUntil(context: Context, conversationId: String, untilMs: Long) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().putLong("mute_$conversationId", untilMs).apply()
         pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
     }
 
     fun getMutedUntil(context: Context, conversationId: String): Long {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PREFS)
         return try {
             prefs.getLong("mute_$conversationId", 0L)
         } catch (e: Exception) {

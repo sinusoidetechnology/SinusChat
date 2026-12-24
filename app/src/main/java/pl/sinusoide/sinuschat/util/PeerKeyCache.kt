@@ -1,6 +1,7 @@
 package pl.sinusoide.sinuschat.util
 
 import android.content.Context
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object PeerKeyCache {
 
@@ -10,13 +11,13 @@ object PeerKeyCache {
 
     fun getKey(context: Context, hash: String): String? {
         if (hash.isEmpty()) return null
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return context.sealedPrefs(PREFS)
             .getString("k_$hash", null)
     }
 
     fun saveKey(context: Context, hash: String, key: String?): Boolean {
         if (hash.isEmpty() || key.isNullOrEmpty()) return false
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PREFS)
         val previous = prefs.getString("k_$hash", null)
 
         val changed = previous != null && previous != key
@@ -35,7 +36,7 @@ object PeerKeyCache {
                     .setPackage(context.packageName).putExtra("hash", hash))
             } catch (_: Exception) {}
         }
-        if (changed) {
+        if (changed && !SecurityUtils.isRecentKey(context, hash, key)) {
             try {
                 for (gid in GroupRoster.groupsOf(context, hash)) GroupSystemMessages.keyChanged(context, gid, hash, key.hashCode())
             } catch (_: Exception) {}
@@ -46,12 +47,12 @@ object PeerKeyCache {
 
     fun acknowledgeKeyChange(context: Context, hash: String) {
         if (hash.isEmpty()) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().remove("changed_$hash").remove("prevkey_$hash").apply()
     }
 
     fun clear(context: Context, hash: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().remove("k_$hash").remove("t_$hash").apply()
     }
 }

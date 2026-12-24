@@ -46,7 +46,7 @@ object SealedSender {
 
     private fun noteNeedsUpdate(ctx: Context, conv: String, to: String) {
         if (conv.isEmpty() || conv.startsWith("g_") || conv.startsWith("group:")) return
-        val p = ctx.applicationContext.getSharedPreferences("pq_update_notice", Context.MODE_PRIVATE)
+        val p = ctx.applicationContext.sealedPrefs("pq_update_notice")
         val now = System.currentTimeMillis()
         if (now - p.getLong(to, 0L) < 24 * 3600_000L) return
         p.edit().putLong(to, now).apply()
@@ -340,15 +340,15 @@ object SealedSender {
     }
 
     private fun refusedUntil(ctx: Context, to: String): Long =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("r_" + sha(to), 0L)
+        ctx.sealedPrefs(PREFS).getLong("r_" + sha(to), 0L)
 
     private fun refuse(ctx: Context, to: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        ctx.sealedPrefs(PREFS).edit()
             .putLong("r_" + sha(to), System.currentTimeMillis() + 3600_000L).apply()
     }
 
     fun forgetRefusal(ctx: Context, hash: String) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("r_" + sha(hash)).apply()
+        ctx.sealedPrefs(PREFS).edit().remove("r_" + sha(hash)).apply()
     }
 
     fun unseal(ctx: Context, frame: JSONObject): JSONObject? {

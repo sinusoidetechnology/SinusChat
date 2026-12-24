@@ -1,10 +1,8 @@
 package pl.sinusoide.sinuschat.util
 
 import android.app.Activity
-import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import androidx.core.content.IntentCompat
@@ -39,18 +37,13 @@ class RestartActivity : Activity() {
         private const val DB_NAME = "sinuschat_messages.db"
 
         fun restartInto(context: Context, next: Intent, wipeDb: Boolean) {
+            pl.sinusoide.sinuschat.crypto.SealedPrefs.flush()
             context.startActivity(Intent(context, RestartActivity::class.java)
                 .putExtra(EXTRA_NEXT, next)
                 .putExtra(EXTRA_PID, Process.myPid())
                 .putExtra(EXTRA_WIPE_DB, wipeDb)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Process.killProcess(Process.myPid())
-        }
-
-        fun isRestartProcess(): Boolean {
-            val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) Application.getProcessName()
-            else try { File("/proc/self/cmdline").readText().trimEnd('\u0000', ' ', '\n') } catch (_: Exception) { "" }
-            return name.endsWith(":restart")
         }
     }
 }

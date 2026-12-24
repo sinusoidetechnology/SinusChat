@@ -624,7 +624,7 @@ class StorageSettingsActivity : AppCompatActivity() {
                         ?: o.optStringOrNull("avatar_url")?.takeIf { !pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(it) },
                 groupColor = o.optStringOrNull("group_avatar_color") ?: "#5288C1"
             )
-            map[id.replace(Regex("[^A-Za-z0-9_-]"), "_")] = info
+            map[id] = info
         }
         return map
     }

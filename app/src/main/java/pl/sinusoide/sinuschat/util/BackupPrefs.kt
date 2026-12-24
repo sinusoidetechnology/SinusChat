@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object BackupPrefs {
 
@@ -45,7 +46,7 @@ object BackupPrefs {
     const val REMIND_BOTH = 2
 
     private fun prefs(ctx: Context) =
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ctx.applicationContext.sealedPrefs(PREFS)
 
     private fun secret(ctx: Context) = try {
         val app = ctx.applicationContext

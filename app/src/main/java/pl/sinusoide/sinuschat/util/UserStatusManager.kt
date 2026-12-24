@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 
 object UserStatusManager {
@@ -156,7 +157,7 @@ object UserStatusManager {
     private fun touchActiveDay() {
         val ctx = appContext ?: return
         val day = System.currentTimeMillis() / 86_400_000L
-        val prefs = ctx.getSharedPreferences("sinuschat_activity_day", android.content.Context.MODE_PRIVATE)
+        val prefs = ctx.sealedPrefs("sinuschat_activity_day")
         if (prefs.getLong("day", -1L) == day) return
         handler.post {
             if (ApiClient.post("/api/heartbeat", JSONObject().put("touchOnly", true), ctx) != null)
@@ -172,14 +173,14 @@ object UserStatusManager {
             handler.post { writeHeartbeat() }
             return
         }
-        val seen = ctx.getSharedPreferences(SEEN_PREFS, android.content.Context.MODE_PRIVATE).getLong(KEY_SEEN, 0L)
+        val seen = ctx.sealedPrefs(SEEN_PREFS).getLong(KEY_SEEN, 0L)
         if (seen <= 0L) return
         handler.post { ApiClient.post("/api/heartbeat", body(0L, seen), ctx) }
     }
 
     private fun saveSeen(ctx: android.content.Context, at: Long) {
         seenSavedAt = at
-        ctx.getSharedPreferences(SEEN_PREFS, android.content.Context.MODE_PRIVATE).edit().putLong(KEY_SEEN, at).apply()
+        ctx.sealedPrefs(SEEN_PREFS).edit().putLong(KEY_SEEN, at).apply()
     }
 
     private fun body(heartbeatMs: Long, lastSeenMs: Long) = JSONObject()

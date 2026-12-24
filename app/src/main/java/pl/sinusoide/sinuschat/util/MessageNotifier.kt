@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import pl.sinusoide.sinuschat.MainActivity
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.messenger.ChatActivity
 
 object MessageNotifier {
@@ -36,7 +37,7 @@ object MessageNotifier {
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var lastRestoreMs = 0L
 
-    private fun marks(ctx: Context) = ctx.applicationContext.getSharedPreferences(MARKS, Context.MODE_PRIVATE)
+    private fun marks(ctx: Context) = ctx.applicationContext.sealedPrefs(MARKS)
 
     fun markDismissed(context: Context, convId: String) {
         if (convId.isNotEmpty()) marks(context).edit().putLong("d_$convId", System.currentTimeMillis()).apply()
@@ -78,7 +79,7 @@ object MessageNotifier {
         val dao = pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(app).messageDao()
         val m = marks(app)
         val floor = maxOf(System.currentTimeMillis() - RESTORE_WINDOW_MS, m.getLong("all", 0L))
-        val accepted = app.getSharedPreferences("sinuschat_accepted_convs", Context.MODE_PRIVATE)
+        val accepted = app.sealedPrefs("sinuschat_accepted_convs")
         for (convId in dao.getConversationIds()) {
             if (convId.isEmpty() || convId.hashCode() in active) continue
             if (MuteSettings.isMuted(app, convId) || !NotificationPrefs.allowMessage(app, convId)) continue
@@ -119,8 +120,7 @@ object MessageNotifier {
 
     private fun replyAction(context: Context, convId: String, otherHash: String, messageId: String?): NotificationCompat.Action? {
         if (messageId.isNullOrEmpty() || !PrivacySettings.isNotificationReplyEnabled(context)) return null
-        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(context) &&
-            pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) return null
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return null
         val input = androidx.core.app.RemoteInput.Builder(KEY_REPLY_TEXT)
             .setLabel(context.getString(R.string.notif_reply_hint))
             .build()
@@ -362,7 +362,7 @@ object MessageNotifier {
 
     private fun quietFor(context: Context, convId: String): Boolean {
         if (pl.sinusoide.sinuschat.messenger.MessageListenerService.currentlyOpenConversationId == convId) return true
-        val mute = context.getSharedPreferences("sinuschat_mute", Context.MODE_PRIVATE)
+        val mute = context.sealedPrefs("sinuschat_mute")
         val until = try { mute.getLong("mute_$convId", 0L) } catch (_: ClassCastException) {
             if (mute.getBoolean("mute_$convId", false)) Long.MAX_VALUE else 0L
         }

@@ -73,7 +73,7 @@ object ChatThemeSync {
                     val fkey = payload.optString("k")
                     if (fid.isEmpty() || fkey.isEmpty()) return
                     val target = ChatTheme.file(app, conv, ChatTheme.Slot.INCOMING)
-                    if (!FileUploader.downloadDecryptToFile(app, fid, fkey, target) || !isImage(target)) {
+                    if (!FileUploader.downloadDecryptToFile(app, fid, fkey, target, MediaIo::sealForDevice) || !isImage(target)) {
                         target.delete(); return
                     }
                 }
@@ -104,7 +104,7 @@ object ChatThemeSync {
 
     private fun isImage(f: File): Boolean {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, o)
+        MediaIo.decode(f, o)
         return o.outWidth in 1..8000 && o.outHeight in 1..8000
     }
 

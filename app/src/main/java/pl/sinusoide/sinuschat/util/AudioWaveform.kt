@@ -12,11 +12,11 @@ object AudioWaveform {
     private const val TAG = "AudioWaveform"
     const val BAR_COUNT = 46
 
-    fun generate(path: String, barCount: Int = BAR_COUNT): FloatArray? {
+    fun generate(file: java.io.File, barCount: Int = BAR_COUNT): FloatArray? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(path)
+            MediaIo.attach(extractor, file)
             if (extractor.trackCount == 0) return null
 
             var format: MediaFormat? = null

@@ -1,156 +1,117 @@
 package pl.sinusoide.sinuschat.crypto
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.util.Log
+import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.sqlcipher.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import java.io.File
+import java.io.IOException
 
 object DbCrypto {
 
     private const val TAG = "DbCrypto"
-    private const val DB_NAME = "sinuschat_messages.db"
 
-    private fun dbFile(ctx: Context) = ctx.getDatabasePath(DB_NAME)
+    private fun dbFile(ctx: Context) = ctx.getDatabasePath(SinusChatDatabase.MAIN_NAME)
 
     fun dbExists(context: Context): Boolean = dbFile(context).exists()
 
-    fun isDbEncrypted(context: Context): Boolean {
-        val f = dbFile(context)
-        if (!f.exists() || f.length() < 16L) return false
-        return try {
-            val head = ByteArray(16)
-            val n = f.inputStream().use { it.read(head) }
-            if (n < 15) return false
-            String(head, 0, 15, Charsets.US_ASCII) != "SQLite format 3"
-        } catch (e: Throwable) { false }
-    }
-    private fun sidecars(f: File) = listOf(File(f.path + "-wal"), File(f.path + "-shm"))
+    fun isDbEncrypted(context: Context): Boolean = swap(context).isSealed()
 
-    fun encryptExisting(context: Context, dbKey: ByteArray): Boolean {
-        val db = context.getDatabasePath(DB_NAME)
-        val pass = DbKeyManager.passphrase(dbKey)
-        Log.i(TAG, "Starting final migration attempt for ${db.path}")
-        
+    internal fun ensureEncrypted(context: Context, dbKey: ByteArray): DbSwap.Trouble {
+        if (DbSwap.isPlain(dbFile(context))) SinusChatDatabase.reset()
+        var error: String? = null
+        val trouble = swap(context) { e ->
+            Log.e(TAG, "Szyfrowanie bazy nieudane", e)
+            error = e.message ?: e.toString()
+        }.ensure(DbKeyManager.passphrase(dbKey).toByteArray(Charsets.UTF_8))
+        val note = if (trouble == DbSwap.Trouble.NONE) null else error ?: trouble.name
+        if (note != DbKeyManager.getMigrationError(context)) DbKeyManager.setMigrationError(context, note)
+        return trouble
+    }
+
+    internal fun dropWithoutKey(context: Context) {
+        if (swap(context).dropWithoutKey()) Log.w(TAG, "Zaszyfrowana baza bez klucza usunięta")
+    }
+
+    internal fun dropAll(context: Context) {
         SinusChatDatabase.reset()
-
-        if (!db.exists()) {
-            Log.i(TAG, "Database file does not exist, nothing to encrypt.")
-            return true
-        }
-
-        val backup = File(db.path + ".plainbak")
-        val tmp = File(db.parentFile, "migration_tmp.db")
-        
-        return try {
-            System.loadLibrary("sqlcipher")
-
-            Log.d(TAG, "Creating backup and FORCE deleting WAL/SHM...")
-            db.copyTo(backup, overwrite = true)
-            
-            val wal = File(db.path + "-wal")
-            val shm = File(db.path + "-shm")
-            if (wal.exists()) wal.delete()
-            if (shm.exists()) shm.delete()
-            
-            if (tmp.exists()) tmp.delete()
-            tmp.createNewFile()
-
-            Log.d(TAG, "Opening source database (plaintext)...")
-            val src = SQLiteDatabase.openDatabase(db.path, null as ByteArray?, null, SQLiteDatabase.OPEN_READWRITE, null, null)
-            
-            Log.d(TAG, "Executing ATTACH...")
-            src.execSQL("ATTACH DATABASE '${tmp.absolutePath}' AS encrypted KEY '$pass'")
-            
-            Log.d(TAG, "Executing sqlcipher_export...")
-            src.rawQuery("SELECT sqlcipher_export('encrypted')", null).use { it.moveToFirst() }
-            
-            Log.d(TAG, "Detaching and closing...")
-            src.execSQL("DETACH DATABASE encrypted")
-            src.close()
-
-            Log.d(TAG, "Verifying encrypted file...")
-            if (!verifyEncrypted(tmp, pass)) {
-                throw IllegalStateException("Baza tymczasowa nie jest poprawnie zaszyfrowana.")
-            }
-
-            Log.d(TAG, "Replacing original...")
-            if (db.exists() && !db.delete()) Log.w(TAG, "Could not delete original, will overwrite.")
-            tmp.copyTo(db, overwrite = true)
-            tmp.delete()
-
-            backup.delete()
-            DbKeyManager.setMigrationError(context, null)
-            Log.i(TAG, "encryptExisting SUCCESS.")
-            true
-        } catch (e: Throwable) {
-            Log.e(TAG, "encryptExisting FAILED", e)
-            DbKeyManager.setMigrationError(context, e.message ?: e.toString())
-            restoreFrom(backup, db)
-            if (tmp.exists()) tmp.delete()
-            false
-        }
+        swap(context).dropAll()
     }
 
-    fun decryptExisting(context: Context, dbKey: ByteArray): Boolean {
-        val db = dbFile(context)
-        val pass = DbKeyManager.passphrase(dbKey)
-        Log.i(TAG, "Starting decryption migration...")
-        SinusChatDatabase.reset()
+    private fun swap(context: Context, report: (Throwable) -> Unit = {}) = DbSwap(dbFile(context), Cipher, report)
 
-        if (!db.exists()) return true
+    private object Cipher : DbSwap.Engine {
 
-        val backup = File(db.path + ".encbak")
-        val tmp = File(context.cacheDir, "migration_dec.tmp")
-        return try {
+        private val keepFile = DatabaseErrorHandler { _, _ -> }
+
+        private fun open(file: File, pass: ByteArray?, flags: Int): SQLiteDatabase {
             System.loadLibrary("sqlcipher")
-            db.copyTo(backup, overwrite = true)
-            if (tmp.exists()) tmp.delete()
-
-            Log.d(TAG, "Opening encrypted database...")
-            val src = SQLiteDatabase.openDatabase(db.absolutePath, pass, null, SQLiteDatabase.OPEN_READWRITE, null, null)
-            
-            Log.d(TAG, "Attaching plain temporary database...")
-            src.execSQL("ATTACH DATABASE '${tmp.absolutePath}' AS plain KEY ''")
-            Log.d(TAG, "Running sqlcipher_export...")
-            src.rawQuery("SELECT sqlcipher_export('plain')", null).use { it.moveToFirst() }
-            src.execSQL("DETACH DATABASE plain")
-            src.close()
-
-            Log.d(TAG, "Verifying plain database...")
-            val check = SQLiteDatabase.openDatabase(tmp.absolutePath, "", null, SQLiteDatabase.OPEN_READONLY, null, null)
-            val ok = check.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst(); it.getInt(0) >= 0 }
-            check.close()
-            if (!ok) throw IllegalStateException("Baza tymczasowa nie przeszła weryfikacji.")
-
-            if (!db.delete()) throw IllegalStateException("Nie udało się usunąć oryginału.")
-            sidecars(db).forEach { if (it.exists()) it.delete() }
-            
-            tmp.copyTo(db, overwrite = true)
-            tmp.delete()
-
-            Log.i(TAG, "decryptExisting SUCCESS.")
-            true
-        } catch (e: Throwable) {
-            Log.e(TAG, "decryptExisting FAILED", e)
-            restoreFrom(backup, db)
-            if (tmp.exists()) tmp.delete()
-            false
+            return SQLiteDatabase.openDatabase(file.path, pass, null, flags, keepFile, null)
         }
-    }
 
-    private fun verifyEncrypted(file: File, pass: String): Boolean = try {
-        val d = SQLiteDatabase.openDatabase(file.absolutePath, pass, null, SQLiteDatabase.OPEN_READONLY, null, null)
-        val ok = d.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst(); it.getInt(0) >= 0 }
-        d.close(); ok
-    } catch (e: Throwable) { Log.e(TAG, "verifyEncrypted failed", e); false }
+        private fun text(db: SQLiteDatabase, sql: String): String =
+            db.rawQuery(sql, null as Array<String>?).use { if (it.moveToFirst()) it.getString(0).orEmpty() else "" }
 
-    private fun restoreFrom(backup: File, db: File) {
-        try {
-            if (backup.exists()) {
-                if (db.exists()) db.delete()
-                backup.copyTo(db, overwrite = true)
+        private fun healthy(db: SQLiteDatabase) = text(db, "PRAGMA quick_check(1)") == "ok"
+
+        private fun shape(db: SQLiteDatabase): List<String> {
+            val out = mutableListOf("version ${text(db, "PRAGMA user_version")}")
+            val tables = mutableListOf<String>()
+            db.rawQuery("SELECT type, name, ifnull(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+                null as Array<String>?).use {
+                while (it.moveToNext()) {
+                    out += "${it.getString(0)} ${it.getString(1)} ${it.getString(2)}"
+                    if (it.getString(0) == "table") tables += it.getString(1)
+                }
             }
-        } catch (e: Throwable) { Log.e(TAG, "restore failed", e) }
+            for (t in tables) out += "$t ${text(db, "SELECT count(*) FROM \"$t\"")}"
+            return out
+        }
+
+        private fun healthyWithoutWriting(file: File): Boolean? = try {
+            open(file, null, SQLiteDatabase.OPEN_READONLY).use { healthy(it) }
+        } catch (e: Exception) {
+            if (isUnreadable(e)) false else null
+        }
+
+        override fun seal(from: File, to: File, pass: ByteArray) {
+            val checked = healthyWithoutWriting(from)
+            if (checked == false) throw DbSwap.DamagedException("stara baza jest uszkodzona")
+            if (!to.exists() && !to.createNewFile()) throw IOException("nie da się utworzyć nowej bazy")
+            val before = try {
+                open(from, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                    if (checked == null && !healthy(db)) throw DbSwap.DamagedException("stara baza jest uszkodzona")
+                    if (text(db, "PRAGMA wal_checkpoint(TRUNCATE)") != "0") throw IOException("stara baza jest zajęta")
+                    if (text(db, "PRAGMA journal_mode=DELETE") != "delete") throw IOException("stara baza nie zamyka dziennika")
+                    val shape = shape(db)
+                    val version = text(db, "PRAGMA user_version").toInt()
+                    db.execSQL("ATTACH DATABASE '${to.path}' AS encrypted KEY '${String(pass, Charsets.UTF_8)}'")
+                    text(db, "SELECT sqlcipher_export('encrypted')")
+                    db.execSQL("PRAGMA encrypted.user_version = $version")
+                    db.execSQL("DETACH DATABASE encrypted")
+                    shape
+                }
+            } catch (e: DbSwap.DamagedException) {
+                throw e
+            } catch (e: Exception) {
+                throw if (isUnreadable(e)) DbSwap.DamagedException("stara baza jest uszkodzona", e) else e
+            }
+            open(to, pass, SQLiteDatabase.OPEN_READONLY).use { db ->
+                if (!healthy(db) || shape(db) != before) throw IOException("nowa baza różni się od starej")
+            }
+        }
+
+        override fun opens(file: File, pass: ByteArray): Boolean = try {
+            open(file, pass, SQLiteDatabase.OPEN_READONLY).use { text(it, "SELECT count(*) FROM sqlite_master").isNotEmpty() }
+        } catch (e: Exception) {
+            if (isUnreadable(e)) false else throw e
+        }
+
+        private fun isUnreadable(e: Throwable) = DbSwap.causes(e).any {
+            it is SQLiteDatabaseCorruptException || it is SQLiteNotADatabaseException || "not a database" in it.message.orEmpty()
+        }
     }
 }

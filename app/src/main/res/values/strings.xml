@@ -867,7 +867,7 @@
     <string name="notif_preview_hidden_short">Ukryty</string>
     <string name="notif_preview_full_desc">Widać, kto pisze i co</string>
     <string name="notif_preview_name_desc">Widać, kto pisze, bez treści wiadomości</string>
-    <string name="notif_preview_hidden_desc">Ani nadawcy, ani treści — dyskretne powiadomienia</string>
+    <string name="notif_preview_hidden_desc">Ani nadawcy, ani treści. Na zablokowanym ekranie nie widać też, kto dzwoni</string>
     <string name="notif_auth_title">Potwierdź, aby zmienić powiadomienia</string>
     <string name="priv_discreet_state_hidden">Włączone — tylko „Nowa wiadomość”</string>
     <string name="priv_discreet_state_name">Częściowo — widać tylko nadawcę</string>
@@ -1322,7 +1322,6 @@
     <string name="enc_status_off">Aplikacja nie jest szyfrowana</string>
     <string name="enc_status_error">Podczas szyfrowania aplikacji telefon napotkał błąd: %1$s</string>
     <string name="enc_status_db_error">Wykryto problem z szyfrowaniem bazy danych. Twoje wiadomości mogą nie być w pełni chronione.</string>
-    <string name="enc_status_migrating">Szyfrowanie bazy danych… Proszę czekać, status odświeży się automatycznie.</string>
 
     <string name="msg_expired_private">Wiadomość nie została dostarczona — odbiorca nie pobrał jej w ciągu 24 godzin, a serwer nie przechowuje wiadomości dłużej.</string>
     <string name="msg_expired_group_none">Wiadomość nie została dostarczona — żadna osoba z grupy nie pobrała jej w ciągu 24 godzin, a serwer nie przechowuje wiadomości dłużej.</string>
@@ -1496,7 +1495,6 @@
     <string name="decoy_chats_info">Zaznacz czaty, które zobaczysz po wpisaniu kodu zmyłki. Pozostałe zostaną zaszyfrowane kluczem z Twojego PIN-u i kod zmyłki ich nie otworzy. Nowe czaty też będą ukryte.</string>
     <string name="decoy_chats_saved">Zapisano czaty w zmyłce</string>
     <string name="lock_disable_pin_desc">Usuwa PIN — baza zostaje zaszyfrowana kluczem telefonu</string>
-    <string name="lock_enc_title_migrating">Trwa szyfrowanie</string>
     <string name="lock_enc_title_error">Problem z szyfrowaniem</string>
     <string name="lock_enc_on_desc">Baza wiadomości w tym telefonie jest zaszyfrowana kluczem chronionym Twoim PIN-em</string>
     <string name="lock_enc_off_desc">Baza wiadomości w tym telefonie nie jest zaszyfrowana</string>
@@ -1798,7 +1796,7 @@
     <string name="backup_kit_how_3">Zeskanuj kod QR z tego dokumentu albo wpisz 12 słów w tej samej kolejności.</string>
     <string name="backup_kit_keep_title">Jak chronić ten dokument</string>
     <string name="backup_kit_keep_1">Nie wysyłaj go nikomu i nie zapisuj obok kopii — kto ma i klucz, i plik kopii, przeczyta Twoje rozmowy.</string>
-    <string name="backup_kit_keep_2">Trzymaj go poza telefonem: wydrukowany albo na innym nośniku niż kopie.</string>
+    <string name="backup_kit_keep_2">Trzymaj go poza telefonem i poza chmurą: wydrukowany albo na innym nośniku niż kopie.</string>
     <string name="backup_kit_keep_3">Dokument zginął? W Ustawieniach → Kopia zapasowa utwórz nowy klucz. Nowe kopie dostaną nowy klucz, a stare otworzysz tylko starym.</string>
     <string name="backup_kit_keep_4">Ten dokument otwiera też SinusChat na Twoim telefonie, gdy zapomnisz kodu PIN („Nie pamiętam kodu PIN” na ekranie blokady). Dlatego nie trzymaj go w tym telefonie.</string>
     <string name="backup_enter_title">Klucz odzyskiwania</string>
@@ -2631,4 +2629,29 @@
     <string name="loc_example">Na przykład 52.2297, 21.0122</string>
     <string name="loc_bad">To nie wygląda na współrzędne</string>
     <string name="link_preview_shared">Druga osoba dostanie gotowy podgląd</string>
+    <string name="key_pdf_title">PDF z kluczem jest w tym telefonie</string>
+    <string name="key_pdf_text">Kto dostanie ten plik i kopię zapasową, przeczyta Twoje rozmowy. Wydrukuj go albo przenieś na inne urządzenie, a potem usuń stąd.</string>
+    <string name="key_pdf_text_account">Kto dostanie ten plik, zaloguje się na Twoje konto i otworzy Twoje kopie. Wydrukuj go albo przenieś na inne urządzenie, a potem usuń stąd.</string>
+    <string name="key_pdf_where">Usuniesz go w Ustawienia → Kopia zapasowa → Klucz odzyskiwania.</string>
+    <string name="key_pdf_row">Przenieś go w bezpieczne miejsce i usuń stąd</string>
+    <string name="key_pdf_delete">Usuń PDF z telefonu</string>
+    <string name="key_pdf_delete_title">Usunąć PDF z telefonu?</string>
+    <string name="key_pdf_delete_text">Zrób to dopiero, gdy masz go wydrukowany albo zapisany w innym miejscu. Klucz w aplikacji zostaje.</string>
+    <string name="key_pdf_deleted">PDF usunięty z telefonu</string>
+    <string name="key_pdf_delete_failed">Nie udało się usunąć pliku. Usuń go w aplikacji Pliki.</string>
+    <string name="call_hidden_caller">Odblokuj telefon, żeby zobaczyć, kto dzwoni</string>
+    <string name="call_note_rejected">Rozmówca odrzucił połączenie</string>
+    <string name="call_note_rejected_video">Rozmówca odrzucił połączenie wideo</string>
+    <string name="call_note_no_answer">Rozmówca nie odebrał połączenia</string>
+    <string name="call_note_no_answer_video">Rozmówca nie odebrał połączenia wideo</string>
+    <string name="db_blocked_title">Baza wiadomości jest zamknięta</string>
+    <string name="db_blocked_busy">Magazyn kluczy w telefonie nie odpowiada, a bez niego SinusChat nie otworzy bazy ani niczego nie zapisze. Nic nie zostało usunięte. Zwykle pomaga ponowne uruchomienie telefonu.</string>
+    <string name="db_blocked_space">W telefonie brakuje miejsca, żeby zaszyfrować bazę wiadomości. Zwolnij trochę miejsca i spróbuj ponownie. Nic nie zostało usunięte.</string>
+    <string name="db_blocked_lost">Telefon zgubił klucz do bazy wiadomości i nie da się jej już odczytać. Możesz zacząć z pustą historią, a wiadomości przywrócić z kopii zapasowej.</string>
+    <string name="db_blocked_damaged">Stara baza wiadomości jest uszkodzona i nie da się jej zaszyfrować. Spróbuj ponownie albo zacznij z pustą historią i przywróć wiadomości z kopii zapasowej.</string>
+    <string name="db_blocked_still">Nadal się nie udało</string>
+    <string name="db_blocked_fresh">Zacznij z pustą historią</string>
+    <string name="db_blocked_fresh_title">Usunąć starą bazę?</string>
+    <string name="db_blocked_fresh_msg">Wiadomości zapisane w tym telefonie znikną na stałe. Konto zostanie. Historię odzyskasz tylko z kopii zapasowej.</string>
+    <string name="db_blocked_fresh_yes">Usuń i zacznij</string>
 </resources>

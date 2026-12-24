@@ -10,6 +10,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import okhttp3.Request
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.AppConfig
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 import java.util.concurrent.TimeUnit
 
@@ -40,7 +41,7 @@ object UpdateChecker {
     @Volatile private var pending: Latest? = null
     @Volatile private var legacyCleared = false
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.sealedPrefs(PREFS)
 
     fun installedCode(ctx: Context): Long = try {
         PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0))

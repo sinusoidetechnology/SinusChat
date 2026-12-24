@@ -58,7 +58,7 @@ class SignalStore private constructor(
                     app.deleteDatabase(DB_NAME)
                 }
                 pass = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
-                prefs.edit().putString("k", pass).commit()
+                if (!prefs.edit().putString("k", pass).commit()) throw IllegalStateException("hasło magazynu nie zapisało się na dysku")
             }
             file.parentFile?.mkdirs()
             val db = try {
@@ -168,8 +168,10 @@ class SignalStore private constructor(
         val existing = getRaw("identity", k)
         val bytes = identityKey.serialize()
         putRaw("identity", k, bytes)
-        pl.sinusoide.sinuschat.util.PeerKeyCache.saveKey(app, address.name,
-            Base64.encodeToString(bytes, Base64.NO_WRAP))
+        if (pl.sinusoide.sinuschat.util.PeerKeyCache.getKey(app, address.name) == null) {
+            pl.sinusoide.sinuschat.util.PeerKeyCache.saveKey(app, address.name,
+                Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
         return if (existing == null || existing.contentEquals(bytes)) {
             IdentityKeyStore.IdentityChange.NEW_OR_UNCHANGED
         } else {

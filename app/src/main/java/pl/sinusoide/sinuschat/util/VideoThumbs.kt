@@ -24,16 +24,13 @@ object VideoThumbs {
 
     private val bitmaps = LruCache<String, Bitmap>(24)
 
-    private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    fun root(ctx: Context) = File(ctx.filesDir, DIR)
 
-    private fun convDir(ctx: Context, conv: String) = File(ctx.filesDir, "$DIR/" + safe(conv))
-
-    private fun file(ctx: Context, conv: String, id: String) = File(convDir(ctx, conv), safe(id) + ".json")
+    private fun name(id: String) = MediaManager.safeId(id) + ".json"
 
     fun load(ctx: Context, conv: String, id: String): Info? {
-        val f = file(ctx, conv, id)
-        if (!f.exists()) return null
-        return try { fromJson(JSONObject(f.readText())) } catch (_: Exception) { null }
+        val f = MediaManager.find(root(ctx), ctx, conv, name(id)) ?: return null
+        return try { fromJson(JSONObject(MediaIo.readText(f))) } catch (_: Exception) { null }
     }
 
     fun bitmap(ctx: Context, conv: String, id: String): Bitmap? {
@@ -46,8 +43,10 @@ object VideoThumbs {
 
     private fun save(ctx: Context, conv: String, id: String, info: Info) {
         try {
-            val dir = convDir(ctx, conv).apply { mkdirs() }
-            File(dir, safe(id) + ".json").writeText(toJson(info).toString())
+            val room = pl.sinusoide.sinuschat.crypto.MediaVault.room(ctx, conv) ?: throw MediaIo.LockedException()
+            val target = File(File(root(ctx), room.dir), name(id))
+            MediaIo.sealTo(target, room) { it.write(toJson(info).toString().toByteArray(Charsets.UTF_8)) }
+            for (d in MediaManager.dirs(root(ctx), ctx, conv)) File(d, name(id)).let { if (it != target) it.delete() }
             bitmaps.remove("$conv|$id")
         } catch (e: Exception) {
             Log.w(TAG, "Nie zapisano miniatury: ${e.javaClass.simpleName}")
@@ -68,7 +67,7 @@ object VideoThumbs {
     fun fromVideo(video: File): Info? {
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(video.absolutePath)
+            MediaIo.attach(r, video)
             val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
@@ -80,7 +79,7 @@ object VideoThumbs {
             } else {
                 r.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { scale(it) }
             }
-            Info(frame?.let { compress(it) }, dur, video.length(), w, h)
+            Info(frame?.let { compress(it) }, dur, MediaIo.length(video), w, h)
         } catch (e: Exception) {
             Log.w(TAG, "Nie odczytano wideo: ${e.javaClass.simpleName}")
             null
@@ -142,17 +141,17 @@ object VideoThumbs {
     }
 
     fun delete(ctx: Context, conv: String, id: String) {
-        file(ctx, conv, id).delete()
+        for (d in MediaManager.dirs(root(ctx), ctx, conv)) File(d, name(id)).delete()
         bitmaps.remove("$conv|$id")
     }
 
     fun clearConversation(ctx: Context, conv: String) {
-        convDir(ctx, conv).deleteRecursively()
+        for (d in MediaManager.dirs(root(ctx), ctx, conv)) if (d.exists()) d.deleteRecursively()
         bitmaps.evictAll()
     }
 
     fun purgeOrphans(ctx: Context, ids: Set<String>, cutoff: Long) {
-        File(ctx.filesDir, DIR).listFiles()?.forEach { dir ->
+        root(ctx).listFiles()?.forEach { dir ->
             if (!dir.isDirectory) return@forEach
             dir.listFiles()?.forEach { f -> if (f.nameWithoutExtension !in ids && f.lastModified() < cutoff) f.delete() }
             if (dir.listFiles().isNullOrEmpty()) dir.delete()

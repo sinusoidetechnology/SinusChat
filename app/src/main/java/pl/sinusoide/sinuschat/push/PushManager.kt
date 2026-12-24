@@ -13,6 +13,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.BuildConfig
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.NotificationPrefs
@@ -170,7 +171,7 @@ object PushManager {
         } catch (e: Exception) { Log.w(TAG, "deleteToken: ${e.message}") }
     }
 
-    private fun upPrefs(ctx: Context) = ctx.getSharedPreferences("sinuschat_unifiedpush", Context.MODE_PRIVATE)
+    private fun upPrefs(ctx: Context) = ctx.sealedPrefs("sinuschat_unifiedpush")
 
     fun enableFcm(ctx: Context, done: (Result) -> Unit) {
         val app = ctx.applicationContext
@@ -269,7 +270,7 @@ object PushManager {
         if (syncedKey(ctx) == key && NotificationPrefs.pushMode(ctx) == PushMode.UNIFIED) return true
         val body = JSONObject().put("mode", "webpush").put("endpoint", url).put("p256dh", pubKey).put("auth", auth)
         val ok = ApiClient.post("/api/user/push", body, ctx)?.optBoolean("ok", false) == true
-        ctx.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).edit().putString("synced", if (ok) key else "").apply()
+        ctx.sealedPrefs(SYNC_PREFS).edit().putString("synced", if (ok) key else "").apply()
         return ok
     }
 
@@ -277,12 +278,12 @@ object PushManager {
         val body = JSONObject().put("mode", if (mode == PushMode.FCM) "fcm" else "ntfy")
         if (token != null) body.put("token", token)
         val ok = ApiClient.post("/api/user/push", body, ctx)?.optBoolean("ok", false) == true
-        ctx.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).edit()
+        ctx.sealedPrefs(SYNC_PREFS).edit()
             .putString("synced", if (ok) (if (token != null) fcmKey(token) else "ntfy") else "").apply()
         return ok
     }
 
     private const val SYNC_PREFS = "sinuschat_push_sync"
-    private fun syncedKey(ctx: Context) = ctx.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE).getString("synced", "") ?: ""
+    private fun syncedKey(ctx: Context) = ctx.sealedPrefs(SYNC_PREFS).getString("synced", "") ?: ""
     private fun fcmKey(token: String) = "fcm:" + token.hashCode()
 }

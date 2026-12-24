@@ -38,6 +38,7 @@ object FileUploader {
     private const val CHUNK = 16L * 1024 * 1024
     private const val CHUNK_TRIES = 3
     private const val PARALLEL_PARTS = 2
+    private const val MAX_IN_MEMORY = 200L * 1024 * 1024
 
     private fun workDir(context: Context, name: String): File = File(context.cacheDir, name).apply { mkdirs() }
 
@@ -92,7 +93,10 @@ object FileUploader {
                 headLen += take; p += take; l -= take
                 if (headLen < head.size) return
                 val n = FilePadding.headerLength(head)
-                if (n < 0) { passthrough = true; out.write(head) } else remaining = n
+                if (n < 0) { passthrough = true; out.write(head) } else {
+                    remaining = n
+                    (out as? Memory)?.expect(n)
+                }
             }
             if (l <= 0) return
             if (passthrough) { out.write(b, p, l); return }
@@ -102,9 +106,9 @@ object FileUploader {
 
         override fun flush() = out.flush()
 
-        override fun close() {
+        fun finish() {
             if (!passthrough && remaining < 0 && headLen > 0) out.write(head, 0, headLen)
-            out.close()
+            out.flush()
         }
     }
 
@@ -169,10 +173,10 @@ object FileUploader {
             val random = SecureRandom()
             val key = ByteArray(32).also { random.nextBytes(it) }
             val iv = ByteArray(12).also { random.nextBytes(it) }
-            val n = source.length()
+            val n = MediaIo.length(source)
             val total = FilePadding.paddedSize(n + FilePadding.HEADER_SIZE)
                 .coerceAtMost(MAX_CHUNKED_CIPHER - 16).coerceAtLeast(n + FilePadding.HEADER_SIZE)
-            FileInputStream(source).use { input ->
+            MediaIo.open(source).use { input ->
                 BufferedOutputStream(FileOutputStream(enc), 256 * 1024).use { out ->
                     StreamGcm(key, iv).encrypt(PaddedSource(BufferedInputStream(input, 256 * 1024), n, total), out)
                 }
@@ -273,51 +277,57 @@ object FileUploader {
         return false
     }
 
+    private fun fetchSealed(context: Context, fileId: String, fileKey: String, enc: File,
+                            onProgress: ((Float) -> Unit)?, onMissing: (() -> Unit)?,
+                            onBytes: ((Long, Long) -> Unit)?): Boolean {
+        if (Base64.decode(fileKey, Base64.NO_WRAP).size != 44 || !FILE_ID.matches(fileId)) return false
+        val hdrs = authHeaders(context, mapOf("X-File-Auth" to downloadAuth(fileKey), "X-Download-Ack" to "1"))
+        var fetched: Int? = null
+        for (attempt in 1..3) {
+            if (attempt > 1) Thread.sleep(2000L * (attempt - 1))
+            fetched = pl.sinusoide.sinuschat.network.ApiClient.getRangedToFile(context, "$FILES_API/attachments/$fileId", hdrs, enc) { done, total ->
+                if (total > 0) onProgress?.invoke((done.toFloat() / total).coerceAtMost(1f) * 0.97f)
+                onBytes?.invoke(done, total)
+            }
+            if (fetched != null) break
+        }
+        val code = fetched ?: return false
+        if (code != 200) {
+            Log.e(TAG, "DOWNLOAD: HTTP $code")
+            if (code == 404 || code == 410) onMissing?.invoke()
+            return false
+        }
+        NetworkSettings.recordReceived(context, enc.length())
+        return true
+    }
+
+    private fun decryptTo(enc: File, fileKey: String, out: OutputStream) {
+        val kiv = Base64.decode(fileKey, Base64.NO_WRAP)
+        val sink = UnpadSink(out)
+        val ok = FileInputStream(enc).use { input ->
+            StreamGcm(kiv.copyOfRange(0, 32), kiv.copyOfRange(32, 44))
+                .decrypt(BufferedInputStream(input, 256 * 1024), enc.length(), sink)
+        }
+        if (!ok) throw IOException("deszyfrowanie nieudane, zły klucz lub uszkodzony plik")
+        sink.finish()
+    }
+
     fun downloadDecryptToFile(context: Context, fileId: String, fileKey: String, target: File,
+                              seal: (File, (OutputStream) -> Unit) -> Unit,
                               onProgress: ((Float) -> Unit)? = null, onMissing: (() -> Unit)? = null,
                               onBytes: ((Long, Long) -> Unit)? = null): Boolean {
         val enc = File(workDir(context, "download_enc"), java.util.UUID.randomUUID().toString() + ".enc")
-        val dir = target.parentFile ?: return false
-        val plain = File(dir, target.name + ".part")
-        val unpacked = File(dir, target.name + ".unpack")
+        val got = File(target.path + ".got")
         return try {
-            val kiv = Base64.decode(fileKey, Base64.NO_WRAP)
-            if (kiv.size != 44) return false
-            if (!FILE_ID.matches(fileId)) return false
-            val hdrs = authHeaders(context, mapOf("X-File-Auth" to downloadAuth(fileKey), "X-Download-Ack" to "1"))
-            var fetched: Int? = null
-            for (attempt in 1..3) {
-                if (attempt > 1) Thread.sleep(2000L * (attempt - 1))
-                fetched = pl.sinusoide.sinuschat.network.ApiClient.getRangedToFile(context, "$FILES_API/attachments/$fileId", hdrs, enc) { done, total ->
-                    if (total > 0) onProgress?.invoke((done.toFloat() / total).coerceAtMost(1f) * 0.97f)
-                    onBytes?.invoke(done, total)
-                }
-                if (fetched != null) break
-            }
-            val code = fetched ?: return false
-            if (code != 200) {
-                Log.e(TAG, "DOWNLOAD: HTTP $code")
-                if (code == 404 || code == 410) onMissing?.invoke()
-                return false
-            }
-            NetworkSettings.recordReceived(context, enc.length())
-            val ok = FileInputStream(enc).use { input ->
-                UnpadSink(BufferedOutputStream(FileOutputStream(plain), 256 * 1024)).use { sink ->
-                    StreamGcm(kiv.copyOfRange(0, 32), kiv.copyOfRange(32, 44))
-                        .decrypt(BufferedInputStream(input, 256 * 1024), enc.length(), sink)
-                }
-            }
-            if (!ok) { Log.e(TAG, "DOWNLOAD: deszyfrowanie nieudane — zły klucz lub uszkodzony plik"); return false }
+            if (!fetchSealed(context, fileId, fileKey, enc, onProgress, onMissing, onBytes)) return false
+            seal(got) { decryptTo(enc, fileKey, it) }
             enc.delete()
-            val result = if (FileCompression.isPacked(plain)) {
-                if (!FileCompression.unpack(plain, unpacked)) return false
-                plain.delete()
-                unpacked
-            } else plain
-            target.delete()
-            if (!result.renameTo(target)) {
-                result.copyTo(target, overwrite = true)
-                result.delete()
+            if (FileCompression.isPacked(MediaIo.open(got))) {
+                val limit = (context.cacheDir.usableSpace - 64L * 1024 * 1024).coerceIn(0L, FileCompression.MAX_UNPACKED)
+                seal(target) { if (!FileCompression.unpack(MediaIo.open(got), it, limit)) throw IOException("rozpakowanie nieudane") }
+            } else {
+                target.delete()
+                if (!got.renameTo(target)) throw IOException("nie udało się zapisać pliku")
             }
             ackDownload(context, fileId, fileKey)
             onProgress?.invoke(1f)
@@ -328,8 +338,7 @@ object FileUploader {
             false
         } finally {
             enc.delete()
-            plain.delete()
-            unpacked.delete()
+            got.delete()
         }
     }
 
@@ -354,29 +363,10 @@ object FileUploader {
         } catch (e: Exception) { Log.e(TAG, "Decrypt fail", e); null }
     }
 
-    fun uploadEncryptedBytesBlocking(
-        context: Context,
-        bytes: ByteArray,
-        fileName: String,
-        maxDownloads: Int = 1,
-        onProgress: ((Float) -> Unit)? = null,
-        onCall: ((okhttp3.Call) -> Unit)? = null
-    ): UploadResult? {
-        val tmp = File(workDir(context, "upload_plain"), java.util.UUID.randomUUID().toString())
-        return try {
-            tmp.writeBytes(bytes)
-            uploadEncryptedFileBlocking(context, tmp, fileName, maxDownloads, onProgress, onCall)
-        } catch (e: Exception) {
-            Log.e(TAG, "uploadEncryptedBytes fail", e)
-            null
-        } finally {
-            tmp.delete()
-        }
-    }
-
     fun uploadVoiceBlocking(context: Context, file: java.io.File, maxDownloads: Int = VOICE_DOWNLOADS): Pair<String, String>? {
-        if (file.length() <= 0L || file.length() > MAX_CONTENT) {
-            Log.e(TAG, "Głosówka poza limitem: ${file.length() / 1024}KB")
+        val size = MediaIo.length(file)
+        if (size <= 0L || size > MAX_CONTENT) {
+            Log.e(TAG, "Głosówka poza limitem: ${size / 1024}KB")
             return null
         }
         val up = uploadEncryptedFileBlocking(context, file, "voice.ogg", maxDownloads) ?: return null
@@ -385,15 +375,27 @@ object FileUploader {
 
     fun isHostedVoice(source: String): Boolean = !source.startsWith("http")
 
-    fun downloadVoiceToFile(context: Context, source: String, fileKey: String?, target: File): Boolean {
+    fun downloadVoiceToFile(context: Context, source: String, fileKey: String?, target: File,
+                            seal: (File, (OutputStream) -> Unit) -> Unit): Boolean {
         if (isHostedVoice(source)) {
             if (fileKey.isNullOrEmpty()) return false
-            return downloadDecryptToFile(context, source, fileKey, target)
+            return downloadDecryptToFile(context, source, fileKey, target, seal)
         }
         val bytes = downloadVoiceBlocking(context, source, fileKey) ?: return false
         if (bytes.isEmpty()) return false
-        target.writeBytes(bytes)
+        seal(target) { it.write(bytes) }
         return true
+    }
+
+    fun fetchVoiceBlocking(context: Context, source: String, fileKey: String?, conversationId: String, messageId: String): File? = try {
+        val room = pl.sinusoide.sinuschat.crypto.MediaVault.room(context, conversationId) ?: throw MediaIo.LockedException()
+        val target = MediaManager.voiceCacheFile(context, messageId)
+        val ok = MediaIo.hasContent(target) ||
+            downloadVoiceToFile(context, source, fileKey, target) { f, write -> MediaIo.sealTo(f, room, write) }
+        target.takeIf { ok && MediaIo.hasContent(it) }
+    } catch (e: Exception) {
+        Log.e(TAG, "Głosówka: ${e.message}")
+        null
     }
 
     fun downloadVoiceBlocking(context: Context, url: String, fileKey: String?): ByteArray? {
@@ -424,7 +426,7 @@ object FileUploader {
     }
 
     fun uploadGroupAvatarBlocking(context: Context, uri: Uri, key: ByteArray?): String? = try {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val bytes = MediaIo.open(context, uri)?.use { it.readBytes() }
         when {
             bytes == null -> null
             key == null -> { Log.e(TAG, "Zdjęcie grupy bez klucza grupy"); null }
@@ -452,7 +454,7 @@ object FileUploader {
 
     private fun uploadAvatar(context: Context, uri: Uri, phoneHash: String): String? {
         return try {
-            val bytes = context.contentResolver.openInputStream(uri)?.readBytes()
+            val bytes = MediaIo.open(context, uri)?.use { it.readBytes() }
             if (bytes == null) { Log.e(TAG, "Cannot read avatar file"); return null }
 
             val sealed = pl.sinusoide.sinuschat.crypto.ProfileCrypto.sealAvatar(context, bytes) ?: return null
@@ -503,16 +505,32 @@ object FileUploader {
                                    onProgress: ((Float) -> Unit)? = null): ByteArray? =
         downloadAndDecrypt(context, fileId, fileKey, onProgress)
 
+    private class Memory(private val most: Long) : ByteArrayOutputStream(0) {
+        fun expect(n: Long) { if (count == 0 && n in 1..most) buf = ByteArray(n.toInt()) }
+        fun take(): ByteArray = if (count == buf.size) buf else buf.copyOf(count)
+    }
+
     private fun downloadAndDecrypt(context: Context, fileId: String, fileKey: String,
                                    onProgress: ((Float) -> Unit)? = null): ByteArray? {
-        val tmp = File(workDir(context, "download_plain"), java.util.UUID.randomUUID().toString())
+        val enc = File(workDir(context, "download_enc"), java.util.UUID.randomUUID().toString() + ".enc")
         return try {
-            if (downloadDecryptToFile(context, fileId, fileKey, tmp, onProgress)) tmp.readBytes() else null
+            if (!fetchSealed(context, fileId, fileKey, enc, onProgress, null, null)) return null
+            val out = Memory(enc.length())
+            decryptTo(enc, fileKey, out)
+            enc.delete()
+            val plain = out.take()
+            val data = if (!FileCompression.isPacked(plain.inputStream())) plain
+                else Memory(MAX_IN_MEMORY).also {
+                    if (!FileCompression.unpack(plain.inputStream(), it, MAX_IN_MEMORY)) throw IOException("rozpakowanie nieudane")
+                }.take()
+            ackDownload(context, fileId, fileKey)
+            onProgress?.invoke(1f)
+            data
         } catch (e: Exception) {
             Log.e(TAG, "DOWNLOAD: wyjątek: ${e.message}", e)
             null
         } finally {
-            tmp.delete()
+            enc.delete()
         }
     }
 }

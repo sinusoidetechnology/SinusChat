@@ -80,15 +80,18 @@ object LocalChats {
     }
 
     private fun dbIds(ctx: Context): List<String> = try {
-        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(ctx) &&
-            pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) emptyList()
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) emptyList()
         else SinusChatDatabase.getInstance(ctx).messageDao().getConversationIds()
     } catch (_: Exception) { emptyList() }
+
+    private fun openDao(ctx: Context) = try {
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) null else SinusChatDatabase.getInstance(ctx).messageDao()
+    } catch (_: Exception) { null }
 
     fun merge(ctx: Context, me: String, server: JSONArray): JSONArray {
         val out = JSONArray()
         val seen = HashSet<String>()
-        val dao = try { SinusChatDatabase.getInstance(ctx).messageDao() } catch (_: Exception) { null }
+        val dao = openDao(ctx)
         val previousGroups = ConversationCache.load(ctx)?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id")?.takeIf { id -> isGroup(id) } }
         } ?: emptyList()
@@ -131,7 +134,7 @@ object LocalChats {
     fun offline(ctx: Context, me: String, cached: JSONArray?): JSONArray {
         val rows = ArrayList<JSONObject>()
         val seen = HashSet<String>()
-        val dao = try { SinusChatDatabase.getInstance(ctx).messageDao() } catch (_: Exception) { null }
+        val dao = openDao(ctx)
         if (cached != null) for (i in 0 until cached.length()) {
             val o = cached.optJSONObject(i) ?: continue
             val id = o.optString("id")

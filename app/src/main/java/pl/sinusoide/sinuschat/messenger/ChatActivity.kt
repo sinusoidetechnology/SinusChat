@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.messenger
 
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.optStringOrNull
 
 import android.Manifest
@@ -44,6 +45,7 @@ import pl.sinusoide.sinuschat.crypto.E2EManager
 import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import pl.sinusoide.sinuschat.util.FileUploader
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
@@ -1146,6 +1148,7 @@ open class ChatActivity : AppCompatActivity() {
 
     companion object {
         private const val ONLINE_THRESHOLD_MS = 35_000L
+        private const val STATE_CAMERA = "camera_shot"
         private const val DEFAULT_REACTION = "\u2764\uFE0F"
         private val HTML_EXT = setOf("html", "htm", "xhtml")
 
@@ -1206,6 +1209,7 @@ open class ChatActivity : AppCompatActivity() {
         ThemeManager.applyTheme(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        cameraShot = savedInstanceState?.getString(STATE_CAMERA)?.let { java.io.File(AttachmentSender.cameraDir(this), it) }
 
         setContentView(R.layout.activity_chat)
         if (pl.sinusoide.sinuschat.util.PrivacySettings.isCaptureBlockEnabled(this)) {
@@ -1297,7 +1301,7 @@ open class ChatActivity : AppCompatActivity() {
         }
         val forwardedUris = if (savedInstanceState != null) null else androidx.core.content.IntentCompat.getParcelableArrayListExtra(intent, "FORWARDED_URIS", Uri::class.java)
         forwardedUris?.forEach { uri ->
-            val type = contentResolver.getType(uri) ?: ""
+            val type = AttachmentSender.typeOf(this, uri).orEmpty()
             val kind = when {
                 type.startsWith("image/") -> StagedKind.IMAGE
                 type.startsWith("video/") -> StagedKind.VIDEO
@@ -1993,14 +1997,15 @@ open class ChatActivity : AppCompatActivity() {
         val source = MediaManager.getMediaFile(app, m.conversationId, m.id, name).takeIf { it.exists() && it.length() > 0 }
             ?: return false
         val dir = AttachmentSender.keyboardDir(app).apply { mkdirs() }
-        val copy = java.io.File(dir, java.util.UUID.randomUUID().toString() + "_" + name)
-        source.copyTo(copy, overwrite = true)
+        val copy = java.io.File(dir, java.util.UUID.randomUUID().toString())
+        MediaIo.sealTemp(copy) { MediaIo.copy(source, it) }
         val kind = when {
             MediaManager.isImage(name) -> AttachmentSender.Kind.IMAGE
             MediaManager.isVideo(name) -> AttachmentSender.Kind.VIDEO
             else -> AttachmentSender.Kind.FILE
         }
-        AttachmentSender.send(app, target, listOf(AttachmentSender.Item(Uri.fromFile(copy), kind, viewOnce = false, keepOriginal = true)))
+        AttachmentSender.send(app, target, listOf(AttachmentSender.Item(Uri.fromFile(copy), kind, viewOnce = false,
+            mime = mimeOf(name), keepOriginal = true, name = name)))
         return true
     }
 
@@ -2776,12 +2781,8 @@ open class ChatActivity : AppCompatActivity() {
         if (file.exists() && file.length() > 0) { start(); return }
         PopupHelper.show(this, getString(R.string.voice_transcribing))
         pl.sinusoide.sinuschat.util.AppExecutor.io {
-            val ok = try {
-                val part = java.io.File(file.parentFile, file.name + ".part")
-                val src = pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(msg.fileId ?: "")
-                if (!pl.sinusoide.sinuschat.util.FileUploader.downloadVoiceToFile(app, src, msg.fileKey, part)) { part.delete(); false }
-                else { if (!part.renameTo(file)) { part.copyTo(file, overwrite = true); part.delete() }; true }
-            } catch (e: Exception) { false }
+            val ok = pl.sinusoide.sinuschat.util.FileUploader.fetchVoiceBlocking(app,
+                pl.sinusoide.sinuschat.util.VoicePlayer.normalizeSource(msg.fileId ?: ""), msg.fileKey, msg.conversationId, msg.id) != null
             pl.sinusoide.sinuschat.util.AppExecutor.main {
                 if (!isFinishing && !isDestroyed) {
                     if (ok) start() else PopupHelper.showError(this, getString(R.string.voice_transcribe_failed))
@@ -2945,7 +2946,7 @@ open class ChatActivity : AppCompatActivity() {
         pl.sinusoide.sinuschat.ui.FlowGlass.show(sheet)
     }
 
-    private val reactionPrefs get() = getSharedPreferences("sinuschat_reactions", MODE_PRIVATE)
+    private val reactionPrefs get() = sealedPrefs("sinuschat_reactions")
 
     private fun recentReactions(): List<String> =
         reactionPrefs.getString("recent", null)?.split('\u0001')?.filter { it.isNotEmpty() } ?: emptyList()
@@ -3465,7 +3466,7 @@ open class ChatActivity : AppCompatActivity() {
         chatDisappearingBar.visibility = View.GONE
         refreshDecisionStrip()
 
-        val accepted = getSharedPreferences("sinuschat_accepted_convs", MODE_PRIVATE)
+        val accepted = sealedPrefs("sinuschat_accepted_convs")
             .getBoolean(conversationId, false)
         val weStarted = intent.getBooleanExtra("weStarted", false)
         val weSentSomething = messages.any { it.senderHash == myPhoneHash }
@@ -3490,7 +3491,7 @@ open class ChatActivity : AppCompatActivity() {
     }
 
     private fun acceptConversation() {
-        getSharedPreferences("sinuschat_accepted_convs", MODE_PRIVATE)
+        sealedPrefs("sinuschat_accepted_convs")
             .edit().putBoolean(conversationId, true).apply()
         updateInputVisibility(allMessages)
     }
@@ -4049,6 +4050,7 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun removeStagedAttachment(item: StagedAttachment) {
         stagedAttachments.remove(item)
+        AttachmentSender.dropCopy(this, item.uri)
         rebuildAttachPreview()
     }
 
@@ -4323,11 +4325,26 @@ open class ChatActivity : AppCompatActivity() {
         isShowingSend = shouldSend
     }
 
-    private var cameraTempUri: Uri? = null
+    private var cameraShot: java.io.File? = null
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        cameraShot?.let { outState.putString(STATE_CAMERA, it.name) }
+    }
+
     private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val uri = cameraTempUri
-        if (success && uri != null) addStagedAttachment(uri, StagedKind.IMAGE)
-        cameraTempUri = null
+        val shot = cameraShot ?: return@registerForActivityResult
+        cameraShot = null
+        AppExecutor.io {
+            val ready = success && shot.length() > 0 && try { MediaIo.sealTempInPlace(shot); true } catch (e: Exception) {
+                Log.w("ChatActivity", "Zdjęcie z aparatu: ${e.message}")
+                false
+            }
+            if (!ready) shot.delete()
+            AppExecutor.main {
+                if (ready && !isFinishing && !isDestroyed) addStagedAttachment(Uri.fromFile(shot), StagedKind.IMAGE)
+            }
+        }
     }
 
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -4352,16 +4369,15 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun openCamera() {
         try {
-            val dir = java.io.File(cacheDir, "camera").apply { mkdirs() }
-            val file = java.io.File(dir, "cam_${System.currentTimeMillis()}.jpg")
+            val file = java.io.File(AttachmentSender.cameraDir(this).apply { mkdirs() }, "cam_${System.currentTimeMillis()}.jpg")
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 this, "$packageName.fileprovider", file
             )
-            cameraTempUri = uri
+            cameraShot = file
             takePhoto.launch(uri)
         } catch (e: Exception) {
             android.util.Log.e("ChatActivity", "aparat się nie otworzył", e)
-            cameraTempUri = null
+            cameraShot = null
             PopupHelper.showError(this, getString(R.string.camera_error))
         }
     }
@@ -4537,7 +4553,6 @@ open class ChatActivity : AppCompatActivity() {
             }
         }
         val name = AttachmentSender.displayName(this, s.uri) ?: getString(R.string.safe_this_file)
-        val compression = pl.sinusoide.sinuschat.util.FileCompression
         val out = java.io.File(AttachmentSender.packedDir(this), java.util.UUID.randomUUID().toString() + ".gz")
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val sheet = pl.sinusoide.sinuschat.ui.CompressSheet.show(this, name) { cancelled.set(true) }
@@ -4545,8 +4560,8 @@ open class ChatActivity : AppCompatActivity() {
         AppExecutor.io {
             var lastShown = -1
             val ok = try {
-                app.contentResolver.openInputStream(s.uri)?.use { input ->
-                    compression.pack(input, out, pl.sinusoide.sinuschat.util.FileUploader.MAX_CONTENT, size, { cancelled.get() }) { p ->
+                MediaIo.open(app, s.uri)?.use { input ->
+                    AttachmentSender.pack(input, out, size, { cancelled.get() }) { p ->
                         val step = (p * 100).toInt()
                         if (step != lastShown) { lastShown = step; runOnUiThread { sheet.progress(p) } }
                     }
@@ -4566,7 +4581,7 @@ open class ChatActivity : AppCompatActivity() {
                     sendOversized(target, rest, caption)
                     return@main
                 }
-                sheet.ask(size, out.length()) { yes ->
+                sheet.ask(size, MediaIo.length(out)) { yes ->
                     if (yes && !isFinishing && !isDestroyed) {
                         AttachmentSender.send(this, target, listOf(stagedItem(s, target, out)), caption)
                         sendOversized(target, rest)
@@ -4607,12 +4622,12 @@ open class ChatActivity : AppCompatActivity() {
                 val ext = when (mime) { "image/gif" -> "gif"; "image/png" -> "png"; "image/webp" -> "webp"; else -> "jpg" }
                 val file = java.io.File(dir, "${java.util.UUID.randomUUID()}.$ext")
                 val copied = try {
-                    app.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } } != null
+                    app.contentResolver.openInputStream(uri)?.use { input -> MediaIo.sealTemp(file) { input.copyTo(it) } } != null
                 } catch (e: Exception) {
                     Log.w("ChatActivity", "Treść z klawiatury nieczytelna: ${e.javaClass.simpleName}")
                     false
                 }
-                if (!copied || file.length() == 0L) { file.delete(); return@mapNotNull null }
+                if (!copied || !MediaIo.hasContent(file)) { file.delete(); return@mapNotNull null }
                 AttachmentSender.Item(Uri.fromFile(file), AttachmentSender.Kind.IMAGE, false, mime,
                     keepOriginal = mime == "image/gif" || mime == "image/webp")
             }
@@ -4690,11 +4705,7 @@ open class ChatActivity : AppCompatActivity() {
         val mime = mimeOf(name)
         pl.sinusoide.sinuschat.util.SafeEngine.guard(this, pl.sinusoide.sinuschat.util.SafeEngine.Risk.OPEN_FILE, name) {
             try {
-                val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
+                startActivity(pl.sinusoide.sinuschat.util.SealedProvider.viewIntent(this, file, name, mime))
             } catch (e: android.content.ActivityNotFoundException) {
                 PopupHelper.showError(this, getString(R.string.no_app_to_open))
             } catch (e: Exception) {
@@ -5356,7 +5367,7 @@ open class ChatActivity : AppCompatActivity() {
                 p == null -> {
                     val mp = runCatching {
                         android.media.MediaPlayer().apply {
-                            setDataSource(file.path)
+                            MediaIo.attach(this, file)
                             setAudioAttributes(android.media.AudioAttributes.Builder()
                                 .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -5570,26 +5581,24 @@ open class ChatActivity : AppCompatActivity() {
                     else pl.sinusoide.sinuschat.util.FileUploader.VOICE_DOWNLOADS
                 val up = pl.sinusoide.sinuschat.util.FileUploader.uploadVoiceBlocking(this, file, downloads)
                 if (up == null) {
-                    file.delete()
                     AppExecutor.main { PopupHelper.showError(this, getString(R.string.error_sending_voice)) }
                     return@io
                 }
                 if (group) {
                     val ok = GroupRepository.sendVoiceBlocking(this, conversationId, myPhoneHash, up.first, up.second, durationSec, file)
-                    file.delete()
                     if (!ok) AppExecutor.main { PopupHelper.showError(this, getString(R.string.error_sending_voice)) }
                     return@io
                 }
                 val secret = sharedSecret ?: run {
-                    file.delete()
                     AppExecutor.main { PopupHelper.showError(this, getString(R.string.no_secure_channel)) }
                     return@io
                 }
                 MessageRepository.sendVoice(this, conversationId, myPhoneHash, otherUserHash, secret,
                     up.first, up.second, durationSec, file)
-                file.delete()
             } catch (e: Exception) {
                 AppExecutor.main { PopupHelper.showError(this, getString(R.string.error_format, e.message)) }
+            } finally {
+                file.delete()
             }
         }
     }

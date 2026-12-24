@@ -807,7 +807,7 @@
     <string name="notif_preview_hidden_short">隱藏</string>
     <string name="notif_preview_full_desc">顯示誰傳了什麼</string>
     <string name="notif_preview_name_desc">顯示誰傳的，不顯示訊息內容</string>
-    <string name="notif_preview_hidden_desc">不顯示傳送者和訊息，低調的通知</string>
+    <string name="notif_preview_hidden_desc">不顯示傳送者和訊息，鎖定畫面也不會顯示來電者</string>
     <string name="notif_auth_title">請確認以變更通知</string>
     <string name="priv_discreet_state_hidden">開啟：僅顯示「新訊息」</string>
     <string name="priv_discreet_state_name">部分：僅顯示傳送者</string>
@@ -1235,7 +1235,6 @@
     <string name="enc_status_off">應用程式未加密</string>
     <string name="enc_status_error">手機在加密應用程式時發生錯誤：%1$s</string>
     <string name="enc_status_db_error">偵測到資料庫加密問題。你的訊息可能未受到完整保護。</string>
-    <string name="enc_status_migrating">正在加密資料庫…請稍候，狀態會自動更新。</string>
     <string name="msg_expired_private">訊息未送達：收件人未在 24 小時內接收，而伺服器不會保留訊息更久。</string>
     <string name="msg_expired_group_none">訊息未送達：群組中沒有人在 24 小時內接收，而伺服器不會保留訊息更久。</string>
     <string name="media_gone">內容已在 24 小時後從伺服器移除。請要求對方重新傳送。</string>
@@ -1390,7 +1389,6 @@
     <string name="decoy_chats_info">勾選輸入誘餌密碼後要顯示的聊天。其餘聊天會以你的 PIN 碼衍生的金鑰加密，誘餌密碼無法開啟。新的聊天也會被隱藏。</string>
     <string name="decoy_chats_saved">已儲存誘餌模式中的聊天</string>
     <string name="lock_disable_pin_desc">移除 PIN 碼，資料庫仍以手機的金鑰加密</string>
-    <string name="lock_enc_title_migrating">加密中</string>
     <string name="lock_enc_title_error">加密問題</string>
     <string name="lock_enc_on_desc">這支手機上的訊息資料庫已使用受 PIN 碼保護的金鑰加密</string>
     <string name="lock_enc_off_desc">這支手機上的訊息資料庫未加密</string>
@@ -1663,7 +1661,7 @@
     <string name="backup_kit_how_3">掃描此文件上的 QR 碼，或依相同順序輸入 12 個單字。</string>
     <string name="backup_kit_keep_title">如何妥善保管此文件</string>
     <string name="backup_kit_keep_1">絕對不要傳送給任何人，也不要和備份存放在一起：同時擁有金鑰和備份檔案的人就能讀取你的對話。</string>
-    <string name="backup_kit_keep_2">不要存放在手機上：請列印出來，或存放在與備份不同的磁碟上。</string>
+    <string name="backup_kit_keep_2">不要存放在手機或雲端：請列印出來，或存放在與備份不同的磁碟上。</string>
     <string name="backup_kit_keep_3">遺失了嗎？請在「設定」→「備份」中建立新金鑰。新的備份會使用新金鑰；舊的備份只能用舊金鑰開啟。</string>
     <string name="backup_kit_keep_4">如果你忘記 PIN 碼，此文件也能在手機上開啟 SinusChat（鎖定畫面上的「忘記 PIN 碼」）。因此不應將它存放在這支手機上。</string>
     <string name="backup_enter_title">復原金鑰</string>
@@ -2478,4 +2476,29 @@
     <string name="loc_example">例如 52.2297, 21.0122</string>
     <string name="loc_bad">這看起來不像座標</string>
     <string name="link_preview_shared">對方會直接收到預覽</string>
+    <string name="key_pdf_title">含有金鑰的 PDF 仍在這支手機上</string>
+    <string name="key_pdf_text">任何拿到此檔案和備份的人都能讀取你的對話。請列印出來或移到其他裝置，然後從這裡刪除。</string>
+    <string name="key_pdf_text_account">任何拿到此檔案的人都能登入你的帳號並開啟你的備份。請列印出來或移到其他裝置，然後從這裡刪除。</string>
+    <string name="key_pdf_where">你可以在「設定」→「備份」→「復原金鑰」中刪除它。</string>
+    <string name="key_pdf_row">請移到安全的地方，並從這裡刪除</string>
+    <string name="key_pdf_delete">從手機刪除 PDF</string>
+    <string name="key_pdf_delete_title">要從手機刪除 PDF 嗎？</string>
+    <string name="key_pdf_delete_text">請先確認已列印或儲存在其他地方再刪除。應用程式中的金鑰會保留。</string>
+    <string name="key_pdf_deleted">已從手機刪除 PDF</string>
+    <string name="key_pdf_delete_failed">無法刪除檔案。請在「檔案」應用程式中刪除。</string>
+    <string name="call_hidden_caller">解鎖手機即可查看來電者</string>
+    <string name="call_note_rejected">對方拒接了通話</string>
+    <string name="call_note_rejected_video">對方拒接了視訊通話</string>
+    <string name="call_note_no_answer">對方未接聽通話</string>
+    <string name="call_note_no_answer_video">對方未接聽視訊通話</string>
+    <string name="db_blocked_title">訊息資料庫已鎖定</string>
+    <string name="db_blocked_busy">手機的金鑰儲存區沒有回應，少了它，SinusChat 就無法開啟資料庫，也無法儲存任何內容。沒有刪除任何資料。通常重新啟動手機即可解決。</string>
+    <string name="db_blocked_space">手機空間不足，無法加密訊息資料庫。請釋出一些空間後再試一次。沒有刪除任何資料。</string>
+    <string name="db_blocked_lost">手機遺失了訊息資料庫的金鑰，已無法讀取。你可以從空白記錄開始，再從備份還原訊息。</string>
+    <string name="db_blocked_damaged">舊的訊息資料庫已損壞，無法加密。請再試一次，或從空白記錄開始，再從備份還原訊息。</string>
+    <string name="db_blocked_still">仍然沒有成功</string>
+    <string name="db_blocked_fresh">從空白記錄開始</string>
+    <string name="db_blocked_fresh_title">要刪除舊的資料庫嗎？</string>
+    <string name="db_blocked_fresh_msg">儲存在這支手機上的訊息將永久消失。帳號會保留。只有透過備份才能找回記錄。</string>
+    <string name="db_blocked_fresh_yes">刪除並開始</string>
 </resources>

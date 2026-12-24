@@ -187,9 +187,10 @@ object ChatBubbles {
 
     private fun decode(path: String, size: Int): Bitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
+        val file = java.io.File(path)
+        MediaIo.decode(file, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) sample *= 2
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        MediaIo.decode(file, BitmapFactory.Options().apply { inSampleSize = sample })
     } catch (_: Exception) { null }
 }

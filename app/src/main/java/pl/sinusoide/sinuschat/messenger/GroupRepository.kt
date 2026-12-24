@@ -624,7 +624,7 @@ object GroupRepository {
         val msgId = id ?: java.util.UUID.randomUUID().toString()
         val dao = SinusChatDatabase.getInstance(context).messageDao()
         val seconds = durationSeconds.coerceAtLeast(1)
-        localFile?.let { runCatching { it.copyTo(MediaManager.voiceCacheFile(context, msgId), overwrite = true) } }
+        localFile?.let { MediaManager.keepVoice(context, groupId, msgId, it) }
         dao.insert(pl.sinusoide.sinuschat.data.MessageEntity(
             id = msgId, conversationId = groupId, senderHash = myHash, text = "", timestampMs = System.currentTimeMillis(),
             status = pl.sinusoide.sinuschat.data.MessageEntity.STATUS_PENDING,

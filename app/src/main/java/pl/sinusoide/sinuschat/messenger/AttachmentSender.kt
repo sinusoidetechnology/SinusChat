@@ -11,6 +11,7 @@ import pl.sinusoide.sinuschat.data.SinusChatDatabase
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.FileUploader
 import pl.sinusoide.sinuschat.util.ImagePrep
+import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -101,7 +102,7 @@ object AttachmentSender {
     }
 
     fun sizeOf(ctx: Context, uri: Uri): Long {
-        if (uri.scheme == "file") return java.io.File(uri.path ?: return -1L).length()
+        MediaIo.localFile(uri)?.let { return if (it.exists()) MediaIo.length(it) else -1L }
         try {
             ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0)
@@ -113,6 +114,19 @@ object AttachmentSender {
     }
 
     fun packedDir(ctx: Context): java.io.File = java.io.File(ctx.cacheDir, "upload_packed").apply { mkdirs() }
+
+    fun pack(input: java.io.InputStream, target: java.io.File, totalHint: Long = -1L,
+             isCancelled: () -> Boolean, onProgress: ((Float) -> Unit)? = null): Boolean = try {
+        MediaIo.sealTemp(target) { out ->
+            if (!pl.sinusoide.sinuschat.util.FileCompression.pack(input, out, MAX_BYTES, totalHint, isCancelled, onProgress))
+                throw java.io.IOException("plik po spakowaniu jest za duży")
+        }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Pakowanie: ${e.message}")
+        target.delete()
+        false
+    }
 
     fun reserve(ctx: Context, target: Target, name: String, bytes: ByteArray, id: String? = null): MessageEntity {
         val app = ctx.applicationContext
@@ -194,30 +208,13 @@ object AttachmentSender {
         var packedNow: java.io.File? = packed
         try {
             if (st.cancelled) return
-            val local = MediaManager.getMediaFile(app, msg.conversationId, msg.id, name)
             val source: java.io.File = if (uri != null) {
-                val dest = if (msg.viewOnce) java.io.File(packedDir(app), msg.id + ".tmp").also { temp = it } else local
-                val size = sizeOf(app, uri)
-                val copied = if (kind == Kind.IMAGE && !keepOriginal && !original && size in 0..IMAGE_PREP_MAX) {
-                    val raw = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (raw == null) false else {
-                        dest.writeBytes(ImagePrep.forSending(raw) ?: raw)
-                        true
-                    }
-                } else {
-                    app.contentResolver.openInputStream(uri)?.use { input ->
-                        java.io.BufferedOutputStream(java.io.FileOutputStream(dest), 256 * 1024).use { input.copyTo(it, 256 * 1024) }
-                    } != null
-                }
-                dropKeyboardCopy(app, uri)
-                if (!copied) { dest.delete(); fail(app, msg, app.getString(R.string.cant_read_file)); return }
-                if (kind == Kind.IMAGE && !keepOriginal && (original || size !in 0..IMAGE_PREP_MAX)) cleanOriginal(dest)
-                if (kind == Kind.VIDEO && !keepOriginal && pl.sinusoide.sinuschat.util.VideoPrep.canStrip(name)) {
-                    if (!original) shrinkVideo(app, dest, st)
-                    pl.sinusoide.sinuschat.util.VideoPrep.stripInPlace(dest) { st.cancelled }
-                }
-                dest
-            } else local
+                if (msg.viewOnce) temp = java.io.File(packedDir(app), msg.id + ".tmp")
+                val kept = takeIn(app, msg, name, uri, kind, keepOriginal, original, temp, st)
+                dropCopy(app, uri)
+                if (kept == null) { fail(app, msg, app.getString(R.string.cant_read_file)); return }
+                kept
+            } else MediaManager.getMediaFile(app, msg.conversationId, msg.id, name)
             if (!source.exists()) { fail(app, msg, app.getString(R.string.cant_read_file)); return }
 
             if (uri != null && !msg.viewOnce) {
@@ -228,13 +225,11 @@ object AttachmentSender {
             if (st.cancelled) return
 
             val payload: java.io.File = when {
-                source.length() <= MAX_BYTES -> source
+                MediaIo.length(source) <= MAX_BYTES -> source
                 packedNow != null && packedNow.exists() -> packedNow
                 else -> {
                     val out = java.io.File(packedDir(app), msg.id + ".gz")
-                    val ok = java.io.FileInputStream(source).use { input ->
-                        pl.sinusoide.sinuschat.util.FileCompression.pack(input, out, MAX_BYTES, isCancelled = { st.cancelled })
-                    }
+                    val ok = MediaIo.open(source).use { input -> pack(input, out, isCancelled = { st.cancelled }) }
                     if (!ok) { fail(app, msg, app.getString(R.string.file_too_large_150), keep = false); return }
                     packedNow = out
                     out
@@ -242,7 +237,7 @@ object AttachmentSender {
             }
             if (st.cancelled) return
 
-            val payloadSize = payload.length()
+            val payloadSize = MediaIo.length(payload)
             val result = FileUploader.uploadEncryptedFileBlocking(app, payload, name, t.recipients,
                 onProgress = {
                     st.progress = it
@@ -250,7 +245,7 @@ object AttachmentSender {
                 }, onCall = { st.call = it }, isCancelled = { st.cancelled })
             if (st.cancelled) return
             if (result == null) {
-                Log.w(TAG, "Wysyłka ${msg.id.take(8)}: upload nieudany (${payload.length() / 1024} KB)")
+                Log.w(TAG, "Wysyłka ${msg.id.take(8)}: upload nieudany (${payloadSize / 1024} KB)")
                 fail(app, msg, app.getString(when (FileUploader.takeRefusal()) {
                     "storage_full" -> R.string.upload_server_full
                     "daily_limit" -> R.string.upload_daily_limit
@@ -273,6 +268,34 @@ object AttachmentSender {
             temp?.delete()
             packedNow?.delete()
             if (st.cancelled) discard(app, msg)
+        }
+    }
+
+    private fun takeIn(app: Context, msg: MessageEntity, name: String, uri: Uri, kind: Kind, keepOriginal: Boolean,
+                       original: Boolean, temp: java.io.File?, st: State): java.io.File? {
+        val size = sizeOf(app, uri)
+        val image = kind == Kind.IMAGE && !keepOriginal
+        val video = kind == Kind.VIDEO && !keepOriginal && pl.sinusoide.sinuschat.util.VideoPrep.canStrip(name)
+        val put: ((java.io.OutputStream) -> Unit) -> java.io.File = { write ->
+            if (temp != null) temp.also { MediaIo.sealTemp(it, write) }
+            else MediaManager.store(app, msg.conversationId, msg.id, name, write)
+        }
+        if (image && !original && size in 0..IMAGE_PREP_MAX) {
+            val raw = MediaIo.open(app, uri)?.use { it.readBytes() } ?: return null
+            val ready = ImagePrep.forSending(raw) ?: raw
+            return put { it.write(ready) }
+        }
+        if (!image && !video) return MediaIo.open(app, uri)?.use { input -> put { input.copyTo(it, 256 * 1024) } }
+        val work = java.io.File(packedDir(app), msg.id + ".work")
+        try {
+            MediaIo.open(app, uri)?.use { input -> work.outputStream().use { input.copyTo(it, 256 * 1024) } } ?: return null
+            if (image) cleanOriginal(work) else {
+                if (!original) shrinkVideo(app, work, st)
+                pl.sinusoide.sinuschat.util.VideoPrep.stripInPlace(work) { st.cancelled }
+            }
+            return put { out -> work.inputStream().use { it.copyTo(out, 256 * 1024) } }
+        } finally {
+            work.delete()
         }
     }
 
@@ -355,15 +378,21 @@ object AttachmentSender {
 
     fun keyboardDir(ctx: Context): java.io.File = java.io.File(ctx.cacheDir, "keyboard_media")
 
-    private fun dropKeyboardCopy(ctx: Context, uri: Uri) {
+    fun cameraDir(ctx: Context): java.io.File = java.io.File(ctx.cacheDir, "camera")
+
+    fun dropCopy(ctx: Context, uri: Uri) {
         pl.sinusoide.sinuschat.util.ShareTargets.dropCopy(ctx, uri)
-        if (uri.scheme != "file") return
-        val file = java.io.File(uri.path ?: return)
-        if (file.parentFile?.canonicalPath == keyboardDir(ctx).canonicalPath) file.delete()
+        val file = MediaIo.localFile(uri) ?: return
+        val dir = file.canonicalFile.parentFile ?: return
+        if (dir == keyboardDir(ctx).canonicalFile || dir == cameraDir(ctx).canonicalFile) file.delete()
     }
 
+    fun typeOf(ctx: Context, uri: Uri): String? =
+        MediaIo.localFile(uri)?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase()) }
+            ?: try { ctx.contentResolver.getType(uri) } catch (_: Exception) { null }
+
     private fun nameFor(ctx: Context, item: Item, ts: Long, index: Int = 0): String {
-        val mime = item.mime ?: try { ctx.contentResolver.getType(item.uri) } catch (_: Exception) { null }.orEmpty()
+        val mime = item.mime ?: typeOf(ctx, item.uri).orEmpty()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(ts)) +
             (if (index > 0) "_" + index.toString().padStart(2, '0') else "")
         return when (item.kind) {
@@ -385,7 +414,7 @@ object AttachmentSender {
         return "$clean.$ext"
     }
 
-    fun displayName(ctx: Context, uri: Uri): String? = try {
+    fun displayName(ctx: Context, uri: Uri): String? = MediaIo.localFile(uri)?.name ?: try {
         ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0)?.takeIf { n -> n.isNotBlank() } else null
         }

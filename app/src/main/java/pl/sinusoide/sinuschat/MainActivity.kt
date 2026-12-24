@@ -1,7 +1,6 @@
 package pl.sinusoide.sinuschat
 
 import android.Manifest
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,6 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.viewpager2.widget.ViewPager2
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.ui.SlideNavBar
 import pl.sinusoide.sinuschat.crypto.E2EManager
 import pl.sinusoide.sinuschat.messenger.MessageListenerService
@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var latestCalls: List<pl.sinusoide.sinuschat.data.CallEntity> = emptyList()
 
     private fun callsSeenAt(): Long {
-        val prefs = getSharedPreferences(PREFS_CALLS, MODE_PRIVATE)
+        val prefs = sealedPrefs(PREFS_CALLS)
         if (!prefs.contains(KEY_CALLS_SEEN)) {
             prefs.edit().putLong(KEY_CALLS_SEEN, System.currentTimeMillis()).apply()
         }
@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun markCallsSeen() {
-        getSharedPreferences(PREFS_CALLS, MODE_PRIVATE).edit()
+        sealedPrefs(PREFS_CALLS).edit()
             .putLong(KEY_CALLS_SEEN, System.currentTimeMillis()).apply()
         if (::bottomNav.isInitialized) bottomNav.setBadge(CALLS_TAB, 0)
     }
@@ -104,8 +104,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
-            if (DbKeyManager.needsPinUnlock(this)) {
-                ScreenLockActivity.start(this, ScreenLockActivity.MODE_UNLOCK)
+            if (DbKeyManager.isClosed()) {
+                if (!DbKeyManager.isBlocked(this)) ScreenLockActivity.start(this, ScreenLockActivity.MODE_UNLOCK)
                 super.onCreate(null)
                 finish()
                 return
@@ -164,11 +164,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (intent.getBooleanExtra("unlocked", false)) {
-                LockManager.sessionUnlocked = true
-                pl.sinusoide.sinuschat.messenger.MessageListenerService.pollNow(this)
-            }
-            
             if (LockManager.isLockEnabled(this) && !LockManager.sessionUnlocked) {
                 ScreenLockActivity.cover(this)
             }
@@ -279,7 +274,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 34) return
         val nm = getSystemService(android.app.NotificationManager::class.java) ?: return
         if (nm.canUseFullScreenIntent()) return
-        val prefs = getSharedPreferences("sinuschat_call_perms", MODE_PRIVATE)
+        val prefs = sealedPrefs("sinuschat_call_perms")
         val last = prefs.getLong("fsi_asked_ms", 0L)
         if (System.currentTimeMillis() - last < 3L * 24 * 3600_000) return
         prefs.edit().putLong("fsi_asked_ms", System.currentTimeMillis()).apply()
@@ -336,7 +331,7 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        createNotificationChannel()
+        dropFormerChannel()
 
         viewPager = findViewById(R.id.view_pager)
         bottomNav = findViewById(R.id.bottom_nav)
@@ -555,12 +550,9 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private fun createNotificationChannel() {
+    private fun dropFormerChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel("sinuschat_id", getString(R.string.notif_channel_messages), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = getString(R.string.notif_channel_messages_desc); enableVibration(true)
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            try { getSystemService(NotificationManager::class.java)?.deleteNotificationChannel("sinuschat_id") } catch (_: Exception) {}
         }
     }
 

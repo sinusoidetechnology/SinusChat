@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.ContactCache
 import pl.sinusoide.sinuschat.util.PopupHelper
 
@@ -82,7 +83,7 @@ class WalkieTalkieActivity : AppCompatActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         title = GroupCallRing.groupTitle(this, groupId)
-        volumePtt = getSharedPreferences("walkie", MODE_PRIVATE).getBoolean("volume_ptt", false)
+        volumePtt = sealedPrefs("walkie").getBoolean("volume_ptt", false)
         buildUi()
         loadNames()
         try { tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 40) } catch (_: Exception) {}
@@ -236,7 +237,7 @@ class WalkieTalkieActivity : AppCompatActivity() {
 
     private fun toggleVolumePtt() {
         volumePtt = !volumePtt
-        getSharedPreferences("walkie", MODE_PRIVATE).edit().putBoolean("volume_ptt", volumePtt).apply()
+        sealedPrefs("walkie").edit().putBoolean("volume_ptt", volumePtt).apply()
         btnVolume.active = volumePtt
         PopupHelper.show(this, getString(if (volumePtt) R.string.walkie_volume_on else R.string.walkie_volume_off))
         render()

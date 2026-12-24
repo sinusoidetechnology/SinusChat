@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat.messenger
 
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.optStringOrNull
 
 import android.app.Notification
@@ -111,8 +112,7 @@ class MessageListenerService : Service() {
         }
 
         fun housekeeping(ctx: Context) {
-            if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(ctx) &&
-                pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) return
+            if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return
             val n = DisappearingMessages.sweepExpired(ctx)
             if (n > 0) Log.d(TAG, "TTL: usunięto $n wiadomości")
             pl.sinusoide.sinuschat.util.AutoDelete.check(ctx)
@@ -144,11 +144,10 @@ class MessageListenerService : Service() {
         }
 
         fun triggerAckCheck(ctx: Context) {
-            if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(ctx) &&
-                pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) return
+            if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return
             AppExecutor.io {
                 try {
-                    val prefs = ctx.getSharedPreferences("sinuschat_api", Context.MODE_PRIVATE)
+                    val prefs = ctx.sealedPrefs("sinuschat_api")
                     val token = prefs.getString("jwt_token", null) ?: return@io
                     val arr = pl.sinusoide.sinuschat.network.ApiClient.getArray("/api/conversations", ctx)
                         ?: return@io
@@ -589,9 +588,12 @@ class MessageListenerService : Service() {
         } catch (e: Exception) { Log.w(TAG, "scheduleRestart: ${e.message}") }
     }
 
-    private fun dbWritable(): Boolean =
-        !pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(this) ||
-        pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() != null
+    private fun dbWritable(): Boolean {
+        if (!pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return true
+        if (!pl.sinusoide.sinuschat.crypto.DbKeyManager.reopen(this)) return false
+        pollNow(this)
+        return true
+    }
 
     private fun handleWhileDbLocked(json: JSONObject): Boolean {
         val type = json.optString("type")
@@ -1531,8 +1533,12 @@ class MessageListenerService : Service() {
         val innerSender = innerJson?.optString("senderHash")?.takeIf { it.isNotEmpty() }
         if (innerSender != null && innerSender != senderHash) return null
         innerJson?.optString("upk")?.takeIf { it.isNotEmpty() }?.let { pl.sinusoide.sinuschat.crypto.ProfileCrypto.receiveKey(this, senderHash, it) }
-        val origId = innerJson?.optString("origId")?.takeIf {
-            it.isNotEmpty() && pl.sinusoide.sinuschat.util.ResendRequests.take(this, it, convId, senderHash)
+        val origId = innerJson?.optString("origId")?.takeIf { it.isNotEmpty() }?.let {
+            when (resentCopy(it, convId, senderHash)) {
+                ResentCopy.REPLACE -> it
+                ResentCopy.SKIP -> return null
+                ResentCopy.SEPARATE -> null
+            }
         }
         val type = src.optString("type", payload.optString("type", "text"))
         val ts   = createdAt
@@ -1601,6 +1607,17 @@ class MessageListenerService : Service() {
         return Accounts.receive(this, entity, innerJson)
     }
 
+    private enum class ResentCopy { REPLACE, SKIP, SEPARATE }
+
+    private fun resentCopy(origId: String, convId: String, senderHash: String): ResentCopy {
+        val taken = pl.sinusoide.sinuschat.util.ResendRequests.take(this, origId, convId, senderHash)
+        if (taken == pl.sinusoide.sinuschat.util.ResendRequests.Taken.FIRST) return ResentCopy.REPLACE
+        val held = MessageRepository.getByIdBlocking(this, origId)
+            ?: return if (taken == pl.sinusoide.sinuschat.util.ResendRequests.Taken.REPEAT) ResentCopy.SKIP else ResentCopy.REPLACE
+        if (held.conversationId != convId || held.senderHash != senderHash) return ResentCopy.SEPARATE
+        return if (held.text == getString(R.string.msg_waiting_resend)) ResentCopy.REPLACE else ResentCopy.SKIP
+    }
+
     private fun opens(payload: JSONObject, secret: ByteArray?): Boolean {
         val probe = payload.optString("encryptedContent").ifEmpty { payload.optString("encryptedText") }
         if (probe.isEmpty()) return true
@@ -1638,7 +1655,7 @@ class MessageListenerService : Service() {
         pl.sinusoide.sinuschat.util.LinkLog.add(this, "undecryptable", path + if (msgId.contains(MessageRepository.RESEND_MARK)) " (resend)" else "")
         MessageRepository.publishDelivered(this, convId, myPhoneHash, createdAt)
         if (msgId.isEmpty() || GroupRepository.isGroup(convId)) return
-        if (msgId.contains(MessageRepository.RESEND_MARK)) return
+        if (msgId.contains(MessageRepository.RESEND_MARK) || msgId.endsWith(MessageRepository.CAPTION_SUFFIX)) return
         if (!pl.sinusoide.sinuschat.util.ResendRequests.remember(this, msgId, convId, senderHash)) return
         val keyCreatedAt = E2EManager.getKeyCreatedAt(this)
         if (keyCreatedAt <= 0 || createdAt >= keyCreatedAt) {
@@ -1766,9 +1783,11 @@ class MessageListenerService : Service() {
                 if (now - (resentAt[id] ?: 0L) < 10 * 60_000L) false
                 else { resentAt[id] = now; true }
             }
-            if (!fresh) continue
+            if (!fresh || pl.sinusoide.sinuschat.util.ResendRequests.answeredRecently(this, id, fromHash)) continue
             Log.d(TAG, "Ponowna wysyłka — rozmówca ma nowy klucz")
-            MessageRepository.resendBlocking(this, msg, secret, fromHash)
+            if (MessageRepository.resendBlocking(this, msg, secret, fromHash))
+                pl.sinusoide.sinuschat.util.ResendRequests.noteAnswered(this, id, fromHash)
+            else synchronized(resentAt) { resentAt.remove(id) }
         }
     }
 
@@ -1910,8 +1929,7 @@ class MessageListenerService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastMediaCatchUp < 60_000L) return
         lastMediaCatchUp = now
-        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isEnabled(this) &&
-            pl.sinusoide.sinuschat.crypto.DbKeyManager.cachedKey() == null) return
+        if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return
         val me = myPhoneHash
         if (me.isEmpty()) { lastMediaCatchUp = 0L; return }
         AppExecutor.io {
@@ -1931,7 +1949,7 @@ class MessageListenerService : Service() {
         if (entity.id.isNotEmpty() && pl.sinusoide.sinuschat.util.LockedInbox.consumeNotified(this, entity.id)) return
         if (currentlyOpenConversationId == convId) return
 
-        val mutePrefs = getSharedPreferences("sinuschat_mute", MODE_PRIVATE)
+        val mutePrefs = sealedPrefs("sinuschat_mute")
         val mutedUntil = try {
             mutePrefs.getLong("mute_$convId", 0L)
         } catch (e: ClassCastException) {
@@ -1973,7 +1991,7 @@ class MessageListenerService : Service() {
     }
 
     private fun isConversationRequest(convId: String): Boolean {
-        if (getSharedPreferences("sinuschat_accepted_convs", MODE_PRIVATE).getBoolean(convId, false)) return false
+        if (sealedPrefs("sinuschat_accepted_convs").getBoolean(convId, false)) return false
         return try {
             val me = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(this)
             me.isNotEmpty() && pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this)

@@ -70,7 +70,7 @@ object Accounts {
         val data = card.fileBytes() ?: return false
         val file = File(ctx.cacheDir, "key_" + UUID.randomUUID())
         return try {
-            file.writeBytes(data)
+            pl.sinusoide.sinuschat.util.MediaIo.sealTemp(file) { it.write(data) }
             DownloadsSaver.save(ctx, file, AccountCard.safeName(card.fileName), KEY_MIME) != null
         } catch (_: Exception) {
             false

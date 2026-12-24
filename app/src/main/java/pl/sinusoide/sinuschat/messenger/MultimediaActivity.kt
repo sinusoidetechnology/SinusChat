@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -119,17 +118,7 @@ class MultimediaActivity : AppCompatActivity() {
                 PopupHelper.show(this, getString(R.string.file_not_exist))
                 return
             }
-            val uri = FileProvider.getUriForFile(
-                this, "${packageName}.fileprovider", mediaFile.file
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, when {
-                    mediaFile.isImage -> "image/*"
-                    mediaFile.isVideo -> "video/*"
-                    else -> "*/*"
-                })
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            val intent = pl.sinusoide.sinuschat.util.SealedProvider.viewIntent(this, mediaFile.file, mediaFile.name)
             startActivity(Intent.createChooser(intent, getString(R.string.action_open)))
         } catch (e: Exception) {
             Log.e(TAG, "openMedia failed", e)

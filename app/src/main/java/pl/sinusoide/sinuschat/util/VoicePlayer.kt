@@ -120,7 +120,7 @@ class VoicePlayer {
 
         try {
             player = MediaPlayer().apply {
-                setDataSource(source)
+                if (source.contains("://")) setDataSource(source) else MediaIo.attach(this, java.io.File(source))
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)

@@ -9,6 +9,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.torproject.jni.TorService
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 
 object TorManager {
 
@@ -163,7 +164,7 @@ object TorManager {
     }
 
     private fun restartProcess(app: Context) {
-        val prefs = app.getSharedPreferences("tor_manager", Context.MODE_PRIVATE)
+        val prefs = app.sealedPrefs("tor_manager")
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("restart_at", 0L) < 120_000L) {
             Log.w("TorManager", "Tor zakończył się ponownie tuż po restarcie, czekam")
@@ -176,6 +177,7 @@ object TorManager {
             val launch = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return
             pl.sinusoide.sinuschat.util.RestartActivity.restartInto(app, launch, wipeDb = false)
         } else {
+            pl.sinusoide.sinuschat.crypto.SealedPrefs.flush()
             android.os.Process.killProcess(android.os.Process.myPid())
         }
     }

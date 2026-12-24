@@ -79,8 +79,8 @@ object FileIcons {
         val k = key(file)
         if (adbFiles.containsKey(k)) return
         val text = try {
-            file.inputStream().use { input ->
-                val buf = ByteArray(minOf(SCAN_BYTES.toLong(), file.length()).toInt().coerceAtLeast(0))
+            MediaIo.open(file).use { input ->
+                val buf = ByteArray(minOf(SCAN_BYTES.toLong(), MediaIo.length(file)).toInt().coerceAtLeast(0))
                 var off = 0
                 while (off < buf.size) {
                     val n = input.read(buf, off, buf.size - off)

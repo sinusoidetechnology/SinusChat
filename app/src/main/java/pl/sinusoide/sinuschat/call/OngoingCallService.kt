@@ -120,7 +120,6 @@ class OngoingCallService : Service() {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             })
         }
 
@@ -150,14 +149,20 @@ class OngoingCallService : Service() {
                     Intent(ctx, OngoingCallService::class.java).setAction(ACTION_SPEAKER),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             ).build()
-            val person = CallFace.person(ctx, peerId, peerName)
+            val hidden = CallPrivacy.hidden(ctx)
+            val shownName = if (hidden) ctx.getString(R.string.app_name) else peerName
+            val person = CallFace.person(ctx, if (hidden) "" else peerId, shownName)
             val connected = connectedAt > 0L
+            val icon = if (video) R.drawable.ic_call_video_on else R.drawable.ic_call_answer
+            val state = ctx.getString(if (connected) R.string.ongoing_call else R.string.calling)
             val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
-                .setSmallIcon(if (video) R.drawable.ic_call_video_on else R.drawable.ic_call_answer)
-                .setContentTitle(peerName)
-                .setContentText(ctx.getString(if (connected) R.string.ongoing_call else R.string.calling))
+                .setSmallIcon(icon)
+                .setContentTitle(shownName)
+                .setContentText(state)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(CallPrivacy.publicVersion(ctx, CHANNEL_ID, icon, state,
+                    listOf(NotificationCompat.Action(R.drawable.ic_call_end, ctx.getString(R.string.call_action_hang_up), hangUp))))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)

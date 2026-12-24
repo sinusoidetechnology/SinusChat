@@ -14,6 +14,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.messenger.MessageListenerService
 import pl.sinusoide.sinuschat.util.AppExecutor
 import java.util.concurrent.TimeUnit
@@ -325,7 +326,7 @@ object WebSocketManager {
         } catch (e: Exception) { Log.w(TAG, "networkCallback: ${e.message}") }
     }
 
-    private fun doConnect() {
+    private fun doConnect(checked: Boolean = false) {
         val ctx = appCtx ?: run { Log.w(TAG, "doConnect: appCtx == null"); return }
         val token = ApiClient.getToken(ctx) ?: run {
             Log.w(TAG, "doConnect: brak tokenu JWT — uruchamiam auto-rejestrację")
@@ -340,6 +341,17 @@ object WebSocketManager {
 
         if (!connecting.compareAndSet(false, true)) { Log.d(TAG, "doConnect: już łączę"); return }
         if (authed.get()) { connecting.set(false); return }
+        if (!checked && ApiClient.sessionExpired(ctx, token)) {
+            AppExecutor.io {
+                val result = ApiClient.renewSession(ctx, token)
+                pl.sinusoide.sinuschat.util.DeliveryTrace.add(ctx, "ws sesja ${result.javaClass.simpleName}")
+                mainHandler.post {
+                    connecting.set(false)
+                    if (active.get()) doConnect(checked = true)
+                }
+            }
+            return
+        }
         Log.d(TAG, "doConnect[v5]: łączę z $WS_URL")
 
         socket?.let { old ->
@@ -401,9 +413,18 @@ object WebSocketManager {
                         pl.sinusoide.sinuschat.util.DeliveryTrace.add(ctx, "ws auth_error")
                         markDown("auth_error")
                         authed.set(false)
-                        ApiClient.clearToken(ctx)
-                        AppExecutor.main {
-                            ApiClient.autoRegisterIfNeeded(ctx) { ok -> if (ok) reconnectNow() }
+                        AppExecutor.io {
+                            val held = ApiClient.getToken(ctx)
+                            val renewed = if (held != null && ApiClient.sessionExpired(ctx, held)) ApiClient.renewSession(ctx, held) else null
+                            if (renewed is SessionKeeper.Outcome.Offline) return@io
+                            if (renewed is SessionKeeper.Outcome.Fresh) {
+                                AppExecutor.main { reconnectNow() }
+                                return@io
+                            }
+                            if (held == token) ApiClient.clearToken(ctx)
+                            AppExecutor.main {
+                                ApiClient.autoRegisterIfNeeded(ctx) { ok -> if (ok) reconnectNow() }
+                            }
                         }
                     }
                     "pong" -> { lastPongMs = android.os.SystemClock.elapsedRealtime() }
@@ -456,7 +477,7 @@ object WebSocketManager {
                         val convId = msg.optString("conversationId")
                         val ctx = appCtx
                         if (convId.isNotEmpty() && ctx != null) {
-                            ctx.getSharedPreferences("sinuschat_accepted_convs", android.content.Context.MODE_PRIVATE)
+                            ctx.sealedPrefs("sinuschat_accepted_convs")
                                 .edit().putBoolean(convId, true).apply()
                             msg.optString("byHash").takeIf { it.isNotEmpty() }?.let { pl.sinusoide.sinuschat.util.LocalChats.add(ctx, convId, it) }
                             AppExecutor.main {

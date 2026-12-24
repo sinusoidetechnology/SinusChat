@@ -19,13 +19,16 @@ object KeyChangeNotice {
         if (hash.isEmpty() || key.isEmpty()) return
         val app = context.applicationContext
         val stamp = noticeAt.get() ?: System.currentTimeMillis()
-        val changed = synchronized(lock) {
+        val replaced = synchronized(lock) {
             val shown = SecurityUtils.seenKey(app, hash)
             if (shown == key) return
+            val echo = SecurityUtils.isRecentKey(app, hash, key)
             SecurityUtils.storeSeenKey(app, hash, key)
-            shown != null
+            if (shown == null) return
+            SecurityUtils.rememberReplacedKey(app, hash, shown)
+            if (echo) return
+            shown
         }
-        if (!changed) return
         val me = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(app)
         if (me.isEmpty() || me == hash) return
         val convId = pl.sinusoide.sinuschat.messenger.MessageRepository.conversationId(me, hash)
@@ -40,11 +43,16 @@ object KeyChangeNotice {
                     text = app.getString(R.string.safety_number_changed_sys_msg),
                     timestampMs = stamp, type = "sys_key_change",
                     isSystemMessage = true, status = MessageEntity.STATUS_READ))
+            } catch (_: Exception) {
+                synchronized(lock) {
+                    if (SecurityUtils.seenKey(app, hash) == key) SecurityUtils.storeSeenKey(app, hash, replaced)
+                }
+                return@local
+            }
+            try {
                 app.sendBroadcast(android.content.Intent("pl.sinusoide.sinuschat.REFRESH_CONVERSATIONS").setPackage(app.packageName))
                 MessageNotifier.showChatInfo(app, convId, hash, app.getString(R.string.notif_info_key_changed))
-            } catch (_: Exception) {
-                synchronized(lock) { SecurityUtils.forgetSeenKey(app, hash) }
-            }
+            } catch (_: Exception) {}
         }
     }
 }

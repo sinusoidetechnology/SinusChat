@@ -9,9 +9,9 @@ import android.net.Uri
 import android.util.Log
 import android.view.View
 import android.widget.GridLayout
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.setup.SetupActivity
 import java.io.File
-import java.io.FileOutputStream
 
 object AvatarHelper {
 
@@ -34,15 +34,15 @@ object AvatarHelper {
     )
 
     fun getMyColor(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .getString("my_color", PALETTE[0]) ?: PALETTE[0]
 
     fun hasMyColor(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains("my_color")
+        context.sealedPrefs(PREFS).contains("my_color")
 
     fun setMyColor(context: Context, color: String) {
         val app = context.applicationContext
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().putString("my_color", color).commit()
         AppExecutor.io { pl.sinusoide.sinuschat.messenger.HiddenGroups.refreshColors(app) }
         pl.sinusoide.sinuschat.pclink.PcLinkHub.onProfileChanged()
@@ -55,12 +55,12 @@ object AvatarHelper {
         val myHash = SetupActivity.getUserPhoneHash(context)
         if (hash == myHash) return getMyColor(context)
 
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return context.sealedPrefs(PREFS)
             .getString("color_$hash", colorForHash(hash)) ?: colorForHash(hash)
     }
 
     fun setContactColor(context: Context, hash: String, color: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = context.sealedPrefs(PREFS)
         if (BlockList.isBlocked(context, hash) && prefs.contains("color_$hash")) return
         prefs.edit().putString("color_$hash", color).apply()
     }
@@ -72,29 +72,26 @@ object AvatarHelper {
     }
 
     fun saveAvatarLocally(context: Context, uri: Uri): String? = try {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-        val bitmap = ImagePrep.decodeSampled(bytes, LOCAL_AVATAR_MAX_PX) ?: return null
-        val file = File(context.filesDir, AVATAR_FILENAME)
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        bitmap.recycle()
-        file.absolutePath
+        val bytes = MediaIo.open(context, uri)?.use { it.readBytes() } ?: return null
+        ImagePrep.decodeSampled(bytes, LOCAL_AVATAR_MAX_PX)?.let { keepOwn(context, it) }
     } catch (e: Exception) { Log.e(TAG, "Failed to save avatar", e); null }
+
+    private fun keepOwn(context: Context, bitmap: Bitmap): String {
+        val file = File(context.filesDir, AVATAR_FILENAME)
+        MediaIo.sealForDevice(file) { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        bitmap.recycle()
+        return file.absolutePath
+    }
 
     fun downloadAvatar(context: Context, url: String): String? = try {
         val bytes = if (pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(url)) {
             pl.sinusoide.sinuschat.crypto.ProfileCrypto.fetchAvatar(context, "me", url, pl.sinusoide.sinuschat.crypto.ProfileCrypto.myKey(context))
-                ?.let { File(it).readBytes() } ?: ByteArray(0)
+                ?.let { MediaIo.readBytes(File(it)) } ?: ByteArray(0)
         } else {
             pl.sinusoide.sinuschat.network.ApiClient.rawGet(context, url)
                 ?.takeIf { it.first in 200..299 }?.second ?: ByteArray(0)
         }
-        val bitmap = ImagePrep.decodeSampled(bytes, LOCAL_AVATAR_MAX_PX)
-        if (bitmap == null) null else {
-            val file = File(context.filesDir, AVATAR_FILENAME)
-            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-            bitmap.recycle()
-            file.absolutePath
-        }
+        ImagePrep.decodeSampled(bytes, LOCAL_AVATAR_MAX_PX)?.let { keepOwn(context, it) }
     } catch (e: Exception) {
         Log.e(TAG, "Nie udało się pobrać awatara", e)
         null

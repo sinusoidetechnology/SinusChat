@@ -1,5 +1,6 @@
 package pl.sinusoide.sinuschat
 
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import android.content.Context
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,7 +75,7 @@ class TranslationEngineTest {
     @Test
     fun detectsAndTranslates() {
         Translations.attach(ctx)
-        val prefs = ctx.getSharedPreferences("sinuschat_translate", Context.MODE_PRIVATE)
+        val prefs = ctx.sealedPrefs("sinuschat_translate")
         val before = prefs.getStringSet("langs", null)?.toSet()
         prefs.edit().putStringSet("langs", setOf("en", "de")).commit()
         Translations.refresh(ctx)

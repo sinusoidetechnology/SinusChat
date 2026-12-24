@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.R
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.messenger.MessageListenerService
 import pl.sinusoide.sinuschat.network.ApiClient
 import pl.sinusoide.sinuschat.setup.SetupActivity
@@ -29,7 +30,7 @@ object AutoDelete {
     val PRESETS = longArrayOf(MONTH, 3 * MONTH, 9 * MONTH, YEAR, YEAR_AND_HALF, FIVE_YEARS)
 
     private fun prefs(ctx: Context) =
-        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ctx.applicationContext.sealedPrefs(PREFS)
 
     fun seconds(ctx: Context): Long = prefs(ctx).getLong(KEY_AFTER, 0L)
 

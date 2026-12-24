@@ -2,6 +2,7 @@ package pl.sinusoide.sinuschat.util
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -83,7 +84,6 @@ class BackupFormatTest {
         val manifest = """{"format":"sinuschat-backup"}""".toByteArray()
         val messages = ("[" + (1..5000).joinToString(",") { """{"id":$it,"text":"wiadomość $it"}""" } + "]").toByteArray()
         val media = Random(7).nextBytes(2_600_000)
-        val mediaFile = File.createTempFile("media", ".bin").apply { writeBytes(media); deleteOnExit() }
 
         val file = ByteArrayOutputStream()
         val header = BackupCrypto.Header.create(BackupCrypto.FLAG_MEDIA, key)
@@ -91,7 +91,8 @@ class BackupFormatTest {
         BackupArchive.Writer(BackupCrypto.encryptingStream(file, key, header)).use {
             it.bytes(BackupArchive.MANIFEST, "manifest.json", manifest)
             it.bytes(BackupArchive.MESSAGES, "messages.json", messages)
-            it.file("media/images/a.jpg", mediaFile)
+            assertTrue(it.file("media/images/a.jpg", media.size.toLong(), ByteArrayInputStream(media)))
+            assertFalse(it.file("media/images/b.jpg", 200_000L, ByteArrayInputStream(media, 0, 150_000)))
         }
         val bytes = file.toByteArray()
         assertEquals("SINUSCHAT", String(bytes, 0, 9, Charsets.US_ASCII))
@@ -109,6 +110,9 @@ class BackupFormatTest {
             e = r.next()!!
             assertEquals("media/images/a.jpg", e.name)
             assertArrayEquals(media, r.readBytes())
+            e = r.next()!!
+            assertEquals("media/images/b.jpg", e.name)
+            assertArrayEquals(media.copyOf(150_000) + ByteArray(50_000), r.readBytes())
             assertNull(r.next())
         }
     }

@@ -8,6 +8,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.util.PrivacySettings
 import pl.sinusoide.sinuschat.util.ServerTime
 import pl.sinusoide.sinuschat.util.optStringOrNull
@@ -31,8 +32,28 @@ object ApiClient {
 
     @Volatile private var torClient: Pair<Int, OkHttpClient>? = null
 
+    @Volatile private var keeper: SessionKeeper? = null
+    @Volatile private var plainClient: OkHttpClient? = null
+
+    @Synchronized
+    private fun keeper(context: Context): SessionKeeper = keeper ?: context.applicationContext.let { app ->
+        SessionKeeper(
+            BASE_URL,
+            current = { getToken(app) },
+            save = { old, fresh -> if (getToken(app) == old) saveToken(app, fresh) },
+            now = ServerTime::now
+        ).also { keeper = it }
+    }
+
+    fun sessionExpired(context: Context, token: String): Boolean = keeper(context).expired(token)
+
+    fun renewSession(context: Context, token: String): SessionKeeper.Outcome =
+        keeper(context).renew(token) { httpClient(context).newCall(it).execute() }
+
     fun httpClient(context: Context): OkHttpClient {
-        if (!PrivacySettings.isTorEnabled(context)) return http
+        if (!PrivacySettings.isTorEnabled(context)) {
+            return plainClient ?: http.newBuilder().addInterceptor(keeper(context)).build().also { plainClient = it }
+        }
         val torPort = pl.sinusoide.sinuschat.tor.TorManager.socksPort
         torClient?.let { (port, client) -> if (port == torPort) return client }
         val client = PqTls.apply(OkHttpClient.Builder())
@@ -43,6 +64,7 @@ object ApiClient {
                 java.net.Proxy.Type.SOCKS,
                 java.net.InetSocketAddress("127.0.0.1", torPort)
             ))
+            .addInterceptor(keeper(context))
             .build()
         torClient = torPort to client
         return client
@@ -324,30 +346,23 @@ object ApiClient {
     } catch (e: Exception) { null }
 
     fun getToken(context: Context): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .getString(KEY_JWT, null)
             ?.takeIf { it.isNotBlank() }
 
     fun saveToken(context: Context, token: String) {
         if (token.isBlank()) { clearToken(context); return }
         reverifyHandled = false
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().putString(KEY_JWT, token).apply()
     }
 
     @Volatile private var refreshTriedAt = 0L
 
-    private fun tokenExpiryMs(token: String): Long? = runCatching {
-        val part = token.split(".")[1]
-        val json = String(android.util.Base64.decode(part,
-            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP), Charsets.UTF_8)
-        JSONObject(json).optLong("exp", 0L) * 1000L
-    }.getOrNull()?.takeIf { it > 0L }
-
     fun refreshTokenIfOld(context: Context) {
         val token = getToken(context) ?: return
-        val expiry = tokenExpiryMs(token) ?: return
-        if (expiry - System.currentTimeMillis() > TOKEN_REFRESH_BEFORE_MS) return
+        val expiry = SessionKeeper.expiryMs(token) ?: return
+        if (expiry - ServerTime.now() > TOKEN_REFRESH_BEFORE_MS) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (refreshTriedAt != 0L && now - refreshTriedAt < 3_600_000L) return
         refreshTriedAt = now
@@ -358,20 +373,20 @@ object ApiClient {
     private const val TOKEN_REFRESH_BEFORE_MS = 20L * 24 * 3600 * 1000
 
     fun clearToken(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        context.sealedPrefs(PREFS)
             .edit().remove(KEY_JWT).apply()
     }
 
     fun saveAuthProof(context: Context, proof: String, expiresAtMs: Long) {
         if (proof.isBlank()) return
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        context.sealedPrefs(PREFS).edit()
             .putString(KEY_AUTH_PROOF, proof)
             .putLong(KEY_AUTH_PROOF_EXP, expiresAtMs)
             .apply()
     }
 
     fun getAuthProof(context: Context): String? {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = context.sealedPrefs(PREFS)
         val proof = p.getString(KEY_AUTH_PROOF, null) ?: return null
         val exp = p.getLong(KEY_AUTH_PROOF_EXP, 0L)
         if (exp <= System.currentTimeMillis()) {
@@ -474,14 +489,18 @@ object ApiClient {
             if (resp.code == 409 && context != null) {
                 val body = resp.body?.string()
                 if (body != null && body.contains("device_kicked")) { onDeviceKicked(context); return null }
-                Log.e("ApiClient", "GET $path → ${resp.code}"); null
-            } else if (!resp.isSuccessful) { Log.e("ApiClient", "GET $path → ${resp.code}"); null }
+                Log.e("ApiClient", "GET ${trimmed(path)} → ${resp.code}"); null
+            } else if (!resp.isSuccessful) { Log.e("ApiClient", "GET ${trimmed(path)} → ${resp.code}"); null }
             else resp.body?.string()
         }
     } catch (e: Exception) {
         if (e is java.io.IOException) pl.sinusoide.sinuschat.util.NetState.serverFailed()
-        Log.e("ApiClient", "GET $path", e); null
+        Log.e("ApiClient", "GET ${trimmed(path)}", e); null
     }
+
+    private val longId = Regex("[A-Za-z0-9_-]{16,}")
+
+    private fun trimmed(text: String): String = longId.replace(text.substringBefore('?')) { it.value.take(4) + "…" }
 
     private fun noteServerClock(resp: okhttp3.Response) {
         pl.sinusoide.sinuschat.util.NetState.serverReached()
@@ -499,7 +518,7 @@ object ApiClient {
             noteServerClock(resp)
             resp.code to (resp.body?.string() ?: "")
         }
-    } catch (e: Exception) { Log.e("ApiClient", "POST $path", e); null }
+    } catch (e: Exception) { Log.e("ApiClient", "POST ${trimmed(path)}", e); null }
 
     fun getWithCode(path: String, context: Context): Pair<Int, String>? = try {
         val req = Request.Builder()
@@ -511,7 +530,7 @@ object ApiClient {
             noteServerClock(resp)
             resp.code to (resp.body?.string() ?: "")
         }
-    } catch (e: Exception) { Log.e("ApiClient", "GET $path", e); null }
+    } catch (e: Exception) { Log.e("ApiClient", "GET ${trimmed(path)}", e); null }
 
     fun getObject(path: String, context: Context? = null, headers: Map<String, String>? = null): JSONObject? =
         getString(path, context, headers)
@@ -544,10 +563,10 @@ object ApiClient {
             } else if (resp.code == 401 && str.contains("email_verification_required") && context != null) {
                 onEmailVerificationRequired(context)
                 null
-            } else if (!resp.isSuccessful) { Log.e("ApiClient", "POST $path → ${resp.code}: $str"); null }
+            } else if (!resp.isSuccessful) { Log.e("ApiClient", "POST ${trimmed(path)} → ${resp.code}: ${trimmed(str.take(200))}"); null }
             else runCatching { JSONObject(str) }.getOrNull()?.also { ServerTime.syncFrom(it) }
         }
-    } catch (e: Exception) { Log.e("ApiClient", "POST $path", e); null }
+    } catch (e: Exception) { Log.e("ApiClient", "POST ${trimmed(path)}", e); null }
 
     @Volatile private var reverifyHandled = false
     fun onEmailVerificationRequired(context: Context) {

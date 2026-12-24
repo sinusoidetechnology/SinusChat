@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import pl.sinusoide.sinuschat.BuildConfig
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.link.LinkAuthorization
 import pl.sinusoide.sinuschat.link.LinkBeacon
 import pl.sinusoide.sinuschat.link.LinkChannel
@@ -140,7 +141,7 @@ object PcLinkServer {
 
     private const val KEY_PAUSED = "paused"
 
-    private fun state(ctx: Context) = ctx.getSharedPreferences("pclink_state", Context.MODE_PRIVATE)
+    private fun state(ctx: Context) = ctx.sealedPrefs("pclink_state")
 
     fun pause() {
         paused = true

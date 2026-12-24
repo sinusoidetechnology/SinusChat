@@ -55,11 +55,20 @@ class VoiceRecorder(private val context: Context) {
 
     companion object {
         const val MAX_BYTES = 149L * 1024 * 1024
+        const val PREFIX = "rec_"
+        private const val SEAL_AT_ONCE = 8L * 1024 * 1024
+    }
+
+    private fun seal(file: File) {
+        val work = {
+            try { MediaIo.sealTempInPlace(file) } catch (e: Exception) { Log.w(TAG, "Nagranie nie zaszyfrowane: ${e.message}") }
+        }
+        if (file.length() <= SEAL_AT_ONCE) work() else AppExecutor.io { work() }
     }
 
     fun start(): Boolean {
         return try {
-            val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.ogg")
+            val file = File(context.cacheDir, PREFIX + System.currentTimeMillis() + ".ogg")
             val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
@@ -87,7 +96,7 @@ class VoiceRecorder(private val context: Context) {
             accumulatedMs = 0L
             paused = false
             startTimeMs = System.currentTimeMillis()
-            Log.d(TAG, "Recording started: ${file.path}")
+            Log.d(TAG, "Recording started")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Start error", e)
@@ -113,7 +122,7 @@ class VoiceRecorder(private val context: Context) {
             paused = false
             val file = outputFile
             outputFile = null
-            return file?.takeIf { it.exists() && it.length() > 0 }
+            return file?.takeIf { it.exists() && it.length() > 0 }?.also { seal(it) }
         }
         return try {
             val duration = durationSeconds
@@ -132,6 +141,7 @@ class VoiceRecorder(private val context: Context) {
                 val file = outputFile
                 outputFile = null
                 Log.d(TAG, "Recording stopped, file: ${file?.length()} bytes, ${duration}s")
+                file?.let { seal(it) }
                 file
             }
         } catch (e: Exception) {

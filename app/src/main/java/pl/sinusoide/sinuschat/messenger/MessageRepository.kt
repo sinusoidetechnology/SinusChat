@@ -8,6 +8,7 @@ import androidx.lifecycle.MutableLiveData
 import org.json.JSONObject
 import pl.sinusoide.sinuschat.crypto.E2EManager
 import pl.sinusoide.sinuschat.crypto.DbKeyManager
+import pl.sinusoide.sinuschat.crypto.sealedPrefs
 import pl.sinusoide.sinuschat.data.MessageDao
 import pl.sinusoide.sinuschat.data.MessageEntity
 import pl.sinusoide.sinuschat.data.SinusChatDatabase
@@ -30,14 +31,7 @@ object MessageRepository {
 
     private fun dao(context: Context): MessageDao? {
         return try {
-            val keyInRam = DbKeyManager.cachedKey() != null
-            val encryptionEnabled = DbKeyManager.isEnabled(context)
-            
-            if (encryptionEnabled && !keyInRam) {
-                null
-            } else {
-                SinusChatDatabase.getInstance(context).messageDao()
-            }
+            if (DbKeyManager.isClosed()) null else SinusChatDatabase.getInstance(context).messageDao()
         } catch (e: Exception) { null }
     }
 
@@ -156,9 +150,7 @@ object MessageRepository {
             fileKey        = fileKey,
             attachmentName = "${durationSeconds}s"
         )
-        localFile?.let {
-            try { it.copyTo(MediaManager.voiceCacheFile(context, entity.id), overwrite = true) } catch (_: Exception) {}
-        }
+        localFile?.let { MediaManager.keepVoice(context, conversationId, entity.id, it) }
         AppExecutor.local {
             dao(context)?.insert(entity)
             pl.sinusoide.sinuschat.util.DeliveryTrace.add(context, "new ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(entity.id)} ${entity.type}")
@@ -174,8 +166,8 @@ object MessageRepository {
     const val RESEND_MARK = "~r"
     const val CAPTION_SUFFIX = "_c"
 
-    fun resendBlocking(context: Context, msg: MessageEntity, sharedSecret: ByteArray, recipientHash: String) =
-        pushToServer(context, msg, sharedSecret, recipientHash, resend = true)
+    fun resendBlocking(context: Context, msg: MessageEntity, sharedSecret: ByteArray, recipientHash: String): Boolean =
+        pushToServerClaimed(context, msg, sharedSecret, recipientHash, true)
 
     fun requestResendBlocking(
         context: Context, conversationId: String, myHash: String, senderHash: String, ids: List<String>
@@ -190,11 +182,13 @@ object MessageRepository {
         msg: MessageEntity,
         sharedSecret: ByteArray,
         recipientHash: String,
-        resend: Boolean = false
+        onlyPending: Boolean = false
     ) {
-        if (resend) { pushToServerClaimed(context, msg, sharedSecret, recipientHash, true); return }
         if (!claim(msg.id)) return
-        try { pushToServerClaimed(context, msg, sharedSecret, recipientHash, false) } finally { release(msg.id) }
+        try {
+            if (onlyPending && dao(context)?.getById(msg.id)?.status != MessageEntity.STATUS_PENDING) return
+            pushToServerClaimed(context, msg, sharedSecret, recipientHash, false)
+        } finally { release(msg.id) }
     }
 
     private fun pushToServerClaimed(
@@ -203,7 +197,7 @@ object MessageRepository {
         sharedSecret: ByteArray,
         recipientHash: String,
         resend: Boolean
-    ) {
+    ): Boolean {
         if (!ApiClient.isAuthenticated(context)) {
             Log.w("MessageRepo", "Brak JWT — próba rejestracji przed wysłaniem")
             val emailHash = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(context)
@@ -226,11 +220,11 @@ object MessageRepository {
                 } else {
                     Log.e("MessageRepo", "Nie udało się pobrać JWT — wiadomość zostaje pending")
                     if (!resend) scheduleRetry(context, msg.senderHash)
-                    return
+                    return false
                 }
             } else {
                 Log.e("MessageRepo", "Brak emailHash lub klucza — nie mogę się zarejestrować")
-                return
+                return false
             }
         }
         if (resend) {
@@ -244,9 +238,11 @@ object MessageRepository {
             pl.sinusoide.sinuschat.util.DeliveryTrace.add(context,
                 "out ${pl.sinusoide.sinuschat.util.DeliveryTrace.id(msg.id)} no-signal wait")
             if (!resend) scheduleRetry(context, msg.senderHash)
-            return
+            return false
         }
-        if (postMessage(context, msg, recipientHash, v2, resend) && !resend) afterSent(context, msg, sharedSecret, recipientHash)
+        val sent = postMessage(context, msg, recipientHash, v2, resend)
+        if (sent && !resend) afterSent(context, msg, sharedSecret, recipientHash)
+        return sent
     }
 
     private fun afterSent(context: Context, msg: MessageEntity, sharedSecret: ByteArray, recipientHash: String) {
@@ -453,7 +449,7 @@ object MessageRepository {
                     ?: E2EManager.getSharedSecretCached(context, recipientHash)
                     ?: run { scheduleRetry(context, myHash); null }
                     ?: continue
-                for (msg in pending) pushToServer(context, msg, secret, recipientHash)
+                for (msg in pending) pushToServer(context, msg, secret, recipientHash, onlyPending = true)
             }
         }
     }
@@ -747,7 +743,7 @@ object MessageRepository {
     private const val RESEND_SAME_RECEIPT_MS = 6 * 3600_000L
 
     private fun sentPrefs(context: Context) =
-        context.getSharedPreferences("sinuschat_receipts_sent", Context.MODE_PRIVATE)
+        context.sealedPrefs("sinuschat_receipts_sent")
 
     private fun alreadySent(context: Context, convId: String, delivered: Long, read: Long, disappear: Long): Boolean {
         if (disappear > 0L) return false
@@ -767,7 +763,7 @@ object MessageRepository {
     private var receiptRetryScheduled = false
 
     private fun receiptPrefs(context: Context) =
-        context.getSharedPreferences("sinuschat_receipts", Context.MODE_PRIVATE)
+        context.sealedPrefs("sinuschat_receipts")
 
     private const val RECEIPT_KEEP_MS = 48 * 3600_000L
 
@@ -833,7 +829,7 @@ object MessageRepository {
         val me = pl.sinusoide.sinuschat.setup.SetupActivity.getUserPhoneHash(context)
         if (me.isEmpty()) return
         val d = dao(context) ?: return
-        val p = context.getSharedPreferences("sealed_state", Context.MODE_PRIVATE)
+        val p = context.sealedPrefs("sealed_state")
         val now = System.currentTimeMillis()
         val before = now - 25 * 3600_000L
         val after = maxOf(p.getLong("expiry_checked", 0L), now - 7 * 24 * 3600_000L)
@@ -985,10 +981,10 @@ object MessageRepository {
     private const val ACK_REPAIR_KEY = "status_repair_v1"
 
     fun needsAckRepair(context: Context): Boolean =
-        !context.getSharedPreferences(ACK_PREFS, Context.MODE_PRIVATE).getBoolean(ACK_REPAIR_KEY, false)
+        !context.sealedPrefs(ACK_PREFS).getBoolean(ACK_REPAIR_KEY, false)
 
     fun markAckRepairDone(context: Context) {
-        context.getSharedPreferences(ACK_PREFS, Context.MODE_PRIVATE).edit().putBoolean(ACK_REPAIR_KEY, true).apply()
+        context.sealedPrefs(ACK_PREFS).edit().putBoolean(ACK_REPAIR_KEY, true).apply()
     }
 
     fun applyDeliveryAck(context: Context, conversationId: String, myHash: String, uptoMs: Long) {

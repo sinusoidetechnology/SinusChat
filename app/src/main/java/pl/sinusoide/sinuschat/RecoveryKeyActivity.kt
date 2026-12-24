@@ -33,6 +33,7 @@ import pl.sinusoide.sinuschat.ui.FlowGlass
 import pl.sinusoide.sinuschat.ui.ThemeUi
 import pl.sinusoide.sinuschat.util.AppExecutor
 import pl.sinusoide.sinuschat.util.BackupPrefs
+import pl.sinusoide.sinuschat.util.KeyPdf
 import pl.sinusoide.sinuschat.util.LocaleManager
 import pl.sinusoide.sinuschat.util.PopupHelper
 import pl.sinusoide.sinuschat.util.RecoveryKey
@@ -48,6 +49,8 @@ class RecoveryKeyActivity : AppCompatActivity() {
     private var current: RecoveryKey? = null
     private var pending: RecoveryKey? = null
     private val shown get() = pending ?: current
+
+    private var pdfCard: View? = null
 
     private val fields = ArrayList<AutoCompleteTextView>()
     private var filling = false
@@ -67,10 +70,12 @@ class RecoveryKeyActivity : AppCompatActivity() {
                 Log.e(TAG, "zapis PDF", e)
                 false
             }
+            val onPhone = ok && KeyPdf.saved(this, uri)
             AppExecutor.main {
                 when {
                     !ok -> PopupHelper.showError(this, getString(R.string.backup_kit_pdf_failed))
-                    fresh -> commit()
+                    fresh -> commit(onPhone)
+                    onPhone -> pdfNotice { showPdfCard() }
                     else -> PopupHelper.showSuccess(this, getString(R.string.backup_kit_pdf_saved))
                 }
             }
@@ -222,6 +227,74 @@ class RecoveryKeyActivity : AppCompatActivity() {
             if (fresh) commit() else confirmNewKey()
         })
         content.addView(note(getString(R.string.backup_key_warning)))
+        if (!fresh) showPdfCard()
+    }
+
+    private fun showPdfCard() {
+        val app = applicationContext
+        AppExecutor.io {
+            val here = KeyPdf.left(app).isNotEmpty()
+            AppExecutor.main {
+                if (isFinishing || isDestroyed || pending != null) return@main
+                pdfCard?.let { content.removeView(it) }
+                pdfCard = if (here) buildPdfCard().also { content.addView(it, 1) } else null
+            }
+        }
+    }
+
+    private fun buildPdfCard(): View = card().apply {
+        setPadding((16 * dp).toInt(), (14 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_danger)
+                setColorFilter(getColor(R.color.sinuschat_error))
+            }, LinearLayout.LayoutParams((22 * dp).toInt(), (22 * dp).toInt()).apply { marginEnd = (10 * dp).toInt() })
+            addView(TextView(context).apply {
+                text = getString(R.string.key_pdf_title)
+                textSize = 15.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(onCard())
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        addView(TextView(context).apply {
+            text = getString(KeyPdf.warning(context))
+            textSize = 13.5f
+            setTextColor(subColor())
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, (8 * dp).toInt(), 0, 0)
+        })
+        addView(link(getString(R.string.key_pdf_delete)) { askDeletePdf() })
+    }
+
+    private fun askDeletePdf() {
+        pl.sinusoide.sinuschat.ui.PaperAlertBuilder(this, R.style.Theme_SinusChat_Dialog)
+            .setTitle(R.string.key_pdf_delete_title)
+            .setMessage(R.string.key_pdf_delete_text)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                val app = applicationContext
+                AppExecutor.io {
+                    val ok = KeyPdf.delete(app)
+                    AppExecutor.main {
+                        if (ok) PopupHelper.showSuccess(this, getString(R.string.key_pdf_deleted))
+                        else PopupHelper.showError(this, getString(R.string.key_pdf_delete_failed))
+                        showPdfCard()
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun pdfNotice(onDone: () -> Unit) {
+        val sheet = PaperSheetDialog(this, R.style.Theme_SinusChat_BottomSheet)
+        val root = sheetRoot(R.drawable.ic_danger, getString(R.string.key_pdf_title), getString(KeyPdf.warning(this)))
+        root.addView(bigButton(getString(R.string.understand)) { sheet.dismiss() })
+        sheet.setContentView(root)
+        sheet.setOnDismissListener { onDone() }
+        FlowGlass.show(sheet)
+        sheet.show()
     }
 
     private fun wordsGrid(words: List<String>): View {
@@ -259,7 +332,7 @@ class RecoveryKeyActivity : AppCompatActivity() {
         content.tag = true
     }
 
-    private fun commit() {
+    private fun commit(pdfOnPhone: Boolean = false) {
         val key = pending ?: return
         if (!BackupPrefs.setRecoveryKey(this, key)) {
             PopupHelper.showError(this, getString(R.string.backup_key_store_failed))
@@ -268,7 +341,7 @@ class RecoveryKeyActivity : AppCompatActivity() {
         current = key
         pending = null
         setResult(RESULT_OK)
-        offerLoginLock()
+        if (pdfOnPhone && !isFinishing && !isDestroyed) pdfNotice { offerLoginLock() } else offerLoginLock()
     }
 
     private fun offerLoginLock() {
