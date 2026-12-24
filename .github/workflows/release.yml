@@ -230,3 +230,23 @@ jobs:
       files: ${{ steps.artifacts.outputs.apk_path }}
      env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+   - name: Release to Google Play production
+     if: steps.check_version.outputs.changed == 'true' && steps.play_store_apk.outputs.apk_path != ''
+     continue-on-error: true
+     env:
+      SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      SERVICE_ACCOUNT_BASE64: ${{ secrets.PLAY_SERVICE_ACCOUNT_BASE64 }}
+      VERSION_NAME: ${{ steps.check_version.outputs.version }}
+      VERSION_CODE: ${{ steps.check_version.outputs.version_code }}
+      PACKAGE_NAME: "pl.sinusoide.sinuschat"
+      PLAY_SERVICE_ACCOUNT_PATH: "/tmp/play_creds/service-account.json"
+     run: |
+      trap 'rm -rf /tmp/play_creds' EXIT
+      mkdir -p /tmp/play_creds
+      if [ -n "$SERVICE_ACCOUNT_JSON" ]; then
+        echo "$SERVICE_ACCOUNT_JSON" > "$PLAY_SERVICE_ACCOUNT_PATH"
+      else
+        echo "$SERVICE_ACCOUNT_BASE64" | base64 --decode > "$PLAY_SERVICE_ACCOUNT_PATH"
+      fi
+      node .github/scripts/release_to_production.js
