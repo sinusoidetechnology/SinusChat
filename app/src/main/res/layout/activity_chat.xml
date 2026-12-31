@@ -451,7 +451,7 @@
         <LinearLayout
             android:id="@+id/chat_blocked_bar"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="68dp"
             android:orientation="horizontal"
             android:gravity="center"
             android:background="?attr/sinuschat_surface"
@@ -460,10 +460,12 @@
             <LinearLayout
                 android:id="@+id/btn_block_delete"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="5dp"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:background="?android:attr/selectableItemBackground"
+                android:background="@drawable/bg_bar_pill_danger"
                 android:clickable="true"
                 android:focusable="true">
                 <ImageView
@@ -481,18 +483,15 @@
                     android:textSize="15sp" />
             </LinearLayout>
 
-            <View
-                android:layout_width="1dp"
-                android:layout_height="24dp"
-                android:background="?attr/sinuschat_border" />
-
             <LinearLayout
                 android:id="@+id/btn_block_unblock"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginStart="5dp"
+                android:layout_marginEnd="12dp"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:background="?android:attr/selectableItemBackground"
+                android:background="@drawable/bg_bar_pill_accent"
                 android:clickable="true"
                 android:focusable="true">
                 <ImageView
@@ -545,10 +544,12 @@
                 <LinearLayout
                     android:id="@+id/btn_request_block"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:background="?android:attr/selectableItemBackground"
+                    android:background="@drawable/bg_bar_pill_danger"
                     android:clickable="true"
                     android:focusable="true">
                     <TextView
@@ -560,19 +561,15 @@
                         android:textSize="15sp" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="1dp"
-                    android:layout_height="24dp"
-                    android:layout_gravity="center_vertical"
-                    android:background="?attr/sinuschat_border" />
-
                 <LinearLayout
                     android:id="@+id/btn_request_accept"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="12dp"
                     android:layout_weight="1"
                     android:gravity="center"
-                    android:background="?android:attr/selectableItemBackground"
+                    android:background="@drawable/bg_bar_pill_accent"
                     android:clickable="true"
                     android:focusable="true">
                     <TextView
@@ -667,6 +664,38 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/chat_verify_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/btn_verify_keys"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:background="@drawable/bg_bar_pill_solid"
+                android:clickable="true"
+                android:focusable="true">
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_shield"
+                    android:tint="?attr/colorOnPrimary" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="@string/verify_key_title"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:textStyle="bold"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/chat_input_container"

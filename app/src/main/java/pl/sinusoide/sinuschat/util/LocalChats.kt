@@ -126,7 +126,8 @@ object LocalChats {
         val local = localRows(ctx, me, seen, dao)
         fillPresence(ctx, local)
         fillMissingNames(ctx, local)
-        val all = (0 until out.length()).map { out.getJSONObject(it) } + local
+        val notes = Notes.row(ctx, lastAt(ctx, dao, Notes.ID))
+        val all = (0 until out.length()).map { out.getJSONObject(it) } + local + listOfNotNull(notes)
         val sorted = all.sortedByDescending { it.optLong("last_message_at", 0L) }
         return JSONArray().apply { sorted.forEach { put(it) } }
     }
@@ -138,7 +139,7 @@ object LocalChats {
         if (cached != null) for (i in 0 until cached.length()) {
             val o = cached.optJSONObject(i) ?: continue
             val id = o.optString("id")
-            if (id.isEmpty() || !seen.add(id)) continue
+            if (id.isEmpty() || Notes.isNotes(id) || !seen.add(id)) continue
             if (isGroup(id)) fillGroup(ctx, dao, me, o)
             rows.add(o)
         }
@@ -149,6 +150,7 @@ object LocalChats {
             rows.add(row)
         }
         rows.addAll(localRows(ctx, me, seen, dao))
+        Notes.row(ctx, lastAt(ctx, dao, Notes.ID))?.let { rows.add(it) }
         val sorted = rows.sortedByDescending { it.optLong("last_message_at", 0L) }
         return JSONArray().apply { sorted.forEach { put(it) } }
     }

@@ -61,7 +61,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
             if (ok) MessageRepository.publishRead(app, convId, me, original?.timestampMs ?: System.currentTimeMillis())
             return ok
         }
-        if (otherHash.length != 64) return false
+        if (otherHash.length != 64 || KeyGate.blocks(app, otherHash)) return false
         val latch = CountDownLatch(1)
         var secret: ByteArray? = null
         pl.sinusoide.sinuschat.crypto.E2EManager.getSharedSecretForUser(app, otherHash) { s ->

@@ -20,6 +20,7 @@ import pl.sinusoide.sinuschat.util.ConversationCache
 import pl.sinusoide.sinuschat.util.FileUploader
 import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
+import pl.sinusoide.sinuschat.util.Notes
 import pl.sinusoide.sinuschat.util.VoicePlayer
 import java.io.File
 import java.util.UUID
@@ -128,6 +129,7 @@ object ForwardSender {
                 val albums = albumKeys.associateWith { UUID.randomUUID().toString() }
                 val reason = try {
                     if (t.isGroup) sendToGroup(ctx, t, ready, myHash, albums, work) { progress(done + 1) }
+                    else if (Notes.isNotes(t.conversationId)) keepInNotes(ctx, ready, myHash, albums, work) { progress(done + 1) }
                     else sendToPerson(ctx, t, ready, myHash, albums, work) { progress(done + 1) }
                 } catch (e: Exception) {
                     Log.e(TAG, "Wysyłka do ${t.conversationId} nieudana", e)
@@ -144,6 +146,7 @@ object ForwardSender {
 
     private fun sendToPerson(ctx: Context, t: Target, items: List<Item>, myHash: String, albums: Map<String, String>, work: File, step: () -> Unit): String? {
         if (BlockList.isBlocked(ctx, t.otherHash)) return ctx.getString(R.string.forward_fail_blocked)
+        if (pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, t.otherHash)) return ctx.getString(R.string.keygate_hint)
         val secret = E2EManager.getSharedSecretCached(ctx, t.otherHash)
             ?: E2EManager.fetchAndCacheKey(ctx, t.otherHash)?.let { E2EManager.computeSharedSecret(ctx, it) }
             ?: return ctx.getString(R.string.forward_fail_key)
@@ -179,6 +182,37 @@ object ForwardSender {
                 is Item.Account -> Accounts.entity(ctx, t.conversationId, myHash, item.card)
             }
             MessageRepository.sendNowBlocking(ctx, entity, secret, t.otherHash)
+            step()
+        }
+        return null
+    }
+
+    private fun keepInNotes(ctx: Context, items: List<Item>, myHash: String, albums: Map<String, String>, work: File, step: () -> Unit): String? {
+        for (item in items) {
+            val now = System.currentTimeMillis()
+            val id = Notes.newId()
+            val entity = when (item) {
+                is Item.Text -> MessageEntity(
+                    id = id, conversationId = Notes.ID, senderHash = myHash,
+                    text = item.text, timestampMs = now, type = MessageEntity.TYPE_TEXT, preview = item.preview)
+                is Item.Media -> {
+                    val src = sourceFile(item) ?: return ctx.getString(R.string.cant_read_file)
+                    keepLocalCopy(ctx, src, Notes.ID, id, item.name)
+                    MessageEntity(
+                        id = id, conversationId = Notes.ID, senderHash = myHash, timestampMs = now,
+                        type = MessageEntity.TYPE_ATTACHMENT, fileId = Notes.LOCAL,
+                        attachmentName = item.name, albumId = albumFor(item, albums))
+                }
+                is Item.Voice -> {
+                    val file = voiceFile(ctx, item, work) ?: return ctx.getString(R.string.forward_fail_voice)
+                    if (!MediaManager.keepVoice(ctx, Notes.ID, id, file)) return ctx.getString(R.string.forward_fail_voice)
+                    MessageEntity(
+                        id = id, conversationId = Notes.ID, senderHash = myHash, timestampMs = now,
+                        type = MessageEntity.TYPE_VOICE, fileId = Notes.LOCAL, attachmentName = item.duration)
+                }
+                is Item.Account -> Accounts.entity(ctx, Notes.ID, myHash, item.card)
+            }
+            MessageRepository.sendNowBlocking(ctx, entity, ByteArray(0), "")
             step()
         }
         return null
@@ -254,6 +288,7 @@ object ForwardSender {
     private fun voiceFile(ctx: Context, v: Item.Voice, work: File): File? {
         val cache = MediaManager.voiceCacheFile(ctx, v.messageId)
         if (MediaIo.hasContent(cache)) return cache
+        if (v.url == Notes.LOCAL) return null
         val fetched = File(work, MediaManager.safeId(v.messageId) + ".ogg")
         if (MediaIo.hasContent(fetched)) return fetched
         return try {

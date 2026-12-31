@@ -138,7 +138,9 @@ class ConversationListAdapter(
         Glide.with(ctx).clear(img)
         img.setImageDrawable(null)
 
-        if (item.isGroup) {
+        if (pl.sinusoide.sinuschat.util.Notes.isNotes(item.id)) {
+            AvatarHelper.setNotesAvatar(ctx, img)
+        } else if (item.isGroup) {
             AvatarHelper.loadGroupAvatar(ctx, img, item.otherUserName, item.groupColor, item.avatarUrl, groupId = item.id)
         } else if (!item.avatarUrl.isNullOrEmpty()) {
             val fallback = BitmapDrawable(

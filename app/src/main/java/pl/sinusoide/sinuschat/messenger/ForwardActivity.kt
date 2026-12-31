@@ -160,7 +160,7 @@ class ForwardActivity : AppCompatActivity() {
         fromOtherApp = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
         val direct = if (fromOtherApp) intent.getStringExtra(EXTRA_SHORTCUT)?.takeIf { it.isNotEmpty() } else null
         if (direct == null) buildUi() else buildWaiting()
-        AppExecutor.io {
+        AppExecutor.disk {
             val loaded = try { loadItems() } catch (e: Exception) {
                 android.util.Log.e("ForwardActivity", "Odczyt udostępnionych rzeczy nieudany", e)
                 Loaded(emptyList(), null, emptyList())
@@ -340,14 +340,17 @@ class ForwardActivity : AppCompatActivity() {
             if (id.isEmpty()) continue
             val isGroup = j.optBoolean("is_group", false) || GroupRepository.isGroup(id)
             val other = if (isGroup) "" else j.optString("other_hash")
-            if (!isGroup && other.isEmpty()) continue
-            val name = if (isGroup) j.optStringOrNull("group_name") ?: getString(R.string.group)
+            val notes = pl.sinusoide.sinuschat.util.Notes.isNotes(id)
+            if (!isGroup && !notes && other.isEmpty()) continue
+            val name = if (notes) getString(R.string.notes_title)
+                else if (isGroup) j.optStringOrNull("group_name") ?: getString(R.string.group)
                 else ContactCache.bestName(this, other, j.optStringOrNull("other_name"))
             val avatar = if (isGroup) j.optStringOrNull("avatar_url")
                 else ContactCache.getAvatarUrl(this, other)
                     ?: j.optStringOrNull("avatar_url")?.takeIf { !pl.sinusoide.sinuschat.crypto.ProfileCrypto.isEncryptedAvatar(it) }
             val reason = when {
                 !isGroup && BlockList.isBlocked(this, other) -> getString(R.string.forward_blocked_row)
+                !isGroup && pl.sinusoide.sinuschat.util.KeyGate.blocks(this, other) -> getString(R.string.keygate_hint)
                 else -> null
             }
             out += Chat(ForwardSender.Target(id, other, isGroup, name), avatar,
@@ -607,6 +610,11 @@ class ForwardActivity : AppCompatActivity() {
             AvatarHelper.loadGroupAvatar(this, img, c.target.name, c.groupColor, c.avatarUrl, size, c.target.conversationId)
             return
         }
+        if (pl.sinusoide.sinuschat.util.Notes.isNotes(c.target.conversationId)) {
+            Glide.with(img).clear(img)
+            img.setImageBitmap(AvatarHelper.notesBitmap(this, size))
+            return
+        }
         val letter = BitmapDrawable(resources, AvatarHelper.createLetterBitmap(
             AvatarHelper.initialOf(c.target.name), AvatarHelper.getContactColor(this, c.target.otherHash), size))
         Glide.with(img).clear(img)
@@ -826,7 +834,8 @@ class ForwardActivity : AppCompatActivity() {
         val text = comment.text.toString()
         val appCtx = applicationContext
         val list = items
-        AppExecutor.io {
+        val lane: (() -> Unit) -> Unit = if (targets.all { pl.sinusoide.sinuschat.util.Notes.isNotes(it.conversationId) }) AppExecutor::disk else AppExecutor::io
+        lane {
             val outcome = try {
                 ForwardSender.sendBlocking(appCtx, targets, list, text) { done, total ->
                     sendFraction = if (done > 0 && total > 0) done.toFloat() / total else null

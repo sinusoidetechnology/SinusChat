@@ -99,6 +99,10 @@ object Decoy {
         return now !in set
     }
 
+    fun showForSession(convId: String, shown: Boolean) {
+        if (active) ids = if (shown) ids + convId else ids - convId
+    }
+
     fun filter(ctx: Context, arr: JSONArray?): JSONArray? {
         if (arr == null || !active) return arr
         val out = JSONArray()

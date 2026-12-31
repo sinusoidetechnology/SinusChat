@@ -105,7 +105,7 @@ object SealedSender {
             .put("payloadB64", payloadB64)
         return when (val o = trySealed(ctx, body, allowGroup = true)) {
             is Outcome.Sent -> GroupSend(true, false, o.json.optLong("createdAt", 0L))
-            Outcome.NoAccess, Outcome.Stale, Outcome.Limited, Outcome.NoPq -> GroupSend(false, true, 0L)
+            Outcome.NoAccess, Outcome.Rejected, Outcome.Stale, Outcome.Limited, Outcome.NoPq -> GroupSend(false, true, 0L)
             Outcome.Failed -> GroupSend(false, false, 0L)
         }
     }
@@ -113,13 +113,18 @@ object SealedSender {
     private sealed class Outcome {
         class Sent(val json: JSONObject) : Outcome()
         object NoAccess : Outcome()
+        object Rejected : Outcome()
         object Stale : Outcome()
         object Limited : Outcome()
         object NoPq : Outcome()
         object Failed : Outcome()
     }
 
-    fun post(ctx: Context, body: JSONObject, reencrypt: (() -> String?)? = null): JSONObject? {
+    class Posted(val json: JSONObject?, val rejected: Boolean)
+
+    fun post(ctx: Context, body: JSONObject, reencrypt: (() -> String?)? = null): JSONObject? = send(ctx, body, reencrypt).json
+
+    fun send(ctx: Context, body: JSONObject, reencrypt: (() -> String?)? = null): Posted {
         var o = trySealed(ctx, body)
         if (o === Outcome.Stale && reencrypt != null) {
             val fresh = try { reencrypt() } catch (_: Exception) { null }
@@ -131,7 +136,7 @@ object SealedSender {
             }
         }
         if (o === Outcome.NoPq) noteNeedsUpdate(ctx, body.optString("conversationId"), body.optString("recipientHash"))
-        return (o as? Outcome.Sent)?.json?.put("_sealed", true)
+        return Posted((o as? Outcome.Sent)?.json?.put("_sealed", true), o === Outcome.Rejected)
     }
 
     class MultiResult(val ok: Boolean, val createdAt: Long, val failed: List<String>)
@@ -250,7 +255,7 @@ object SealedSender {
         val to = body.optString("recipientHash")
         if (conv.isEmpty() || (!allowGroup && (conv.startsWith("g_") || conv.startsWith("group:")))) return Outcome.NoAccess
         val group = conv.startsWith("g_") || conv.startsWith("group:")
-        if (to.isEmpty()) return Outcome.NoAccess
+        if (to.isEmpty() || pl.sinusoide.sinuschat.util.Notes.isNotes(conv)) return Outcome.NoAccess
         if (!asStranger && System.currentTimeMillis() < refusedUntil(ctx, to)) {
             return if (!asStranger && !group && !ephemeral && ProfileCrypto.contactKey(ctx, to) != null)
                 trySealed(ctx, body, ephemeral, allowGroup, ttl, asStranger = true)
@@ -321,6 +326,7 @@ object SealedSender {
                         pl.sinusoide.sinuschat.util.LinkLog.addThrottled(ctx, "sealed", "limit kopert (429)")
                         Outcome.Limited
                     }
+                    resp.code == 400 || resp.code == 413 -> Outcome.Rejected
                     resp.code in 400..499 -> Outcome.NoAccess
                     else -> {
                         pl.sinusoide.sinuschat.util.LinkLog.addThrottled(ctx, "sealed", "błąd serwera ${resp.code}")

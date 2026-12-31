@@ -18,6 +18,9 @@ object CallSignal {
     private const val OFFER_MAX_AGE_MS = 45_000L
     private const val PERSIST_TTL_S = 60
     private const val LIVE_MAX_B64 = 3_000
+    private const val MISSED = "call_missed"
+    private const val MISSED_RETRY_MS = 5_000L
+    const val MISSED_MAX_MS = 120_000L
     private val TYPES = setOf("call_offer", "call_answer", "call_ice", "call_reject", "call_end",
         "call_reoffer", "call_reanswer", "call_screen", "call_accept")
     private val PERSIST = setOf("call_offer", "call_end", "call_reject")
@@ -68,6 +71,33 @@ object CallSignal {
         return true
     }
 
+    fun sendMissed(ctx: Context, conv: String, isVideo: Boolean, startedAt: Long) {
+        val app = ctx.applicationContext
+        val to = peerOf(app, conv) ?: return
+        val from = android.os.SystemClock.elapsedRealtime() - (System.currentTimeMillis() - startedAt).coerceIn(0L, MISSED_MAX_MS)
+        pl.sinusoide.sinuschat.util.AppExecutor.io {
+            if (!prefs(app).getBoolean(to, false) || ProfileCrypto.contactKey(app, to) == null) return@io
+            for (attempt in 0..1) {
+                if (attempt > 0) Thread.sleep(MISSED_RETRY_MS)
+                val body = JSONObject().put("type", MISSED).put("conversationId", conv).put("isVideo", isVideo)
+                    .put("lasted", android.os.SystemClock.elapsedRealtime() - from)
+                val payload = Base64.encodeToString(body.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                if (SealedSender.postCall(app, conv, to, payload, true, 0)) return@io
+            }
+            pl.sinusoide.sinuschat.util.LinkLog.addThrottled(app, "call", "wiadomość o nieodebranym połączeniu nieudana")
+        }
+    }
+
+    fun missedNotice(ctx: Context, conv: String, from: String, payloadB64: String, createdAt: Long): MissedCalls.Notice? {
+        if (peerOf(ctx, conv) != from) return null
+        val msg = runCatching {
+            JSONObject(String(Base64.decode(payloadB64, Base64.NO_WRAP), Charsets.UTF_8))
+        }.getOrNull() ?: return null
+        if (msg.optString("type") != MISSED || msg.optString("conversationId") != conv) return null
+        return MissedCalls.notice(conv, from, msg.optBoolean("isVideo", false), createdAt, msg.optLong("lasted", 0L),
+            ServerTime.now() - System.currentTimeMillis())
+    }
+
     fun ready(ctx: Context, peer: String): Boolean {
         val app = ctx.applicationContext
         fun ok() = prefs(app).getBoolean(peer, false) && ProfileCrypto.contactKey(app, peer) != null &&
@@ -87,6 +117,7 @@ object CallSignal {
         if (type !in TYPES || msg.optString("conversationId") != conv) return null
         if (type in PERSIST && createdAt > 0 && ServerTime.now() - createdAt > OFFER_MAX_AGE_MS) return null
         markCapable(ctx, from, true)
+        if (type == "call_offer") MissedCalls.noteRinging(conv)
         msg.put("fromHash", from).put("senderHash", from).put("_sealed", true)
         return msg
     }

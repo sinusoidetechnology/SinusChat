@@ -8,6 +8,7 @@ import pl.sinusoide.sinuschat.R
 import pl.sinusoide.sinuschat.call.CallActivity
 import pl.sinusoide.sinuschat.call.CallCrypto
 import pl.sinusoide.sinuschat.call.CallNote
+import pl.sinusoide.sinuschat.call.CallSignal
 import pl.sinusoide.sinuschat.call.CallNotifier
 import pl.sinusoide.sinuschat.call.CallPrep
 import pl.sinusoide.sinuschat.call.GroupCallSession
@@ -241,6 +242,7 @@ object PcLinkCalls {
             return
         }
         val unanswered = f.reason == LinkFrame.CALL_HANGUP && call.offered && call.answeredAt == 0L
+        if (unanswered && call.caller) CallSignal.sendMissed(ctx, call.conv, call.video, call.startedAt)
         finish(ctx, call, f.reason, notifyPc = false, sendEnd = true, seconds = f.seconds, connected = f.connected,
             note = if (unanswered) CallNote.NO_ANSWER else null)
     }

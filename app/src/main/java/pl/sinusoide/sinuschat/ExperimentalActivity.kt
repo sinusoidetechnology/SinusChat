@@ -75,6 +75,8 @@ class ExperimentalActivity : AppCompatActivity() {
         super.onResume()
         refreshModels()
         refreshBubbles()
+        notesSwitch.isChecked = pl.sinusoide.sinuschat.util.Notes.isEnabled(this)
+        refreshCount()
     }
 
     private fun buildUi() {
@@ -121,7 +123,7 @@ class ExperimentalActivity : AppCompatActivity() {
         content.addView(heroCard())
 
         content.addView(sectionTitle(getString(R.string.exp_section_messages)))
-        content.addView(card().apply { addView(bubbleRow()) })
+        content.addView(card().apply { addView(notesRow()); addView(divider()); addView(bubbleRow()) })
 
         content.addView(sectionTitle(getString(R.string.exp_section_calls)))
         content.addView(card().apply { addView(pipRow()) })
@@ -294,6 +296,49 @@ class ExperimentalActivity : AppCompatActivity() {
         refreshCount()
     }
 
+    private lateinit var notesSwitch: MaterialSwitch
+
+    private fun notesRow(): View {
+        val notes = pl.sinusoide.sinuschat.util.Notes
+        notesSwitch = MaterialSwitch(this).apply {
+            isChecked = notes.isEnabled(this@ExperimentalActivity)
+            thumbTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.WHITE, 0xFF8AA0B8.toInt()))
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(cAccent, 0xFF2A3A4A.toInt()))
+            isClickable = false
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((14 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt())
+            background = ContextCompat.getDrawable(this@ExperimentalActivity, R.drawable.bg_menu_ripple)
+            isClickable = true
+            setOnClickListener {
+                val on = !notesSwitch.isChecked
+                notesSwitch.isChecked = on
+                notes.setEnabled(this@ExperimentalActivity, on)
+                refreshCount()
+            }
+            addView(iconTile(R.drawable.ic_note, Color.parseColor(notes.COLOR)))
+            addView(LinearLayout(this@ExperimentalActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@ExperimentalActivity).apply {
+                    text = getString(R.string.notes_title); textSize = 15.5f; setTextColor(cPrimary)
+                })
+                addView(TextView(this@ExperimentalActivity).apply {
+                    text = getString(R.string.notes_desc)
+                    textSize = 12.5f; setTextColor(cSecondary)
+                    setLineSpacing(0f, 1.1f)
+                    setPadding(0, (3 * dp).toInt(), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = (8 * dp).toInt() })
+            addView(notesSwitch)
+        }
+    }
+
     private fun pipRow(): View {
         val supported = ExperimentalFeatures.isPipSupported(this)
         pipSwitch = MaterialSwitch(this).apply {
@@ -365,8 +410,9 @@ class ExperimentalActivity : AppCompatActivity() {
     }
 
     private fun refreshCount() {
-        val total = 3
-        val active = (if (ExperimentalFeatures.isAiEnabled(this)) 1 else 0) +
+        val total = 4
+        val active = (if (pl.sinusoide.sinuschat.util.Notes.isEnabled(this)) 1 else 0) +
+            (if (ExperimentalFeatures.isAiEnabled(this)) 1 else 0) +
             (if (ExperimentalFeatures.isPipEnabled(this) && ExperimentalFeatures.isPipSupported(this)) 1 else 0) +
             (if (ExperimentalFeatures.isBubblesEnabled(this) && pl.sinusoide.sinuschat.util.ChatBubbles.isSupported()) 1 else 0)
         val color = if (active > 0) cAccent else cSecondary

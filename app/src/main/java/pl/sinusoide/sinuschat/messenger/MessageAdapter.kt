@@ -534,7 +534,7 @@ class MessageAdapter(
                 if (cached != null) {
                     waveform.setAmplitudes(cached)
                 } else {
-                    pl.sinusoide.sinuschat.util.AppExecutor.io {
+                    pl.sinusoide.sinuschat.util.AppExecutor.disk {
                         val amps = pl.sinusoide.sinuschat.util.AudioWaveform.generate(cacheForWave)
                         if (amps != null) {
                             waveformCache[item.id] = amps
@@ -887,7 +887,7 @@ class MessageAdapter(
             holder.docIcon.setTag(R.id.msg_doc_icon, item.id)
             if (file != null && pl.sinusoide.sinuschat.util.FileIcons.needsScan(fileName, file)) {
                 val iconView = holder.docIcon
-                pl.sinusoide.sinuschat.util.AppExecutor.io {
+                pl.sinusoide.sinuschat.util.AppExecutor.disk {
                     pl.sinusoide.sinuschat.util.FileIcons.scan(fileName, file)
                     pl.sinusoide.sinuschat.util.AppExecutor.main {
                         if (iconView.getTag(R.id.msg_doc_icon) == item.id) {
@@ -1051,7 +1051,8 @@ class MessageAdapter(
             else chatPalette?.let { holder.bubble.background = bubbleShape(ctx, it.mine, true) } ?: holder.bubble.setBackgroundResource(R.drawable.bg_bubble_mine)
             holder.text?.setTextColor(if (flowUi(ctx)) pl.sinusoide.sinuschat.ui.ThemeUi.textPrimary(ctx) else Color.WHITE)
             holder.time.setTextColor(chatPalette?.mineTime ?: Color.parseColor("#B0D4F1"))
-            holder.statusIcon!!.visibility = View.VISIBLE
+            holder.statusIcon!!.visibility =
+                if (pl.sinusoide.sinuschat.util.Notes.isNotes(conversationId) && item.status == MessageEntity.STATUS_READ) View.GONE else View.VISIBLE
             holder.statusIcon.contentDescription = ctx.getString(when (item.status) {
                 "read" -> R.string.a11y_status_read
                 "delivered" -> R.string.a11y_status_delivered

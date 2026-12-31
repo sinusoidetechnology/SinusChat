@@ -12,6 +12,8 @@ object SecurityUtils {
     private const val SEEN = "seen_"
     private const val VERIFIED = "ver_"
     private const val PAST = "past_"
+    private const val HELD = "held_"
+    private const val HELD_MAX = 200
 
     private fun prefs(context: Context) = context.sealedPrefs(PREFS)
 
@@ -41,10 +43,29 @@ object SecurityUtils {
         val e = prefs(context).edit()
         if (publicKeyBase64.isNullOrEmpty()) e.remove(VERIFIED + contactHash) else e.putString(VERIFIED + contactHash, publicKeyBase64)
         e.apply()
+        if (!publicKeyBase64.isNullOrEmpty()) KeyGate.onConfirmed(context, contactHash)
     }
 
-    fun isVerified(context: Context, contactHash: String, currentKey: String?): Boolean =
-        !currentKey.isNullOrEmpty() && verifiedKey(context, contactHash) == currentKey
+    internal fun mergeHeld(old: String?, ids: List<String>): String =
+        (old.orEmpty().split('\n').filter { it.isNotEmpty() } + ids.filter { it.isNotEmpty() && '\n' !in it })
+            .distinct().takeLast(HELD_MAX).joinToString("\n")
+
+    @Synchronized
+    fun holdResend(context: Context, contactHash: String, ids: List<String>) {
+        val p = prefs(context)
+        p.edit().putString(HELD + contactHash, mergeHeld(p.getString(HELD + contactHash, null), ids)).commit()
+    }
+
+    fun heldResends(context: Context): List<String> =
+        prefs(context).all.keys.filter { it.startsWith(HELD) }.map { it.removePrefix(HELD) }
+
+    @Synchronized
+    fun takeHeldResend(context: Context, contactHash: String): List<String> {
+        val p = prefs(context)
+        val ids = p.getString(HELD + contactHash, null).orEmpty().split('\n').filter { it.isNotEmpty() }
+        p.edit().remove(HELD + contactHash).commit()
+        return ids
+    }
 
     class Safety(val rows: List<String>, val otherKey: String)
 

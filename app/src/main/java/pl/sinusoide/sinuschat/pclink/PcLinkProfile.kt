@@ -36,7 +36,8 @@ object PcLinkProfile {
             activityOff = p.isActivityStatusDisabled(ctx),
             hideLast = p.isHideLastMessageEnabled(ctx),
             notifReply = p.isNotificationReplyEnabled(ctx),
-            discreet = p.isDiscreetNotificationsEnabled(ctx)
+            discreet = p.isDiscreetNotificationsEnabled(ctx),
+            notes = pl.sinusoide.sinuschat.util.Notes.isEnabled(ctx)
         )
     }
 
@@ -52,6 +53,7 @@ object PcLinkProfile {
             LinkFrame.PRIV_HIDE_LAST -> p.setHideLastMessageEnabled(ctx, on)
             LinkFrame.PRIV_NOTIF_REPLY -> p.setNotificationReplyEnabled(ctx, on)
             LinkFrame.PRIV_DISCREET -> p.setDiscreetNotificationsEnabled(ctx, on)
+            LinkFrame.PRIV_NOTES -> pl.sinusoide.sinuschat.util.Notes.setEnabled(ctx, on)
             else -> return false
         }
         return true

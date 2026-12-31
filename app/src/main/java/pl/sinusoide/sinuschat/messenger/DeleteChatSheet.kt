@@ -36,6 +36,7 @@ object DeleteChatSheet {
         onCancel: () -> Unit = {}
     ) {
         val d = activity.resources.displayMetrics.density
+        val notes = pl.sinusoide.sinuschat.util.Notes.isNotes(conversationId)
         val secondary = ThemeUi.textSecondary(activity)
         val primary = ThemeUi.textPrimary(activity)
         val sheet = PaperSheetDialog(activity, R.style.Theme_SinusChat_BottomSheet)
@@ -75,7 +76,8 @@ object DeleteChatSheet {
             gravity = Gravity.CENTER
         })
         root.addView(TextView(activity).apply {
-            text = if (isGroup) activity.getString(R.string.delete_chat_desc_group)
+            text = if (notes) activity.getString(R.string.notes_delete_desc)
+                   else if (isGroup) activity.getString(R.string.delete_chat_desc_group)
                    else activity.getString(R.string.delete_chat_desc, name)
             textSize = 14f; setTextColor(secondary); gravity = Gravity.CENTER
             setLineSpacing(0f, 1.15f)
@@ -96,6 +98,8 @@ object DeleteChatSheet {
         val avatar = ImageView(activity)
         if (isGroup) {
             AvatarHelper.loadGroupAvatar(activity, avatar, name, groupColor ?: "#5288C1", avatarUrl, avatarSize, conversationId)
+        } else if (notes) {
+            avatar.setImageBitmap(AvatarHelper.notesBitmap(activity, avatarSize))
         } else {
             val color = AvatarHelper.getContactColor(activity, otherHash.orEmpty())
             avatar.setImageBitmap(AvatarHelper.createLetterBitmap(AvatarHelper.initialOf(name), color, avatarSize))

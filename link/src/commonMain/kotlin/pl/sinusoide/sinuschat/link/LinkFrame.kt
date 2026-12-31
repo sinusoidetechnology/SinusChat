@@ -25,7 +25,9 @@ data class ChatSummary(
     val blocked: Boolean = false,
     val secure: Boolean = false,
     val refused: Boolean = false,
-    val lastExpiresAt: Long? = null
+    val lastExpiresAt: Long? = null,
+    val verify: Boolean = false,
+    val notes: Boolean = false
 )
 
 @Serializable
@@ -428,7 +430,8 @@ sealed class LinkFrame {
         val activityOff: Boolean = false,
         val hideLast: Boolean = false,
         val notifReply: Boolean = true,
-        val discreet: Boolean = false
+        val discreet: Boolean = false,
+        val notes: Boolean? = null
     ) : LinkFrame()
 
     @Serializable
@@ -696,6 +699,7 @@ sealed class LinkFrame {
 
         const val ERROR_BLOCKED = "blocked"
         const val ERROR_DELETED = "deleted"
+        const val ERROR_VERIFY = "verify"
         const val ERROR_NO_KEY = "no_key"
         const val ERROR_READ_ONLY = "read_only"
         const val ERROR_LOCKED = "locked"
@@ -738,6 +742,7 @@ sealed class LinkFrame {
         const val PRIV_HIDE_LAST = "hide_last"
         const val PRIV_NOTIF_REPLY = "notif_reply"
         const val PRIV_DISCREET = "discreet"
+        const val PRIV_NOTES = "notes"
         const val SECTION_INTERNET = "internet"
         const val SECTION_BACKUP = "backup"
         const val SECTION_REPORT_DESKTOP = "report_desktop"

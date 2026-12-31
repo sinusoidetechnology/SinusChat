@@ -13,6 +13,7 @@ import pl.sinusoide.sinuschat.util.FileUploader
 import pl.sinusoide.sinuschat.util.ImagePrep
 import pl.sinusoide.sinuschat.util.MediaIo
 import pl.sinusoide.sinuschat.util.MediaManager
+import pl.sinusoide.sinuschat.util.Notes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -223,6 +224,10 @@ object AttachmentSender {
             }
             st.ready = true
             if (st.cancelled) return
+            if (Notes.isNotes(t.conversationId)) {
+                dao(app).insert(Notes.settled(msg.copy(fileId = Notes.LOCAL, fileKey = null)))
+                return
+            }
 
             val payload: java.io.File = when {
                 MediaIo.length(source) <= MAX_BYTES -> source

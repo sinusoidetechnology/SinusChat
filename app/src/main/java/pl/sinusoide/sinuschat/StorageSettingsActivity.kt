@@ -357,6 +357,7 @@ class StorageSettingsActivity : AppCompatActivity() {
         }
         when {
             info == null -> AvatarHelper.setLetterAvatar(this, avatar, name, "#5288C1")
+            pl.sinusoide.sinuschat.util.Notes.isNotes(info.id) -> avatar.setImageBitmap(AvatarHelper.notesBitmap(this, sz))
             info.isGroup -> AvatarHelper.loadGroupAvatar(this, avatar, name, info.groupColor, info.avatarUrl, sz, info.id)
             !info.avatarUrl.isNullOrEmpty() -> {
                 val fallback = android.graphics.drawable.BitmapDrawable(resources,
@@ -603,11 +604,13 @@ class StorageSettingsActivity : AppCompatActivity() {
 
     private fun buildNameMap(): Map<String, ChatInfo> {
         val map = HashMap<String, ChatInfo>()
+        val notes = pl.sinusoide.sinuschat.util.Notes
+        if (notes.isAvailable(this)) map[notes.ID] = ChatInfo(notes.ID, getString(R.string.notes_title), false, null, null, notes.COLOR)
         val arr: JSONArray = ConversationCache.load(this) ?: return map
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id")
-            if (id.isEmpty()) continue
+            if (id.isEmpty() || notes.isNotes(id)) continue
             val isGroup = o.optBoolean("is_group", false)
             val name = if (isGroup)
                 (o.optStringOrNull("group_name") ?: "").ifEmpty { getString(R.string.group) }

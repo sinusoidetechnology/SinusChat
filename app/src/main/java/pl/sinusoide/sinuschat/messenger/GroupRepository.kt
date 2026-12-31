@@ -563,22 +563,41 @@ object GroupRepository {
         val msgId = msg.id
         val groupId = msg.conversationId
         val dao = SinusChatDatabase.getInstance(context).messageDao()
-        dao.insert(msg)
-        val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)
-        val sealed = GroupKeyManager.sealForGroup(context, groupId, Accounts.wireText(context, msg), "enc", sideOf(msg))
-        val resp = if (sealed != null) postGroupEvent(context, groupId, msgId, "msg", merge(payload, sealed)) else null
-        val ok = resp != null
-        serverTime(resp)?.let { dao.updateTimestamp(msgId, it) }
-        dao.updateStatus(msgId,
-            if (ok) pl.sinusoide.sinuschat.data.MessageEntity.STATUS_SENT
-            else pl.sinusoide.sinuschat.data.MessageEntity.STATUS_FAILED)
-        return ok
+        MessageRepository.claim(msgId)
+        try {
+            dao.insert(msg)
+            return SendLane.hold(groupId) {
+                val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)
+                val sealed = if (sendEarlierBlocking(context, msg))
+                    GroupKeyManager.sealForGroup(context, groupId, Accounts.wireText(context, msg), "enc", sideOf(msg)) else null
+                val resp = if (sealed != null) postGroupEvent(context, groupId, msgId, "msg", merge(payload, sealed)) else null
+                val ok = resp != null
+                serverTime(resp)?.let { dao.updateTimestamp(msgId, it) }
+                dao.updateStatus(msgId,
+                    if (ok) pl.sinusoide.sinuschat.data.MessageEntity.STATUS_SENT
+                    else pl.sinusoide.sinuschat.data.MessageEntity.STATUS_FAILED)
+                ok
+            }
+        } finally { MessageRepository.release(msgId) }
     }
 
-    fun resendPendingTextBlocking(context: Context, msg: pl.sinusoide.sinuschat.data.MessageEntity): Boolean {
-        if (!MessageRepository.claim(msg.id)) return true
+    private fun waitingTexts(context: Context, groupId: String, myHash: String) =
+        SinusChatDatabase.getInstance(context).messageDao().getPendingOutgoing(groupId).filter {
+            it.senderHash == myHash && Accounts.wireType(it) == pl.sinusoide.sinuschat.data.MessageEntity.TYPE_TEXT
+        }
+
+    fun sendWaitingBlocking(context: Context, groupId: String, myHash: String): Boolean =
+        waitingTexts(context, groupId, myHash).all { resendPendingTextBlocking(context, it) }
+
+    fun sendEarlierBlocking(context: Context, msg: pl.sinusoide.sinuschat.data.MessageEntity): Boolean =
+        SendLane.before(waitingTexts(context, msg.conversationId, msg.senderHash), msg.id, msg.timestampMs,
+            { it.id }, { it.timestampMs }).all { resendPendingTextBlocking(context, it) }
+
+    private fun resendPendingTextBlocking(context: Context, msg: pl.sinusoide.sinuschat.data.MessageEntity): Boolean {
+        if (!MessageRepository.claim(msg.id)) return false
         try {
             val dao = SinusChatDatabase.getInstance(context).messageDao()
+            if (dao.getById(msg.id)?.status != pl.sinusoide.sinuschat.data.MessageEntity.STATUS_PENDING) return true
             val sealed = GroupKeyManager.sealForGroup(context, msg.conversationId, Accounts.wireText(context, msg), "enc", sideOf(msg))
                 ?: return false
             val payload = JSONObject().put("senderHash", msg.senderHash).put("timestamp", msg.timestampMs)

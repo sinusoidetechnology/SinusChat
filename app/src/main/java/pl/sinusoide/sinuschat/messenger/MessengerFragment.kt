@@ -62,9 +62,17 @@ class MessengerFragment : Fragment() {
 
     private val refreshReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+            syncNotes()
             refreshHandler.removeCallbacks(pushedRefresh)
             refreshHandler.postDelayed(pushedRefresh, 250L)
         }
+    }
+
+    private fun syncNotes() {
+        val ctx = context ?: return
+        if (!::adapter.isInitialized || myPhoneHash.isEmpty()) return
+        val notes = pl.sinusoide.sinuschat.util.Notes
+        if (adapter.allConversations.any { notes.isNotes(it.id) } != notes.isEnabled(ctx)) renderOffline(force = true)
     }
 
     private val pushedRefresh = Runnable {
@@ -150,13 +158,21 @@ class MessengerFragment : Fragment() {
             val fresh = enrichWithPreviewsSync(ctx, shown).associateBy { it.id }
             AppExecutor.main {
                 if (!isAdded) return@main
-                adapter.submitList(adapter.allConversations.map { cur ->
+                adapter.submitList(withNotesInPlace(adapter.allConversations.map { cur ->
                     fresh[cur.id]?.let {
-                        cur.copy(lastMessage = it.lastMessage, lastVanished = it.lastVanished, lastUntil = it.lastUntil)
+                        val at = if (pl.sinusoide.sinuschat.util.Notes.isNotes(cur.id)) it.lastMessageAt else cur.lastMessageAt
+                        cur.copy(lastMessage = it.lastMessage, lastVanished = it.lastVanished, lastUntil = it.lastUntil, lastMessageAt = at)
                     } ?: cur
-                })
+                }))
             }
         }
+    }
+
+    private fun withNotesInPlace(list: List<ConversationItem>): List<ConversationItem> {
+        val own = list.firstOrNull { pl.sinusoide.sinuschat.util.Notes.isNotes(it.id) } ?: return list
+        val rest = list.filter { it !== own }
+        val at = rest.indexOfFirst { !it.isInvite && !it.isPinned && it.lastMessageAt.toDate() < own.lastMessageAt.toDate() }
+        return if (at < 0) rest + own else rest.take(at) + own + rest.drop(at)
     }
 
     private val refreshHandler = Handler(Looper.getMainLooper())
@@ -299,6 +315,7 @@ class MessengerFragment : Fragment() {
         if (::adapter.isInitialized) adapter.notifyDataSetChanged()
         pl.sinusoide.sinuschat.util.DisappearingMessages.watch(expiryWatcher)
         refreshPreviews()
+        syncNotes()
         refreshNet()
         if (isOnline) loadConversations()
         refreshHandler.removeCallbacks(refreshRunnable)
@@ -351,11 +368,11 @@ class MessengerFragment : Fragment() {
 
     @Volatile private var serverListShown = false
 
-    private fun renderOffline() {
+    private fun renderOffline(force: Boolean = false) {
         val ctx = context ?: return
         val me = myPhoneHash
         AppExecutor.local {
-            if (serverListShown) return@local
+            if (serverListShown && !force) return@local
             val arr = try {
                 pl.sinusoide.sinuschat.decoy.Decoy.filter(ctx, GroupInvites.appendRows(ctx,
                     pl.sinusoide.sinuschat.util.LocalChats.offline(ctx, me, pl.sinusoide.sinuschat.util.ConversationCache.load(ctx))))!!
@@ -363,7 +380,7 @@ class MessengerFragment : Fragment() {
             if (!isAdded) return@local
             val items = enrichWithPreviewsSync(ctx, parseConversations(ctx, arr, applyAcks = false))
             AppExecutor.main {
-                if (!isAdded || serverListShown) return@main
+                if (!isAdded || serverListShown && !force) return@main
                 animateListOnce(items.isNotEmpty())
                 adapter.submitList(items)
                 showEmpty(items.isEmpty())
@@ -386,7 +403,8 @@ class MessengerFragment : Fragment() {
             val otherHash = if (isGroup) "" else j.optString("other_hash")
             val groupColor = j.optStringOrNull("group_avatar_color") ?: "#5288C1"
 
-            val displayName = if (isGroup) {
+            val displayName = if (pl.sinusoide.sinuschat.util.Notes.isNotes(convId)) ctx.getString(R.string.notes_title)
+            else if (isGroup) {
                 j.optStringOrNull("group_name") ?: ctx.getString(R.string.group)
             } else {
                 val freshName = j.optStringOrNull("other_name")
@@ -478,9 +496,13 @@ class MessengerFragment : Fragment() {
             }
             val last = dao.getLastMessage(conv.id, now)
             val vanished = last == null && pl.sinusoide.sinuschat.util.DisappearingMessages.isEnabled(ctx, conv.id)
-            val text = last?.let { previewText(ctx, it) }.orEmpty()
+            val text = last?.let { previewText(ctx, it) }
+                ?: if (pl.sinusoide.sinuschat.util.Notes.isNotes(conv.id)) ctx.getString(R.string.notes_empty) else ""
             pl.sinusoide.sinuschat.util.LastPreviews.put(conv.id, text, vanished, last?.expiresAtMs)
-            conv.copy(lastMessage = text, lastVanished = vanished, lastUntil = last?.expiresAtMs)
+            val at = last?.takeIf { pl.sinusoide.sinuschat.util.Notes.isNotes(conv.id) }?.let { Timestamp(it.timestampMs / 1000, 0) }
+                ?.takeIf { it.toDate() > conv.lastMessageAt.toDate() }
+            conv.copy(lastMessage = text, lastVanished = vanished, lastUntil = last?.expiresAtMs,
+                lastMessageAt = at ?: conv.lastMessageAt)
         }
         scheduleExpiry(dao.nextExpiry(now))
         return enriched
@@ -1024,8 +1046,9 @@ class MessengerFragment : Fragment() {
         val pinned = pl.sinusoide.sinuschat.util.ChatPins.isPinned(activity, conv.id)
         val items = mutableListOf(
             Item(R.drawable.ic_pin, getString(if (pinned) R.string.unpin else R.string.pin), false) { togglePin(conv) },
-            Item(R.drawable.ic_notifications_off, getString(R.string.mute_notifications), false) { showMuteOptions(conv) },
         )
+        if (!pl.sinusoide.sinuschat.util.Notes.isNotes(conv.id))
+            items += Item(R.drawable.ic_notifications_off, getString(R.string.mute_notifications), false) { showMuteOptions(conv) }
         if (conv.unreadCount > 0) items += Item(R.drawable.ic_check_double, getString(R.string.mark_as_read), false) { markRead(conv) }
         if (!isGroup && conv.otherUserHash.isNotEmpty()) {
             items += Item(R.drawable.ic_edit, getString(R.string.local_name_action), false) {

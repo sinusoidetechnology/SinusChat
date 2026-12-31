@@ -28,6 +28,11 @@ class IdentityConfirm(private val activity: FragmentActivity) {
         if (result.resultCode == Activity.RESULT_OK && ok != null) ok() else cancel?.invoke()
     }
 
+    fun canConfirm(): Boolean = LockManager.hasPin(activity) ||
+        BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            BiometricManager.BIOMETRIC_SUCCESS ||
+        (activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure
+
     fun confirm(title: String, subtitle: String, onOk: () -> Unit, onCancel: () -> Unit) {
         if (activity.isFinishing) return
         val ctx: Context = activity

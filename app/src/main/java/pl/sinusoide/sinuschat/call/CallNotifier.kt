@@ -101,6 +101,7 @@ object CallNotifier {
         createChannel(ctx)
         val ring = Ring(fromHash, fromName, isVideo, System.currentTimeMillis())
         ringing[conversationId] = ring
+        MissedCalls.noteRinging(conversationId)
         val app = ctx.applicationContext
         timeoutHandler.postDelayed({ ringTimedOut(app, conversationId, ring) }, RING_TIMEOUT_MS)
         CallPrep.prefetch(app, fromHash)
@@ -205,17 +206,35 @@ object CallNotifier {
     ) {
         createChannel(ctx)
         cancel(ctx)
+        MissedCalls.noteRinging(conversationId)
         val startedAt = ringing.remove(conversationId)?.at ?: System.currentTimeMillis()
+        putMissed(ctx, conversationId, fromHash, fromName, isVideo, declined, startedAt, System.currentTimeMillis(), true, true)
+    }
+
+    fun showEarlierMissedCall(
+        ctx: Context, conversationId: String, fromHash: String, fromName: String, isVideo: Boolean,
+        startedAt: Long, notify: Boolean, write: Boolean
+    ) {
+        createChannel(ctx)
+        putMissed(ctx, conversationId, fromHash, fromName, isVideo, false, startedAt, startedAt, notify, write)
+    }
+
+    private fun putMissed(
+        ctx: Context, conversationId: String, fromHash: String, fromName: String, isVideo: Boolean, declined: Boolean,
+        startedAt: Long, noteAt: Long, notify: Boolean, write: Boolean
+    ) {
         val title = ctx.getString(if (declined) R.string.call_declined else R.string.call_missed)
         val label = title + (if (isVideo) " " + ctx.getString(R.string.video).lowercase() else "")
-        pl.sinusoide.sinuschat.data.CallLogRepository.log(ctx, fromHash, fromName, conversationId, isVideo,
-            if (declined) pl.sinusoide.sinuschat.data.CallLogRepository.DECLINED
-            else pl.sinusoide.sinuschat.data.CallLogRepository.MISSED, 0, startedAt)
-        pl.sinusoide.sinuschat.util.AppExecutor.io {
-            pl.sinusoide.sinuschat.messenger.MessageRepository.insertSystemMessage(
-                ctx, conversationId, label, if (declined) "call_declined" else "call_missed")
+        if (write) {
+            pl.sinusoide.sinuschat.data.CallLogRepository.log(ctx, fromHash, fromName, conversationId, isVideo,
+                if (declined) pl.sinusoide.sinuschat.data.CallLogRepository.DECLINED
+                else pl.sinusoide.sinuschat.data.CallLogRepository.MISSED, 0, startedAt)
+            pl.sinusoide.sinuschat.util.AppExecutor.io {
+                pl.sinusoide.sinuschat.messenger.MessageRepository.insertSystemMessage(
+                    ctx, conversationId, label, if (declined) "call_declined" else "call_missed", noteAt)
+            }
         }
-        if (!pl.sinusoide.sinuschat.util.NotificationPrefs.missedCallsEnabled(ctx)) return
+        if (!notify || !pl.sinusoide.sinuschat.util.NotificationPrefs.missedCallsEnabled(ctx)) return
 
         val callBack = Intent(ctx, CallActivity::class.java).apply {
             putExtra("conversationId", conversationId)
@@ -240,6 +259,8 @@ object CallNotifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setAutoCancel(true)
+            .setWhen(startedAt)
+            .setShowWhen(true)
             .setColor(0xFF5288C1.toInt())
             .addAction(R.drawable.ic_call_answer, ctx.getString(R.string.call_back), callBackPi)
             .setContentIntent(callBackPi)

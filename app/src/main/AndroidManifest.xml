@@ -223,6 +223,11 @@
             android:parentActivityName=".messenger.ChatActivity" />
 
         <activity
+            android:name=".messenger.NotesProfileActivity"
+            android:exported="false"
+            android:parentActivityName=".messenger.ChatActivity" />
+
+        <activity
             android:name=".messenger.MultimediaActivity"
             android:exported="false"
             android:parentActivityName=".messenger.ChatActivity" />

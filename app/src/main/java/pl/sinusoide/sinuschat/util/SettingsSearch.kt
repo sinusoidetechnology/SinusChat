@@ -81,6 +81,7 @@ object SettingsSearch {
         Entry(R.string.notif_sys_test, R.string.notif_settings_title, R.drawable.ic_send, C_NOTIF, Target.NOTIFICATIONS, "test sprawdz"),
 
         Entry(R.string.priv_blocknew_title, R.string.privacy, R.drawable.ic_block, C_PRIV, Target.PRIVACY, "blokuj nowe rozmowy obcy nieznajomi nikt nowy zaproszenia block new chats strangers"),
+        Entry(R.string.priv_keygate_title, R.string.privacy, R.drawable.ic_shield, C_PRIV, Target.PRIVACY, "blokuj wysylanie wysyłanie weryfikacja kluczy klucz zweryfikuj potwierdz potwierdź numer bezpieczenstwa bezpieczeństwa verify keys safety number"),
         Entry(R.string.priv_read_status_title, R.string.privacy, R.drawable.ic_check_double, C_PRIV, Target.PRIVACY, "odczytane przeczytane read receipts"),
         Entry(R.string.priv_typing_status_title, R.string.privacy, R.drawable.ic_edit, C_PRIV, Target.PRIVACY, "pisze typing"),
         Entry(R.string.priv_link_tracker_title, R.string.privacy, R.drawable.ic_link, C_PRIV, Target.PRIVACY, "tracker sledzenie śledzenie link utm tiktok youtube czysty clean tracking"),
@@ -91,6 +92,7 @@ object SettingsSearch {
         Entry(R.string.priv_hidelast_title, R.string.privacy, R.drawable.ic_chat_dashed, C_PRIV, Target.PRIVACY, "ostatnia wiadomosc lista czatow"),
         Entry(R.string.priv_capture_title, R.string.privacy, R.drawable.ic_sys_screenshot, C_PRIV, Target.PRIVACY, "zrzut ekranu screenshot nagrywanie"),
         Entry(R.string.priv_antyview_title, R.string.privacy, R.drawable.ic_mobile_off, C_PRIV, Target.PRIVACY, "antiviev antyview zrzut ekranu screenshot nagrywanie ai asystent gemini"),
+        Entry(R.string.priv_peek_title, R.string.privacy, R.drawable.ic_visibility, C_PRIV, Target.PRIVACY, "podgladanie podglądanie ochrona zza ramienia ktos patrzy na ekran twarz kamera aparat peek shoulder surfing face"),
         Entry(R.string.priv_incognito_kb_title, R.string.privacy, R.drawable.ic_keyboard, C_PRIV, Target.PRIVACY, "klawiatura incognito gboard swiftkey nauka slow keyboard incognito learning"),
         Entry(R.string.priv_qr_title, R.string.privacy, R.drawable.ic_qr_code, C_PRIV, Target.PRIVACY, "kod qr"),
         Entry(R.string.priv_emailblock_title, R.string.privacy, R.drawable.ic_mail, C_PRIV, Target.PRIVACY, "email adres"),
@@ -115,6 +117,7 @@ object SettingsSearch {
         Entry(R.string.any_network, R.string.internet, R.drawable.ic_internet, C_NET, Target.INTERNET, "dane mobilne pobieranie"),
         Entry(R.string.reset_counter, R.string.internet, R.drawable.ic_internet, C_NET, Target.INTERNET, "licznik dane mobilne zuzycie"),
 
+        Entry(R.string.notes_title, R.string.experimental_title, R.drawable.ic_note, C_EXP, Target.EXPERIMENTAL, "notatki wlasne zapiski notes do siebie saved poznamky нотатки notizen 筆記"),
         Entry(R.string.exp_ai_title, R.string.experimental_title, R.drawable.ic_sinia, C_EXP, Target.EXPERIMENTAL, "sinia ai sztuczna inteligencja"),
         Entry(R.string.exp_models_title, R.string.experimental_title, R.drawable.ic_download, C_EXP, Target.EXPERIMENTAL, "modele ai pobrane")
     )

@@ -308,7 +308,9 @@ class CallActivity : AppCompatActivity() {
     private var note: CallNote? = null
 
     private fun noteUnanswered() {
-        if (isCaller && offerSent && !answered && !wasConnected && offlineSince == 0L) note = CallNote.NO_ANSWER
+        if (!isCaller || !offerSent || answered || wasConnected) return
+        if (offlineSince == 0L) note = CallNote.NO_ANSWER
+        CallSignal.sendMissed(applicationContext, conversationId, isVideo, callStartedAtMs)
     }
 
     private fun logCallSystemMessage() {

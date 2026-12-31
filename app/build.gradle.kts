@@ -30,8 +30,8 @@ android {
         applicationId = "pl.sinusoide.sinuschat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.7"
+        versionCode = 35
+        versionName = "1.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val testServer = project.hasProperty("testserver")

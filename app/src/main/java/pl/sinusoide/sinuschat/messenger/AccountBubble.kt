@@ -38,7 +38,8 @@ object AccountBubble {
         val press: () -> Unit,
         val copy: (String) -> Unit,
         val visit: (String) -> Unit,
-        val save: () -> Unit
+        val save: () -> Unit,
+        val note: String? = null
     )
 
     fun reset(box: LinearLayout) {
@@ -64,6 +65,8 @@ object AccountBubble {
         }
         val hint = TextView(ctx).apply {
             textSize = 11.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(look.soft)
             setPadding(0, px(2f), 0, 0)
         }
@@ -102,8 +105,8 @@ object AccountBubble {
 
         fun label(open: Boolean) {
             val tip = ctx.getString(if (open) R.string.acct_tap_hide else R.string.acct_tap)
-            hint.text = tip
-            header.contentDescription = listOf(ctx.getString(R.string.acct_title), card.title, tip).filter { it.isNotEmpty() }.joinToString(". ")
+            hint.text = if (open) tip else host.note ?: tip
+            header.contentDescription = listOf(ctx.getString(R.string.acct_title), card.title, host.note.orEmpty(), tip).filter { it.isNotEmpty() }.joinToString(". ")
         }
 
         header.setOnClickListener {

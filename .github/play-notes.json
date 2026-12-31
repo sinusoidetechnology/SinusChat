@@ -1,8 +1,8 @@
 {
-  "pl-PL": "Poprawki i ulepszenia.\nPełna lista zmian: https://sinusoide.pl/nowosci.html",
-  "cs-CZ": "Opravy a vylepšení.\nÚplný seznam změn: https://sinusoide.pl/nowosci.html",
-  "de-DE": "Fehlerbehebungen und Verbesserungen.\nAlle Änderungen: https://sinusoide.pl/nowosci.html",
-  "en-US": "Fixes and improvements.\nFull list of changes: https://sinusoide.pl/nowosci.html",
-  "uk": "Виправлення та покращення.\nПовний список змін: https://sinusoide.pl/nowosci.html",
-  "zh-TW": "修正與改進。\n完整變更清單：https://sinusoide.pl/nowosci.html"
+  "pl-PL": "Nowości w SinusChat 1.7.1:\n• Blokada wysyłania, dopóki nie zweryfikujesz kluczy rozmówcy\n• Ochrona przed podglądaniem: druga twarz w kamerze zasłania czat\n• Hasła w galerii czatu po odcisku palca lub PIN-ie\n• Własne notatki, które nie trafiają na serwer\n• Wiadomości zawsze dochodzą po kolei\n• Nieodebrane połączenia widać po powrocie do sieci\n• Fajerwerki na Nowy Rok\n\nPełna lista zmian: https://sinusoide.pl/nowosci.html",
+  "cs-CZ": "Novinky v SinusChat 1.7.1:\n• Blokování odesílání, dokud neověříte klíče druhé strany\n• Ochrana před nakukováním: druhá tvář v kameře zakryje chat\n• Hesla v galerii chatu po otisku prstu nebo PINu\n• Vlastní poznámky, které se neposílají na server\n• Zprávy vždy dorazí popořadě\n• Zmeškané hovory uvidíte po návratu k síti\n• Novoroční ohňostroj\n\nÚplný seznam změn: https://sinusoide.pl/nowosci.html",
+  "de-DE": "Neu in SinusChat 1.7.1:\n• Senden gesperrt, bis die Schlüssel geprüft sind\n• Schutz vor neugierigen Blicken: Ein zweites Gesicht verdeckt den Chat\n• Passwörter in der Chat-Galerie nach Fingerabdruck oder PIN\n• Eigene Notizen, die nie auf den Server gelangen\n• Nachrichten kommen immer der Reihe nach an\n• Verpasste Anrufe nach der Rückkehr ins Netz\n• Neujahrsfeuerwerk\n\nAlle Änderungen: https://sinusoide.pl/nowosci.html",
+  "en-US": "New in SinusChat 1.7.1:\n• Block sending until you verify the other person's keys\n• Peek protection: a second face in the camera covers the chat\n• Passwords in the chat gallery behind a fingerprint or PIN\n• My notes, which never go to the server\n• Messages always arrive in order\n• Missed calls shown once you're back online\n• New Year fireworks\n\nFull list of changes: https://sinusoide.pl/nowosci.html",
+  "uk": "Нове в SinusChat 1.7.1:\n• Блокування надсилання, доки не перевірите ключі співрозмовника\n• Захист від підглядання: друге обличчя в камері закриває чат\n• Паролі в галереї чату після відбитка пальця або PIN-коду\n• Власні нотатки, які не потрапляють на сервер\n• Повідомлення завжди надходять по черзі\n• Пропущені дзвінки видно після повернення в мережу\n• Новорічний феєрверк\n\nПовний список змін: https://sinusoide.pl/nowosci.html",
+  "zh-TW": "SinusChat 1.7.1 新功能：\n• 驗證對方金鑰之前禁止傳送訊息\n• 防窺保護：鏡頭偵測到第二張臉時遮住聊天\n• 聊天媒體庫中的密碼需指紋或 PIN 才能查看\n• 不會傳到伺服器的個人筆記\n• 訊息一律依序送達\n• 重新連線後顯示未接來電\n• 新年煙火\n\n完整變更清單：https://sinusoide.pl/nowosci.html"
 }

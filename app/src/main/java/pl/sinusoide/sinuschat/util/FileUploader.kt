@@ -390,7 +390,7 @@ object FileUploader {
     fun fetchVoiceBlocking(context: Context, source: String, fileKey: String?, conversationId: String, messageId: String): File? = try {
         val room = pl.sinusoide.sinuschat.crypto.MediaVault.room(context, conversationId) ?: throw MediaIo.LockedException()
         val target = MediaManager.voiceCacheFile(context, messageId)
-        val ok = MediaIo.hasContent(target) ||
+        val ok = MediaIo.hasContent(target) || !Notes.isNotes(conversationId) &&
             downloadVoiceToFile(context, source, fileKey, target) { f, write -> MediaIo.sealTo(f, room, write) }
         target.takeIf { ok && MediaIo.hasContent(it) }
     } catch (e: Exception) {

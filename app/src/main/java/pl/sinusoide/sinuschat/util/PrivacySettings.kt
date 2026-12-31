@@ -29,6 +29,8 @@ object PrivacySettings {
     private const val KEY_CALL_TOR = "privacy_call_tor"
     private const val KEY_NOTIF_REPLY = "privacy_notification_reply"
     private const val KEY_INCOGNITO_KEYBOARD = "privacy_incognito_keyboard"
+    private const val KEY_KEY_GATE = "privacy_key_gate"
+    private const val KEY_PEEK_GUARD = "privacy_peek_guard"
 
     fun isIncognitoKeyboard(context: Context): Boolean =
         prefs(context).getBoolean(KEY_INCOGNITO_KEYBOARD, false)
@@ -192,6 +194,22 @@ object PrivacySettings {
             val app = context.applicationContext
             AppExecutor.io { pl.sinusoide.sinuschat.crypto.ProfileCrypto.rotate(app) }
         }
+    }
+
+    fun isKeyGateEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_KEY_GATE, false)
+
+    fun setKeyGateEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_KEY_GATE, enabled).apply()
+        KeyGate.release(context)
+    }
+
+    fun isPeekGuardChosen(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PEEK_GUARD, false)
+
+    fun setPeekGuard(context: Context, enabled: Boolean) {
+        if (enabled) PeekGuard.wake()
+        prefs(context).edit().putBoolean(KEY_PEEK_GUARD, enabled).apply()
     }
 
     fun isReadStatusDisabled(context: Context): Boolean =

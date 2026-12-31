@@ -55,7 +55,7 @@ import pl.sinusoide.sinuschat.util.ThemeManager
 class BtChatActivity : AppCompatActivity() {
 
     companion object {
-        private const val EXTRA_HASH = "bt_hash"
+        const val EXTRA_HASH = "bt_hash"
         @Volatile var pendingOpenSearch = false
         fun intent(ctx: Context, hash: String): Intent =
             Intent(ctx, BtChatActivity::class.java).putExtra(EXTRA_HASH, hash)

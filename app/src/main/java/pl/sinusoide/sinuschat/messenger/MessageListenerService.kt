@@ -34,6 +34,35 @@ import pl.sinusoide.sinuschat.util.UserStatusManager
 class MessageListenerService : Service() {
 
     companion object {
+        private val resentAt = HashMap<String, Long>()
+
+        fun answerResend(ctx: Context, me: String, fromHash: String, ids: List<String>) {
+            if (me.isEmpty() || ids.isEmpty()) return
+            if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(ctx, fromHash)) return
+            val key = E2EManager.fetchAndCacheKey(ctx, fromHash)
+            if (pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, fromHash)) {
+                pl.sinusoide.sinuschat.util.SecurityUtils.holdResend(ctx, fromHash, ids)
+                return
+            }
+            val secret = key?.let { E2EManager.computeSharedSecret(ctx, it) } ?: return
+            val convId = MessageRepository.conversationId(me, fromHash)
+            val now = System.currentTimeMillis()
+            for (id in ids) {
+                val msg = MessageRepository.getByIdBlocking(ctx, id) ?: continue
+                if (msg.conversationId != convId || msg.senderHash != me || msg.isSystemMessage) continue
+                if (msg.status == MessageEntity.STATUS_READ || now - msg.timestampMs > 3 * 24 * 3600_000L) continue
+                val fresh = synchronized(resentAt) {
+                    if (now - (resentAt[id] ?: 0L) < 10 * 60_000L) false
+                    else { resentAt[id] = now; true }
+                }
+                if (!fresh || pl.sinusoide.sinuschat.util.ResendRequests.answeredRecently(ctx, id, fromHash)) continue
+                Log.d(TAG, "Ponowna wysyłka — rozmówca ma nowy klucz")
+                if (MessageRepository.resendBlocking(ctx, msg, secret, fromHash))
+                    pl.sinusoide.sinuschat.util.ResendRequests.noteAnswered(ctx, id, fromHash)
+                else synchronized(resentAt) { resentAt.remove(id) }
+            }
+        }
+
         const val TAG = "MsgListener"
         private const val RETRY_FIELD = "_retry"
         private const val MAX_RETRIES = 4
@@ -739,7 +768,8 @@ class MessageListenerService : Service() {
         }
         if (json.optBoolean("sealed", false) && sealedKind == pl.sinusoide.sinuschat.call.CallSignal.KIND && !sealedGroup) {
             val from = json.optString("senderHash")
-            if (!pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, from)) {
+            if (!pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, from) &&
+                !pl.sinusoide.sinuschat.call.MissedCalls.take(this, json, dbWritable()) { isNewChatBlocked(it, from) }) {
                 pl.sinusoide.sinuschat.call.CallSignal.onEnvelope(this, json.optString("conversationId"), from,
                     json.optString("payloadB64"), json.optLong("createdAt", 0L))?.let { WebSocketManager.dispatchCall(it) }
             }
@@ -1653,8 +1683,11 @@ class MessageListenerService : Service() {
 
     private fun onUndecryptable(convId: String, msgId: String, senderHash: String, createdAt: Long, path: String) {
         pl.sinusoide.sinuschat.util.LinkLog.add(this, "undecryptable", path + if (msgId.contains(MessageRepository.RESEND_MARK)) " (resend)" else "")
-        MessageRepository.publishDelivered(this, convId, myPhoneHash, createdAt)
-        if (msgId.isEmpty() || GroupRepository.isGroup(convId)) return
+        if (GroupRepository.isGroup(convId)) {
+            MessageRepository.publishDelivered(this, convId, myPhoneHash, createdAt)
+            return
+        }
+        if (msgId.isEmpty()) return
         if (msgId.contains(MessageRepository.RESEND_MARK) || msgId.endsWith(MessageRepository.CAPTION_SUFFIX)) return
         if (!pl.sinusoide.sinuschat.util.ResendRequests.remember(this, msgId, convId, senderHash)) return
         val keyCreatedAt = E2EManager.getKeyCreatedAt(this)
@@ -1717,8 +1750,6 @@ class MessageListenerService : Service() {
         afterInbox { if (sealed) queueSealedAck(id) else queueReceivedAck(id) }
     }
 
-    private val resentAt = HashMap<String, Long>()
-
     private fun notifyReaction(convId: String, fromHash: String, targetId: String, emoji: String?) {
         if (emoji.isNullOrBlank() || fromHash == myPhoneHash) return
         val target = runCatching {
@@ -1770,25 +1801,8 @@ class MessageListenerService : Service() {
         if (fromHash.isEmpty() || GroupRepository.isGroup(convId)) return
         if (!isPartner(convId, fromHash)) return
         if (pl.sinusoide.sinuschat.util.BlockList.isBlocked(this, fromHash)) return
-        val ids = payload.optJSONArray("ids") ?: return
-        val key = E2EManager.fetchAndCacheKey(this, fromHash) ?: return
-        val secret = E2EManager.computeSharedSecret(this, key) ?: return
-        val now = System.currentTimeMillis()
-        for (i in 0 until minOf(ids.length(), 100)) {
-            val id = ids.optString(i).takeIf { it.isNotEmpty() } ?: continue
-            val msg = MessageRepository.getByIdBlocking(this, id) ?: continue
-            if (msg.conversationId != convId || msg.senderHash != myPhoneHash || msg.isSystemMessage) continue
-            if (msg.status == MessageEntity.STATUS_READ || now - msg.timestampMs > 3 * 24 * 3600_000L) continue
-            val fresh = synchronized(resentAt) {
-                if (now - (resentAt[id] ?: 0L) < 10 * 60_000L) false
-                else { resentAt[id] = now; true }
-            }
-            if (!fresh || pl.sinusoide.sinuschat.util.ResendRequests.answeredRecently(this, id, fromHash)) continue
-            Log.d(TAG, "Ponowna wysyłka — rozmówca ma nowy klucz")
-            if (MessageRepository.resendBlocking(this, msg, secret, fromHash))
-                pl.sinusoide.sinuschat.util.ResendRequests.noteAnswered(this, id, fromHash)
-            else synchronized(resentAt) { resentAt.remove(id) }
-        }
+        val arr = payload.optJSONArray("ids") ?: return
+        answerResend(this, myPhoneHash, fromHash, (0 until minOf(arr.length(), 100)).map { arr.optString(it) }.filter { it.isNotEmpty() })
     }
 
     private fun insertGroupChangedBy(groupId: String, byHash: String) {

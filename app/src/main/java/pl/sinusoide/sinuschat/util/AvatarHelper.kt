@@ -168,6 +168,22 @@ object AvatarHelper {
         return bmp
     }
 
+    fun notesBitmap(context: Context, sizePx: Int): android.graphics.Bitmap {
+        val bmp = createLetterBitmap("", Notes.COLOR, sizePx)
+        val icon = androidx.core.content.ContextCompat.getDrawable(context, pl.sinusoide.sinuschat.R.drawable.ic_note)?.mutate() ?: return bmp
+        val inset = (bmp.width * 0.26f).toInt()
+        icon.setTint(android.graphics.Color.WHITE)
+        icon.setBounds(inset, inset, bmp.width - inset, bmp.height - inset)
+        icon.draw(android.graphics.Canvas(bmp))
+        return bmp
+    }
+
+    fun setNotesAvatar(context: Context, imageView: android.widget.ImageView) {
+        val dp = context.resources.displayMetrics.density
+        imageView.visibility = android.view.View.VISIBLE
+        imageView.setImageBitmap(notesBitmap(context, maxOf(imageView.width, imageView.height, (56 * dp).toInt())))
+    }
+
     fun initialOf(name: String): String {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return "?"

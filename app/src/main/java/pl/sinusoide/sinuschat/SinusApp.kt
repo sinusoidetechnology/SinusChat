@@ -83,6 +83,7 @@ class SinusApp : Application() {
                 isForeground = false
                 UserStatusManager.onBackground(this@SinusApp)
                 LockManager.onAppBackground()
+                pl.sinusoide.sinuschat.util.PeekGuard.wake()
                 pl.sinusoide.sinuschat.decoy.Decoy.onBackground(this@SinusApp)
                 pl.sinusoide.sinuschat.push.NetReturn.sync(this@SinusApp)
             }
@@ -111,9 +112,15 @@ class SinusApp : Application() {
                 pl.sinusoide.sinuschat.util.PrivacySettings.applyAntyView(a)
                 if (a !is pl.sinusoide.sinuschat.messenger.BubbleChatActivity) pl.sinusoide.sinuschat.util.MessageNotifier.clearBubbles(a)
                 if (check(a)) {
-                    resumePendingLink(a)
-                    if (!offerTerms(a)) offerUpdate(a)
-                }
+                    if (!pl.sinusoide.sinuschat.network.SessionLost.offer(a)) {
+                        resumePendingLink(a)
+                        if (!offerTerms(a)) {
+                            offerUpdate(a)
+                            if (celebrates(a)) pl.sinusoide.sinuschat.util.NewYear.onResumed(a)
+                        }
+                    }
+                    pl.sinusoide.sinuschat.util.PeekGuard.onResumed(a)
+                } else if (exempt(a)) pl.sinusoide.sinuschat.util.PeekGuard.onResumed(a)
             }
             override fun onActivityStarted(a: Activity) {
                 watchContent(a)
@@ -137,11 +144,15 @@ class SinusApp : Application() {
                     isAppearanceLightNavigationBars = light
                 }
             }
-            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {
+                pl.sinusoide.sinuschat.util.PeekGuard.onPaused(a)
+                pl.sinusoide.sinuschat.util.NewYear.onPaused()
+            }
             override fun onActivityStopped(a: Activity) {}
             override fun onActivitySaveInstanceState(a: Activity, o: Bundle) {}
             override fun onActivityDestroyed(a: Activity) {
                 if (top?.get() === a) top = null
+                pl.sinusoide.sinuschat.util.PeekGuard.onDestroyed(a)
             }
 
             private fun theme(a: Activity) {
@@ -217,6 +228,12 @@ class SinusApp : Application() {
         KeyUpgradeActivity.open(a)
         return true
     }
+
+    private fun celebrates(a: Activity): Boolean =
+        SetupActivity.isSetupDone(a) && SetupActivity.wizardStep(a) == null && a !is QrLinkActivity &&
+        a !is SessionKickedActivity && a !is pl.sinusoide.sinuschat.util.CropActivity &&
+        a !is pl.sinusoide.sinuschat.messenger.QrScanActivity && a !is pl.sinusoide.sinuschat.messenger.ViewOnceActivity &&
+        a !is pl.sinusoide.sinuschat.messenger.BubbleChatActivity
 
     private fun offerUpdate(a: Activity) {
         if (a is QrLinkActivity || a is TermsUpdateActivity || a is KeyUpgradeActivity || a.isFinishing || !SetupActivity.isSetupDone(a) || SetupActivity.wizardStep(a) != null) return

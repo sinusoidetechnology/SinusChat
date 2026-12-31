@@ -18,6 +18,9 @@ interface CallDao {
     @Query("SELECT * FROM calls ORDER BY startedAtMs DESC")
     fun getAllSync(): List<CallEntity>
 
+    @Query("SELECT COUNT(*) FROM calls WHERE conversationId = :conversationId AND startedAtMs BETWEEN :from AND :to")
+    fun startsBetween(conversationId: String, from: Long, to: Long): Int
+
     @Query("DELETE FROM calls WHERE id = :id")
     fun deleteById(id: String)
 

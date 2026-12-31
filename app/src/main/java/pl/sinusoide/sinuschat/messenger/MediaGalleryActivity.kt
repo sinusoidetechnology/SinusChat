@@ -70,6 +70,22 @@ class MediaGalleryActivity : AppCompatActivity() {
     private lateinit var docsAdapter: GallerySubAdapter
     private lateinit var linksAdapter: GallerySubAdapter
 
+    private val identity = pl.sinusoide.sinuschat.util.IdentityConfirm(this)
+    private lateinit var tabVault: TextView
+    private val vaultAdapter = VaultAdapter()
+    private val vaultItems = ArrayList<Pair<MessageEntity, pl.sinusoide.sinuschat.link.AccountCard>>()
+    private val vaultOpen = HashSet<String>()
+    private val vaultShown = HashSet<String>()
+    private var vaultUnlocked = false
+    private var vaultLoaded = false
+    private var vaultAsking = false
+    private var vaultSecured = false
+    private var tabTarget = 0
+    private var bottomInset = 0
+    private val vaultList by lazy { buildVaultList() }
+    private val vaultLock by lazy { buildVaultLock() }
+    private val vaultEmpty by lazy { buildVaultEmpty() }
+
     private var selectionMode = false
     private val selectedIds = HashSet<String>()
     private var selectionTabType = -1
@@ -103,7 +119,10 @@ class MediaGalleryActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val top = maxOf(b.top, insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top)
-            v.setPadding(0, top, 0, 0); insets
+            v.setPadding(0, top, 0, 0)
+            bottomInset = b.bottom
+            padVault()
+            insets
         }
 
         val header = LinearLayout(this).apply {
@@ -165,9 +184,11 @@ class MediaGalleryActivity : AppCompatActivity() {
         tabMedia = makeTab(getString(R.string.gallery_tab_media), 0)
         tabDocs = makeTab(getString(R.string.gallery_tab_docs), 1)
         tabLinks = makeTab(getString(R.string.gallery_tab_links), 2)
+        tabVault = makeTab(getString(R.string.gallery_tab_passwords), VAULT)
         tabs.addView(tabMedia, LinearLayout.LayoutParams(0, -2, 1f))
         tabs.addView(tabDocs, LinearLayout.LayoutParams(0, -2, 1f))
         tabs.addView(tabLinks, LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(tabVault, LinearLayout.LayoutParams(0, -2, 1f))
 
         indicator = View(this).apply {
             setBackgroundResource(R.drawable.bg_nav_pill)
@@ -187,7 +208,8 @@ class MediaGalleryActivity : AppCompatActivity() {
                 setTabs(listOf(
                     0 to getString(R.string.gallery_tab_media),
                     0 to getString(R.string.gallery_tab_docs),
-                    0 to getString(R.string.gallery_tab_links)))
+                    0 to getString(R.string.gallery_tab_links),
+                    0 to getString(R.string.gallery_tab_passwords)))
                 onTabSelected = { idx -> smoothScrollTo(idx) }
             }
             root.addView(glassTabs, LinearLayout.LayoutParams(-1, -2))
@@ -207,9 +229,9 @@ class MediaGalleryActivity : AppCompatActivity() {
                     glassTabs?.setSelected(position)
                 }
                 override fun onPageScrolled(pos: Int, offset: Float, offsetPx: Int) {
-                    val cellW = width / 3
+                    val cellW = width / TABS
                     if (cellW > 0) {
-                        val margin = (10 * dp).toInt()
+                        val margin = (4 * dp).toInt()
                         indicator.layoutParams.width = cellW - margin * 2
                         indicator.translationX = (pos + offset) * cellW + margin.toFloat()
                         indicator.requestLayout()
@@ -226,9 +248,9 @@ class MediaGalleryActivity : AppCompatActivity() {
         linksAdapter = GallerySubAdapter(2)
 
         root.post {
-            val cellW = root.width / 3
+            val cellW = root.width / TABS
             if (cellW > 0) {
-                val margin = (10 * dp).toInt()
+                val margin = (4 * dp).toInt()
                 val lp = indicator.layoutParams
                 lp.width = cellW - margin * 2
                 indicator.layoutParams = lp
@@ -246,11 +268,12 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
 
     private fun makeTab(label: String, idx: Int): TextView = TextView(this).apply {
-        text = label; textSize = 15f; gravity = Gravity.CENTER
+        text = label; textSize = 14f; gravity = Gravity.CENTER
         setTextColor(tc.text2)
         setPadding(0, (14 * dp).toInt(), 0, (14 * dp).toInt())
         isClickable = true
         isSingleLine = true
+        ellipsize = android.text.TextUtils.TruncateAt.END
         setOnClickListener {
             smoothScrollTo(idx)
         }
@@ -258,7 +281,9 @@ class MediaGalleryActivity : AppCompatActivity() {
 
     private var currentAnimator: ValueAnimator? = null
     private fun smoothScrollTo(idx: Int) {
-        if (viewPager.currentItem == idx) return
+        if (viewPager.currentItem == idx && tabTarget == idx) return
+        tabTarget = idx
+        if (idx == VAULT) secureVault(true)
         currentAnimator?.cancel()
         val startPos = viewPager.currentItem
         val diff = idx - startPos
@@ -279,6 +304,7 @@ class MediaGalleryActivity : AppCompatActivity() {
                     if (viewPager.isFakeDragging) viewPager.endFakeDrag()
                     viewPager.setCurrentItem(idx, false)
                     lastVal = 0f
+                    if (tabTarget == idx) settleTab(idx)
                 }
             })
             start()
@@ -291,10 +317,245 @@ class MediaGalleryActivity : AppCompatActivity() {
         tabMedia.setTextColor(if (idx == 0) active else inactive)
         tabDocs.setTextColor(if (idx == 1) active else inactive)
         tabLinks.setTextColor(if (idx == 2) active else inactive)
+        tabVault.setTextColor(if (idx == VAULT) active else inactive)
+    }
+
+    private fun settleTab(idx: Int) {
+        if (isFinishing || isDestroyed) return
+        if (idx == VAULT) askVault()
+        else {
+            lockVault()
+            secureVault(false)
+        }
+    }
+
+    private fun secureVault(on: Boolean) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (on) {
+            if (window.attributes.flags and flag == 0) {
+                window.addFlags(flag)
+                vaultSecured = true
+            }
+        } else if (vaultSecured) {
+            vaultSecured = false
+            if (!pl.sinusoide.sinuschat.util.PrivacySettings.keepsSecure(this)) window.clearFlags(flag)
+        }
+    }
+
+    private fun askVault() {
+        if (vaultUnlocked || vaultAsking) return
+        if (!identity.canConfirm()) {
+            showVault()
+            return
+        }
+        vaultAsking = true
+        identity.confirm(getString(R.string.vault_title), getString(R.string.backup_key_auth_title), onOk = {
+            vaultAsking = false
+            if (!isFinishing && !isDestroyed && tabTarget == VAULT) {
+                vaultUnlocked = true
+                showVault()
+                loadVault()
+            }
+        }, onCancel = { vaultAsking = false })
+    }
+
+    private fun lockVault() {
+        if (selectionMode && selectionTabType == VAULT) exitSelectionMode()
+        vaultUnlocked = false
+        vaultLoaded = false
+        vaultItems.clear()
+        vaultOpen.clear()
+        vaultShown.clear()
+        vaultList.adapter = null
+        vaultList.adapter = vaultAdapter
+        vaultList.recycledViewPool.clear()
+        showVault()
+    }
+
+    private fun showVault() {
+        vaultLock.visibility = if (vaultUnlocked) View.GONE else View.VISIBLE
+        vaultList.visibility = if (vaultUnlocked) View.VISIBLE else View.GONE
+        vaultEmpty.visibility = if (vaultUnlocked && vaultLoaded && vaultItems.isEmpty()) View.VISIBLE else View.GONE
+        if (!vaultUnlocked) {
+            val can = identity.canConfirm()
+            vaultLock.findViewWithTag<TextView>("note").setText(if (can) R.string.vault_locked else R.string.vault_no_lock)
+            vaultLock.findViewWithTag<View>("open").visibility = if (can) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun loadVault() {
+        AppExecutor.disk {
+            val dao = SinusChatDatabase.getInstance(this).messageDao()
+            val now = System.currentTimeMillis()
+            val found = (if (groupId == "ALL") dao.getAllSync() else dao.getAllForConversationSync(groupId))
+                .filter { it.expiresAtMs == null || it.expiresAtMs > now }
+                .mapNotNull { m -> Accounts.of(m)?.let { m to it } }
+            AppExecutor.main {
+                if (!vaultUnlocked || isFinishing || isDestroyed) return@main
+                vaultItems.clear(); vaultItems.addAll(found)
+                vaultLoaded = true
+                vaultAdapter.notifyDataSetChanged()
+                showVault()
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::viewPager.isInitialized) lockVault()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::viewPager.isInitialized) showVault()
+    }
+
+    private fun padVault() {
+        val side = (12 * dp).toInt()
+        vaultList.setPadding(side, (4 * dp).toInt(), side, (16 * dp).toInt() + bottomInset)
+    }
+
+    private fun buildVaultList() = RecyclerView(this).apply {
+        layoutManager = LinearLayoutManager(this@MediaGalleryActivity)
+        adapter = vaultAdapter
+        clipToPadding = false
+        visibility = View.GONE
+    }
+
+    private fun buildVaultEmpty() = TextView(this).apply {
+        setText(R.string.vault_empty)
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setTextColor(tc.text2)
+        setPadding((32 * dp).toInt(), 0, (32 * dp).toInt(), 0)
+        visibility = View.GONE
+    }
+
+    private fun buildVaultLock() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding((32 * dp).toInt(), 0, (32 * dp).toInt(), (48 * dp).toInt())
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_fingerprint)
+            setColorFilter(tc.accent)
+        }, LinearLayout.LayoutParams((56 * dp).toInt(), (56 * dp).toInt()))
+        addView(TextView(context).apply {
+            tag = "note"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(tc.text)
+            setPadding(0, (18 * dp).toInt(), 0, (22 * dp).toInt())
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(TextView(context).apply {
+            tag = "open"
+            setText(R.string.vault_open)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(tc.onAccent)
+            background = pl.sinusoide.sinuschat.ui.ThemeUi.rounded(context, tc.accent, 24f)
+            minHeight = (48 * dp).toInt()
+            setPadding((28 * dp).toInt(), 0, (28 * dp).toInt(), 0)
+            isFocusable = true
+            setOnClickListener { askVault() }
+        }, LinearLayout.LayoutParams(-2, -2))
+    }
+
+    private fun buildVaultPage() = FrameLayout(this).apply {
+        layoutParams = ViewGroup.LayoutParams(-1, -1)
+        setBackgroundColor(tc.bg)
+        if (android.os.Build.VERSION.SDK_INT >= 30)
+            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        for (v in listOf<View>(vaultList, vaultEmpty, vaultLock)) {
+            (v.parent as? ViewGroup)?.removeView(v)
+            addView(v, FrameLayout.LayoutParams(-1, -1))
+        }
+        padVault()
+        showVault()
+    }
+
+    private fun saveAccountKey(card: pl.sinusoide.sinuschat.link.AccountCard, confirmed: Boolean = false) {
+        if (!card.hasFile) return
+        if (!confirmed) {
+            pl.sinusoide.sinuschat.util.SafeEngine.guard(this, pl.sinusoide.sinuschat.util.SafeEngine.Risk.SAVE_FILE, card.fileName) {
+                saveAccountKey(card, confirmed = true)
+            }
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q &&
+            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingSave = { saveAccountKey(card, confirmed = true) }
+            storagePermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        AppExecutor.io {
+            val saved = Accounts.saveKey(applicationContext, card)
+            AppExecutor.main {
+                if (isFinishing || isDestroyed) return@main
+                if (saved) PopupHelper.showSuccess(this, getString(R.string.saved_to_folder,
+                    pl.sinusoide.sinuschat.util.DownloadsSaver.locationFor(this, Accounts.KEY_MIME)))
+                else PopupHelper.showError(this, getString(R.string.error_save))
+            }
+        }
+    }
+
+    private class VaultVH(v: View, val caption: TextView, val box: LinearLayout) : RecyclerView.ViewHolder(v)
+
+    private inner class VaultAdapter : RecyclerView.Adapter<VaultVH>() {
+        override fun getItemCount() = vaultItems.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VaultVH {
+            val caption = TextView(parent.context).apply {
+                textSize = 12f
+                setTextColor(tc.text2)
+                setPadding((4 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt())
+            }
+            val box = LinearLayout(parent.context).apply { orientation = LinearLayout.VERTICAL }
+            return VaultVH(LinearLayout(parent.context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = ViewGroup.LayoutParams(-1, -2)
+                addView(caption, LinearLayout.LayoutParams(-1, -2))
+                addView(box, LinearLayout.LayoutParams(-1, -2))
+            }, caption, box)
+        }
+
+        override fun onBindViewHolder(holder: VaultVH, position: Int) {
+            val (m, card) = vaultItems[position]
+            val selected = selectionMode && selectionTabType == VAULT && m.id in selectedIds
+            val date = formatDate(m.timestampMs)
+            holder.caption.text = if (groupId != "ALL") date
+                else listOfNotNull(ContactCache.getName(this@MediaGalleryActivity, m.conversationId)?.takeIf { it.isNotEmpty() }, date)
+                    .joinToString("  ·  ")
+            val soft = if (tc.flow || tc.dark) (tc.text and 0x00FFFFFF) or 0xBF000000.toInt() else tc.text2
+            val look = AccountBubble.Look(
+                text = tc.text, soft = soft, icon = if (tc.flow) Color.WHITE else tc.accent,
+                disc = if (tc.flow) 0x40FFFFFF else (tc.accent and 0x00FFFFFF) or 0x2E000000,
+                fill = if (selected) 0x4D5288C1 else if (tc.flow || tc.dark) 0x14FFFFFF else 0x0D000000,
+                line = tc.divider)
+            AccountBubble.bind(holder.box, card, AccountBubble.Host(
+                id = m.id, open = vaultOpen, shown = vaultShown, look = look,
+                tap = { act -> if (selectionMode) toggleVault(m.id) else act() },
+                press = { if (selectionMode) toggleVault(m.id) else enterSelectionMode(VAULT, m.id) },
+                copy = {
+                    Accounts.copySecret(this@MediaGalleryActivity, it)
+                    PopupHelper.show(this@MediaGalleryActivity, getString(R.string.copied))
+                },
+                visit = { openLink(it) },
+                save = { saveAccountKey(card) },
+                note = card.login.ifEmpty { card.fileName }.ifEmpty { null }))
+        }
+
+        override fun onViewRecycled(holder: VaultVH) = AccountBubble.reset(holder.box)
+    }
+
+    private fun toggleVault(id: String) {
+        toggleSelection(VAULT, id)
+        if (selectionMode) vaultAdapter.notifyDataSetChanged()
     }
 
     private fun loadMessages() {
-        AppExecutor.io {
+        AppExecutor.disk {
             val dao = SinusChatDatabase.getInstance(this).messageDao()
             val msgs = if (groupId == "ALL") dao.getAllSync() else dao.getAllForConversationSync(groupId)
             val media = ArrayList<MessageEntity>()
@@ -353,6 +614,7 @@ class MediaGalleryActivity : AppCompatActivity() {
                 mediaAdapter.notifyDataSetChanged()
                 docsAdapter.notifyDataSetChanged()
                 linksAdapter.notifyDataSetChanged()
+                if (vaultUnlocked) loadVault()
             }
         }
     }
@@ -366,7 +628,10 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
 
     private inner class PagerAdapter : RecyclerView.Adapter<PagerVH>() {
+        override fun getItemViewType(position: Int): Int = if (position == VAULT) 1 else 0
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagerVH {
+            if (viewType == 1) return PagerVH(buildVaultPage())
             val rv = RecyclerView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(-1, -1)
                 setBackgroundColor(tc.bg)
@@ -375,7 +640,7 @@ class MediaGalleryActivity : AppCompatActivity() {
             return PagerVH(rv)
         }
         override fun onBindViewHolder(holder: PagerVH, position: Int) {
-            val rv = holder.itemView as RecyclerView
+            val rv = holder.itemView as? RecyclerView ?: return
             if (rv.adapter == null) {
                 rv.layoutManager = if (position == 0) GridLayoutManager(this@MediaGalleryActivity, gridSpan())
                 else LinearLayoutManager(this@MediaGalleryActivity)
@@ -386,7 +651,7 @@ class MediaGalleryActivity : AppCompatActivity() {
                 }
             }
         }
-        override fun getItemCount() = 3
+        override fun getItemCount() = TABS
     }
     private class PagerVH(v: View) : RecyclerView.ViewHolder(v)
 
@@ -644,8 +909,8 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
     private class ListVH(v: View, val row: View, val icon: ImageView, val t1: TextView, val t2: TextView) : RecyclerView.ViewHolder(v)
 
-    private fun currentAdapter(): GallerySubAdapter = when (selectionTabType) {
-        0 -> mediaAdapter; 1 -> docsAdapter; 2 -> linksAdapter
+    private fun currentAdapter(): RecyclerView.Adapter<*> = when (selectionTabType) {
+        0 -> mediaAdapter; 1 -> docsAdapter; 2 -> linksAdapter; VAULT -> vaultAdapter
         else -> when (viewPager.currentItem) { 1 -> docsAdapter; 2 -> linksAdapter; else -> mediaAdapter }
     }
 
@@ -653,11 +918,12 @@ class MediaGalleryActivity : AppCompatActivity() {
         0 -> mediaMsgs.getOrNull(pos)?.id
         1 -> docMsgs.getOrNull(pos)?.id
         2 -> linkItems.getOrNull(pos)?.first?.id
+        VAULT -> vaultItems.getOrNull(pos)?.first?.id
         else -> null
     }
 
     private fun countForType(type: Int): Int = when (type) {
-        0 -> mediaMsgs.size; 1 -> docMsgs.size; 2 -> linkItems.size; else -> 0
+        0 -> mediaMsgs.size; 1 -> docMsgs.size; 2 -> linkItems.size; VAULT -> vaultItems.size; else -> 0
     }
 
     private fun enterSelectionMode(type: Int, firstId: String) {
@@ -680,10 +946,11 @@ class MediaGalleryActivity : AppCompatActivity() {
         titleView.visibility = View.VISIBLE
         selectionBar.visibility = View.GONE
         backButton.setImageResource(R.drawable.ic_back)
-        if (type in 0..2) when (type) {
+        if (type in 0..VAULT) when (type) {
             0 -> mediaAdapter.notifyDataSetChanged()
             1 -> docsAdapter.notifyDataSetChanged()
             2 -> linksAdapter.notifyDataSetChanged()
+            VAULT -> vaultAdapter.notifyDataSetChanged()
         }
     }
 
@@ -704,7 +971,7 @@ class MediaGalleryActivity : AppCompatActivity() {
 
     private fun selectAllCurrent() {
         val type = selectionTabType
-        if (type !in 0..2) return
+        if (type !in 0..VAULT) return
         selectedIds.clear()
         for (i in 0 until countForType(type)) idForPosition(type, i)?.let { selectedIds.add(it) }
         updateSelectionCount()
@@ -728,7 +995,7 @@ class MediaGalleryActivity : AppCompatActivity() {
 
     private fun deleteSelectedForever() {
         val ids = selectedIds.toList()
-        AppExecutor.io {
+        AppExecutor.disk {
             val dao = SinusChatDatabase.getInstance(this).messageDao()
             for (id in ids) {
                 val m = dao.getById(id)
@@ -777,7 +1044,7 @@ class MediaGalleryActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@fetch
             if (f == null) { PopupHelper.showError(this, getString(R.string.file_download_failed)); return@fetch }
             val mime = mimeFor(name)
-            AppExecutor.io {
+            AppExecutor.disk {
                 val saved = pl.sinusoide.sinuschat.util.DownloadsSaver.save(this, f, name, mime)
                 AppExecutor.main {
                     if (saved != null) PopupHelper.showSuccess(this, getString(R.string.saved_to_folder,
@@ -805,7 +1072,7 @@ class MediaGalleryActivity : AppCompatActivity() {
         val name = m.attachmentName ?: ""
         val localFile = pl.sinusoide.sinuschat.util.MediaManager.getMediaFile(this, m.conversationId, m.id, name)
         if (localFile.exists()) {
-            AppExecutor.io {
+            AppExecutor.disk {
                 val bytes = try { pl.sinusoide.sinuschat.util.MediaIo.readBytes(localFile) } catch (_: Exception) { null }
                 AppExecutor.main { onResult(bytes) }
             }
@@ -814,7 +1081,7 @@ class MediaGalleryActivity : AppCompatActivity() {
         if (m.fileId != null && m.fileKey != null) {
             AttachmentDownloader.fetch(this, m) { f ->
                 if (f == null) { onResult(null); return@fetch }
-                AppExecutor.io {
+                AppExecutor.disk {
                     val bytes = try { pl.sinusoide.sinuschat.util.MediaIo.readBytes(f) } catch (_: Exception) { null }
                     AppExecutor.main { onResult(bytes) }
                 }
@@ -844,7 +1111,7 @@ class MediaGalleryActivity : AppCompatActivity() {
     }
 
     private fun deleteMedia(m: MessageEntity) {
-        AppExecutor.io {
+        AppExecutor.disk {
             try { pl.sinusoide.sinuschat.util.MediaManager.deleteMessageMedia(this@MediaGalleryActivity, m.conversationId, m.id) } catch (_: Exception) {}
             SinusChatDatabase.getInstance(this@MediaGalleryActivity).messageDao().deleteById(m.id)
             AppExecutor.main {
@@ -926,4 +1193,9 @@ class MediaGalleryActivity : AppCompatActivity() {
 
     private fun formatDate(ts: Long): String =
         SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(ts))
+
+    private companion object {
+        const val VAULT = 3
+        const val TABS = 4
+    }
 }

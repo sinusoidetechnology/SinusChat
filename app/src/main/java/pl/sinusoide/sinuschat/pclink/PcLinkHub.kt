@@ -33,6 +33,7 @@ import pl.sinusoide.sinuschat.util.LocalChats
 import pl.sinusoide.sinuschat.util.MediaManager
 import pl.sinusoide.sinuschat.util.MessageNotifier
 import pl.sinusoide.sinuschat.util.MuteSettings
+import pl.sinusoide.sinuschat.util.Notes
 import pl.sinusoide.sinuschat.util.NotificationPrefs
 import pl.sinusoide.sinuschat.util.PrivacySettings
 import pl.sinusoide.sinuschat.util.UserStatusManager
@@ -83,6 +84,7 @@ object PcLinkHub {
     private val worker = Executors.newSingleThreadExecutor()
     private val sender = Executors.newSingleThreadExecutor()
     private val net = Executors.newSingleThreadExecutor()
+    private val notesLane = Executors.newSingleThreadExecutor()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
 
     @Volatile private var app: Context? = null
@@ -195,7 +197,7 @@ object PcLinkHub {
                 updateActivity()
             }
             is LinkFrame.TypingOut -> worker.execute { sendTyping(frame.conv, frame.typing) }
-            is LinkFrame.SendText -> sender.execute {
+            is LinkFrame.SendText -> lane(frame, sender).execute {
                 val result = try {
                     if (isLocked()) LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_LOCKED)
                     else if (pendingSends.containsKey(frame.id)) return@execute
@@ -217,7 +219,7 @@ object PcLinkHub {
                 connection.send(result)
                 if (result.ok) showSent(frame.conv)
             }
-            is LinkFrame.SendAccount -> sender.execute {
+            is LinkFrame.SendAccount -> lane(frame, sender).execute {
                 val result = try {
                     if (isLocked()) LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_LOCKED)
                     else {
@@ -231,7 +233,7 @@ object PcLinkHub {
                 connection.send(result)
                 if (result.ok) showSent(frame.conv)
             }
-            is LinkFrame.SendLocation -> sender.execute {
+            is LinkFrame.SendLocation -> lane(frame, sender).execute {
                 val result = try {
                     if (isLocked()) LinkFrame.SendResult(frame.id, false, LinkFrame.ERROR_LOCKED)
                     else {
@@ -251,7 +253,7 @@ object PcLinkHub {
                 val icon = url?.let { pl.sinusoide.sinuschat.util.LinkPreviewHelper.fetchIconBlocking(ctx, it) }
                 connection.send(LinkFrame.SiteIcon(frame.req, icon?.let { kotlin.io.encoding.Base64.encode(it) }.orEmpty()))
             }
-            is LinkFrame.DeleteMessages -> sender.execute {
+            is LinkFrame.DeleteMessages -> lane(frame, sender).execute {
                 try {
                     if (!isLocked()) deleteFromPc(frame)
                 } catch (e: Exception) {
@@ -284,14 +286,14 @@ object PcLinkHub {
                 sessions.values.mapNotNull { it.openConv }.toSet().forEach { scheduleChat(it) }
             }
             is LinkFrame.DesktopDiag -> onDesktopDiag(frame)
-            is LinkFrame.ChatAction -> net.execute {
+            is LinkFrame.ChatAction -> lane(frame, net).execute {
                 try {
                     if (isLocked()) connection.send(LinkFrame.PhoneState(true)) else chatAction(ctx, frame)
                 } catch (e: Exception) {
                     Log.w(TAG, "akcja czatu: ${e.message}")
                 }
             }
-            is LinkFrame.VoiceCommit -> net.execute {
+            is LinkFrame.VoiceCommit -> lane(frame, net).execute {
                 val result = try {
                     if (isLocked()) {
                         PcLinkMedia.takeStaged(frame.req, Long.MAX_VALUE)?.delete()
@@ -306,7 +308,7 @@ object PcLinkHub {
                 }
                 connection.send(result)
             }
-            is LinkFrame.ContactRequest, is LinkFrame.ContactUpdate, is LinkFrame.SafetyRequest, is LinkFrame.MediaListRequest -> net.execute {
+            is LinkFrame.ContactRequest, is LinkFrame.ContactUpdate, is LinkFrame.SafetyRequest, is LinkFrame.MediaListRequest -> lane(frame, net).execute {
                 try {
                     if (isLocked()) connection.send(LinkFrame.PhoneState(true))
                     else {
@@ -331,7 +333,7 @@ object PcLinkHub {
                     connection.send(LinkFrame.ProfileResult(field, false))
                 }
             }
-            is LinkFrame.PinMessage, is LinkFrame.ReactMessage, is LinkFrame.EditMessage -> sender.execute {
+            is LinkFrame.PinMessage, is LinkFrame.ReactMessage, is LinkFrame.EditMessage -> lane(frame, sender).execute {
                 try {
                     if (!isLocked()) {
                         ensureObserver()
@@ -367,7 +369,7 @@ object PcLinkHub {
             is LinkFrame.MediaRequest ->
                 if (isLocked()) connection.send(LinkFrame.MediaError(frame.req, LinkFrame.ERROR_LOCKED))
                 else PcLinkMedia.request(ctx, connection, frame)
-            is LinkFrame.UploadCommit -> net.execute {
+            is LinkFrame.UploadCommit -> lane(frame, net).execute {
                 val result = try {
                     if (isLocked()) LinkFrame.UploadResult(frame.batch, false, LinkFrame.ERROR_LOCKED)
                     else PcLinkMedia.commit(ctx, frame, me(ctx)) { conv -> attachmentTarget(ctx, conv) }
@@ -414,7 +416,7 @@ object PcLinkHub {
         val ctx = ctx() ?: return
         val me = me(ctx)
         val isGroup = GroupRepository.isGroup(f.conv)
-        val other = if (isGroup) "" else otherOf(f.conv, me) ?: return
+        val other = if (isGroup) "" else partnerOf(f.conv, me) ?: return
         val dao = SinusChatDatabase.getInstance(ctx).messageDao()
         for (id in f.ids.distinct().take(500)) {
             val msg = try { dao.getById(id) } catch (_: Exception) { null } ?: continue
@@ -437,7 +439,7 @@ object PcLinkHub {
         }
         val me = me(ctx)
         val isGroup = GroupRepository.isGroup(conv)
-        val other = if (isGroup) "" else otherOf(conv, me) ?: return
+        val other = if (isGroup) "" else partnerOf(conv, me) ?: return
         val dao = SinusChatDatabase.getInstance(ctx).messageDao()
         val msg = dao.getById(id)?.takeIf { it.conversationId == conv && !it.isSystemMessage } ?: return
         when (f) {
@@ -453,7 +455,7 @@ object PcLinkHub {
                     GroupRepository.sendPatchBlocking(ctx, conv, me, GroupRepository.KIND_REACT, GroupRepository.canonicalId(id, me), next.orEmpty())
                     return
                 }
-                if (BlockList.isBlocked(ctx, other) || BlockList.isDeleted(ctx, other)) return
+                if (BlockList.isBlocked(ctx, other) || BlockList.isDeleted(ctx, other) || pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, other)) return
                 val secret = secretFor(ctx, other) ?: return
                 MessageRepository.setReaction(ctx, conv, me, other, secret, id, next)
             }
@@ -466,7 +468,7 @@ object PcLinkHub {
                     GroupRepository.sendPatchBlocking(ctx, conv, me, GroupRepository.KIND_EDIT, GroupRepository.canonicalId(id, me), text)
                     return
                 }
-                if (BlockList.isBlocked(ctx, other) || BlockList.isDeleted(ctx, other)) return
+                if (BlockList.isBlocked(ctx, other) || BlockList.isDeleted(ctx, other) || pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, other)) return
                 val secret = secretFor(ctx, other) ?: return
                 MessageRepository.editMessageEverywhere(ctx, conv, me, other, secret, id, text)
             }
@@ -501,7 +503,7 @@ object PcLinkHub {
     private val pendingSends = ConcurrentHashMap<String, PendingSend>()
 
     private fun translationOffer(ctx: Context, f: LinkFrame.SendText): PcLinkTranslate.SendOffer? {
-        if (GroupRepository.isGroup(f.conv)) return null
+        if (GroupRepository.isGroup(f.conv) || Notes.isNotes(f.conv)) return null
         val text = f.text.trim().take(MAX_TEXT)
         if (text.isEmpty()) return null
         val result = AtomicReference<PcLinkTranslate.SendOffer?>(null)
@@ -592,14 +594,20 @@ object PcLinkHub {
                 scheduleList(refresh = false)
                 return LinkFrame.UploadResult(f.batch, true)
             }
-            val other = otherOf(f.conv, me) ?: return fail(LinkFrame.ERROR_FAILED)
+            val other = partnerOf(f.conv, me) ?: return fail(LinkFrame.ERROR_FAILED)
             if (BlockList.isBlocked(ctx, other)) return fail(LinkFrame.ERROR_BLOCKED)
             if (BlockList.isDeleted(ctx, other)) return fail(LinkFrame.ERROR_DELETED)
+            if (pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, other)) return fail(LinkFrame.ERROR_VERIFY)
             val pcm = PcLinkVoice.readWav(wav) ?: return fail(LinkFrame.ERROR_FAILED)
             val ms = PcLinkVoice.durationMs(pcm)
             if (ms < 1_000L) return fail(LinkFrame.ERROR_TOO_SHORT)
             if (ms > LinkFrame.VOICE_MAX_MS + 5_000L) return fail(LinkFrame.ERROR_TOO_BIG)
             if (!PcLinkVoice.encodeOgg(pcm, ogg)) return fail(LinkFrame.ERROR_FAILED)
+            if (Notes.isNotes(f.conv)) {
+                MessageRepository.saveNoteVoice(ctx, me, (ms / 1000L).toInt().coerceAtLeast(1), ogg)
+                scheduleList(refresh = false)
+                return LinkFrame.UploadResult(f.batch, true)
+            }
             val secret = secretFor(ctx, other) ?: return fail(LinkFrame.ERROR_NO_KEY)
             val up = pl.sinusoide.sinuschat.util.FileUploader.uploadVoiceBlocking(ctx, ogg) ?: return fail(LinkFrame.ERROR_FAILED)
             MessageRepository.sendVoice(ctx, f.conv, me, other, secret, up.first, up.second, (ms / 1000L).toInt().coerceAtLeast(1), ogg)
@@ -615,16 +623,22 @@ object PcLinkHub {
 
     private fun contactFromPc(conn: LinkConnection, f: LinkFrame) {
         val ctx = ctx() ?: return
-        val conv = when (f) {
-            is LinkFrame.ContactRequest -> f.conv
-            is LinkFrame.ContactUpdate -> f.conv
-            is LinkFrame.SafetyRequest -> f.conv
-            is LinkFrame.MediaListRequest -> f.conv
-            else -> return
-        }
+        val conv = convOf(f) ?: return
         val me = me(ctx)
         if (GroupRepository.isGroup(conv)) {
             if (f is LinkFrame.MediaListRequest) conn.send(mediaList(ctx, conv, me, f.limit))
+            return
+        }
+        if (Notes.isNotes(conv)) {
+            when (f) {
+                is LinkFrame.ContactRequest -> conn.send(LinkFrame.ContactInfo(conv = conv, peer = "", name = Notes.name(ctx)))
+                is LinkFrame.ContactUpdate -> if (f.clearChat) {
+                    MessageRepository.clearChatLocal(ctx, conv)
+                    scheduleList(refresh = false)
+                }
+                is LinkFrame.MediaListRequest -> conn.send(mediaList(ctx, conv, me, f.limit))
+                else -> Unit
+            }
             return
         }
         val other = otherOf(conv, me) ?: return
@@ -693,7 +707,7 @@ object PcLinkHub {
             }
         }
         f.verified?.let { on ->
-            if (on) pl.sinusoide.sinuschat.util.SecurityUtils.currentSafetyKey(ctx, other)?.let { pl.sinusoide.sinuschat.util.SecurityUtils.setVerified(ctx, other, it) }
+            if (on) pl.sinusoide.sinuschat.util.SecurityUtils.currentSafetyKey(ctx, other)?.takeIf { it == shownSafety[other] }?.let { pl.sinusoide.sinuschat.util.SecurityUtils.setVerified(ctx, other, it) }
         }
         f.blocked?.let { on -> if (on) BlockList.block(ctx, other) else BlockList.unblock(ctx, other) }
         if (f.clearChat) MessageRepository.clearChatLocal(ctx, conv)
@@ -702,8 +716,11 @@ object PcLinkHub {
         }
     }
 
+    private val shownSafety = ConcurrentHashMap<String, String>()
+
     private fun safetyNumber(ctx: Context, conv: String, me: String, other: String): LinkFrame.SafetyNumber {
         val s = pl.sinusoide.sinuschat.util.SecurityUtils.loadSafety(ctx, me, other) ?: return LinkFrame.SafetyNumber(conv, ok = false)
+        shownSafety[other] = s.otherKey
         val verified = pl.sinusoide.sinuschat.util.SecurityUtils.verifiedKey(ctx, other) == s.otherKey
         return LinkFrame.SafetyNumber(conv, s.rows, verified)
     }
@@ -1023,7 +1040,7 @@ object PcLinkHub {
                 for (i in 0 until arr.length()) {
                     val j = arr.optJSONObject(i) ?: continue
                     val id = j.optString("id")
-                    if (id.isEmpty() || GroupRepository.isGroup(id) || j.optBoolean("is_group", false)) continue
+                    if (id.isEmpty() || GroupRepository.isGroup(id) || Notes.isNotes(id) || j.optBoolean("is_group", false)) continue
                     if (BlockList.isBlockedByThem(ctx, j.optString("other_hash"))) continue
                     MessageRepository.applyServerAcks(ctx, id, me,
                         j.optLong("other_delivered_up_to", 0), j.optLong("other_read_up_to", 0), repair)
@@ -1071,12 +1088,13 @@ object PcLinkHub {
         for (i in 0 until arr.length()) {
             val j = arr.optJSONObject(i) ?: continue
             val id = j.optString("id")
-            if (id.isEmpty()) continue
+            val notes = Notes.isNotes(id)
+            if (id.isEmpty() || notes && !Notes.isEnabled(ctx)) continue
             val isGroup = j.optBoolean("is_group", false) || GroupRepository.isGroup(id)
             val peer = if (isGroup) "" else j.optString("other_hash")
-            val title = if (isGroup) j.optStringOrNull("group_name") ?: ContactCache.getName(ctx, id) ?: ""
+            val title = if (notes) Notes.name(ctx) else if (isGroup) j.optStringOrNull("group_name") ?: ContactCache.getName(ctx, id) ?: ""
             else ContactCache.bestName(ctx, peer, j.optStringOrNull("other_name"))
-            val color = if (isGroup) j.optStringOrNull("group_avatar_color") ?: "#5288C1"
+            val color = if (notes) Notes.COLOR else if (isGroup) j.optStringOrNull("group_avatar_color") ?: "#5288C1"
             else AvatarHelper.getContactColor(ctx, peer)
             val last = try { dao.getLastMessage(id, now) } catch (_: Exception) { null }
             val vanished = last == null && DisappearingMessages.isEnabled(ctx, id)
@@ -1095,8 +1113,8 @@ object PcLinkHub {
                 lastKind = kind,
                 lastAt = maxOf(j.optLong("last_message_at", 0L), last?.timestampMs ?: 0L),
                 lastFromMe = last?.senderHash == me,
-                lastStatus = if (last?.senderHash == me) last.status else "",
-                unread = unread,
+                lastStatus = if (notes || last?.senderHash != me) "" else last.status,
+                unread = if (notes) 0 else unread,
                 muted = MuteSettings.isMuted(ctx, id),
                 online = !cut && (live?.online ?: j.optBoolean("is_online", false)),
                 lastSeen = if (cut) 0L else live?.lastSeen ?: localTime(serverSeen),
@@ -1105,7 +1123,9 @@ object PcLinkHub {
                 blocked = !isGroup && BlockList.isBlocked(ctx, peer),
                 secure = !isGroup && pl.sinusoide.sinuschat.util.CaptureGuard.peerBlocks(ctx, peer),
                 refused = !isGroup && BlockList.isBlockedByThem(ctx, peer),
-                lastExpiresAt = last?.expiresAtMs
+                lastExpiresAt = last?.expiresAtMs,
+                verify = !isGroup && pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, peer),
+                notes = notes
             )
         }
         val (top, rest) = out.sortedByDescending { it.lastAt }.partition { it.pinnedAt > 0L }
@@ -1151,7 +1171,7 @@ object PcLinkHub {
             kind = kind,
             fileName = e.attachmentName,
             at = e.timestampMs,
-            status = if (mine) e.status else "",
+            status = if (!mine || Notes.isNotes(e.conversationId) && e.status == MessageEntity.STATUS_READ) "" else e.status,
             replyTo = e.replyToId,
             replyText = e.replyToText,
             edited = e.edited,
@@ -1181,9 +1201,10 @@ object PcLinkHub {
             val recipients = (groupNames[conv]?.size?.minus(1) ?: 50).coerceIn(1, 500)
             return pl.sinusoide.sinuschat.messenger.AttachmentSender.Target(conv, me, "", null, true, recipients) to null
         }
-        val other = otherOf(conv, me) ?: return null to LinkFrame.ERROR_FAILED
+        val other = partnerOf(conv, me) ?: return null to LinkFrame.ERROR_FAILED
         if (BlockList.isBlocked(ctx, other)) return null to LinkFrame.ERROR_BLOCKED
         if (BlockList.isDeleted(ctx, other)) return null to LinkFrame.ERROR_DELETED
+        if (pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, other)) return null to LinkFrame.ERROR_VERIFY
         val secret = secretFor(ctx, other) ?: return null to LinkFrame.ERROR_NO_KEY
         return pl.sinusoide.sinuschat.messenger.AttachmentSender.Target(conv, me, other, secret, false, 1) to null
     }
@@ -1301,7 +1322,31 @@ object PcLinkHub {
     private fun otherOf(conv: String, me: String): String? =
         conv.split('_').takeIf { it.size == 2 && me in it }?.firstOrNull { it != me }?.takeIf { it.isNotEmpty() }
 
+    private fun convOf(f: LinkFrame): String? = when (f) {
+        is LinkFrame.SendText -> f.conv
+        is LinkFrame.SendAccount -> f.conv
+        is LinkFrame.SendLocation -> f.conv
+        is LinkFrame.DeleteMessages -> f.conv
+        is LinkFrame.PinMessage -> f.conv
+        is LinkFrame.ReactMessage -> f.conv
+        is LinkFrame.EditMessage -> f.conv
+        is LinkFrame.ChatAction -> f.conv
+        is LinkFrame.VoiceCommit -> f.conv
+        is LinkFrame.UploadCommit -> f.conv
+        is LinkFrame.ContactRequest -> f.conv
+        is LinkFrame.ContactUpdate -> f.conv
+        is LinkFrame.SafetyRequest -> f.conv
+        is LinkFrame.MediaListRequest -> f.conv
+        else -> null
+    }
+
+    private fun lane(f: LinkFrame, usual: java.util.concurrent.Executor): java.util.concurrent.Executor =
+        if (Notes.isNotes(convOf(f))) notesLane else usual
+
+    private fun partnerOf(conv: String, me: String): String? = if (Notes.isNotes(conv)) "" else otherOf(conv, me)
+
     private fun secretFor(ctx: Context, other: String): ByteArray? {
+        if (other.isEmpty()) return ByteArray(0)
         E2EManager.getSharedSecretCached(ctx, other)?.let { return it }
         val result = AtomicReference<ByteArray?>(null)
         val latch = CountDownLatch(1)
@@ -1380,9 +1425,10 @@ object PcLinkHub {
             return LinkFrame.SendResult(id, true)
         }
 
-        val other = otherOf(conv, me) ?: return LinkFrame.SendResult(id, false, LinkFrame.ERROR_FAILED)
+        val other = partnerOf(conv, me) ?: return LinkFrame.SendResult(id, false, LinkFrame.ERROR_FAILED)
         if (BlockList.isBlocked(ctx, other)) return LinkFrame.SendResult(id, false, LinkFrame.ERROR_BLOCKED)
         if (BlockList.isDeleted(ctx, other)) return LinkFrame.SendResult(id, false, LinkFrame.ERROR_DELETED)
+        if (pl.sinusoide.sinuschat.util.KeyGate.blocks(ctx, other)) return LinkFrame.SendResult(id, false, LinkFrame.ERROR_VERIFY)
         val secret = secretFor(ctx, other) ?: return LinkFrame.SendResult(id, false, LinkFrame.ERROR_NO_KEY)
         toPerson(Outgoing(ctx, me, localId, reply?.id, replyText), other, secret)
         return LinkFrame.SendResult(id, true)

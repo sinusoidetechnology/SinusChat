@@ -111,8 +111,9 @@ class DecoyChatsActivity : AppCompatActivity() {
             if (id.isEmpty() || id.startsWith(BtStore.CONV_PREFIX) || !seen.add(id)) continue
             val isGroup = j.optBoolean("is_group", false) || GroupRepository.isGroup(id)
             val other = if (isGroup) "" else j.optString("other_hash")
-            if (!isGroup && other.isEmpty()) continue
-            val name = if (isGroup) j.optStringOrNull("group_name") ?: getString(R.string.group)
+            val notes = pl.sinusoide.sinuschat.util.Notes.isNotes(id)
+            if (!isGroup && !notes && other.isEmpty()) continue
+            val name = if (notes) getString(R.string.notes_title) else if (isGroup) j.optStringOrNull("group_name") ?: getString(R.string.group)
                 else ContactCache.bestName(this, other, j.optStringOrNull("other_name")).ifEmpty { getString(R.string.contact) }
             val avatar = if (isGroup) j.optStringOrNull("avatar_url")
                 else ContactCache.getAvatarUrl(this, other)
@@ -241,6 +242,11 @@ class DecoyChatsActivity : AppCompatActivity() {
     private fun loadAvatar(img: ImageView, c: Chat, size: Int) {
         if (c.isGroup) {
             AvatarHelper.loadGroupAvatar(this, img, c.name, c.color, c.avatar, size, c.id)
+            return
+        }
+        if (pl.sinusoide.sinuschat.util.Notes.isNotes(c.id)) {
+            Glide.with(img).clear(img)
+            img.setImageBitmap(AvatarHelper.notesBitmap(this, size))
             return
         }
         val letter = BitmapDrawable(resources, AvatarHelper.createLetterBitmap(

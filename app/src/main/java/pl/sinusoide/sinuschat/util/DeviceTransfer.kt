@@ -184,7 +184,7 @@ object DeviceTransfer {
         onConnected: () -> Unit,
         onProgress: (Int, Int) -> Unit
     ): Received {
-        val sock = connect(code) ?: throw NoConnectionException()
+        val sock = connect(ctx, code) ?: throw NoConnectionException()
         sock.use {
             sock.soTimeout = READ_MS
             val inp = DataInputStream(BufferedInputStream(sock.getInputStream(), BUF))
@@ -242,18 +242,35 @@ object DeviceTransfer {
         return BackupCrypto.decryptingStream(KeepOpenIn(inp), key, header).use { it.readBytes() }
     }
 
-    private fun connect(code: Code): Socket? {
+    private fun connect(ctx: Context, code: Code): Socket? {
+        val links = directLinks(ctx)
         for (host in code.hosts) {
-            val s = Socket()
-            try {
-                s.connect(InetSocketAddress(host, code.port), CONNECT_MS)
-                return s
-            } catch (e: IOException) {
-                Log.w(TAG, "$host:${code.port} — ${e.message}")
-                try { s.close() } catch (_: Throwable) {}
+            val near = links.filter { (_, routes) -> routes.any { r -> matches(r, host) } }.map { it.first }
+            for (network in near + listOf(null)) {
+                val s = Socket()
+                try {
+                    network?.bindSocket(s)
+                    s.connect(InetSocketAddress(host, code.port), CONNECT_MS)
+                    return s
+                } catch (e: IOException) {
+                    Log.w(TAG, "$host:${code.port} — ${e.message}")
+                    try { s.close() } catch (_: Throwable) {}
+                }
             }
         }
         return null
+    }
+
+    private fun matches(route: android.net.RouteInfo, host: String): Boolean =
+        !route.isDefaultRoute && try { route.matches(java.net.InetAddress.getByName(host)) } catch (_: Exception) { false }
+
+    @Suppress("DEPRECATION")
+    private fun directLinks(ctx: Context): List<Pair<android.net.Network, List<android.net.RouteInfo>>> = try {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        cm.allNetworks.mapNotNull { n -> cm.getLinkProperties(n)?.let { n to it.routes } }
+    } catch (e: Exception) {
+        Log.w(TAG, "sieci: ${e.message}")
+        emptyList()
     }
 
     private class KeepOpen(out: OutputStream) : FilterOutputStream(out) {

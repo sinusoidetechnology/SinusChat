@@ -352,7 +352,8 @@ object ApiClient {
 
     fun saveToken(context: Context, token: String) {
         if (token.isBlank()) { clearToken(context); return }
-        reverifyHandled = false
+        proofRetried = false
+        SessionLost.clear(SessionLost.Kind.SIGN_IN)
         context.sealedPrefs(PREFS)
             .edit().putString(KEY_JWT, token).apply()
     }
@@ -541,6 +542,7 @@ object ApiClient {
         getString(path, context, headers)?.let { runCatching { JSONArray(it) }.getOrNull() }
 
     fun post(path: String, body: JSONObject, context: Context? = null): JSONObject? = try {
+        if (pl.sinusoide.sinuschat.util.Notes.isNotes(body.optString("conversationId"))) return null
         val req = Request.Builder()
             .url("$BASE_URL$path")
             .post(body.toString().toRequestBody(JSON_TYPE))
@@ -560,7 +562,7 @@ object ApiClient {
                 val who = runCatching { JSONObject(str).optString("deleted") }.getOrNull()
                 pl.sinusoide.sinuschat.util.BlockList.markDeleted(context, who)
                 null
-            } else if (resp.code == 401 && str.contains("email_verification_required") && context != null) {
+            } else if (resp.code == 401 && path == REGISTER_PATH && str.contains("email_verification_required") && context != null) {
                 onEmailVerificationRequired(context)
                 null
             } else if (!resp.isSuccessful) { Log.e("ApiClient", "POST ${trimmed(path)} → ${resp.code}: ${trimmed(str.take(200))}"); null }
@@ -568,36 +570,29 @@ object ApiClient {
         }
     } catch (e: Exception) { Log.e("ApiClient", "POST ${trimmed(path)}", e); null }
 
-    @Volatile private var reverifyHandled = false
+    private const val REGISTER_PATH = "/api/register"
+
+    @Volatile private var proofRetried = false
     fun onEmailVerificationRequired(context: Context) {
-        if (reverifyHandled) return
-        reverifyHandled = true
         clearToken(context)
         if (pl.sinusoide.sinuschat.setup.AnonAccount.isCurrent(context)) {
+            if (proofRetried) return
+            proofRetried = true
             pl.sinusoide.sinuschat.util.AppExecutor.io {
                 if (pl.sinusoide.sinuschat.setup.AnonAccount.refreshProof(context)) autoRegisterIfNeeded(context) {}
             }
             return
         }
         Log.w("ApiClient", "Serwer wymaga ponownej weryfikacji e-mail")
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            val intent = android.content.Intent(
-                context.applicationContext, pl.sinusoide.sinuschat.setup.SetupActivity::class.java
-            ).apply {
-                putExtra(pl.sinusoide.sinuschat.setup.SetupActivity.EXTRA_REVERIFY, true)
-                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            context.applicationContext.startActivity(intent)
-        }
+        pl.sinusoide.sinuschat.util.AppExecutor.main { WebSocketManager.dropSession() }
+        SessionLost.report(context, SessionLost.Kind.SIGN_IN)
     }
-
-    @Volatile private var kickedHandled = false
 
     fun resetSession() {
-        kickedHandled = false
-        reverifyHandled = false
+        proofRetried = false
+        SessionLost.clear()
     }
+
     fun stillActive(context: Context): Boolean? = try {
         val req = Request.Builder().url("$BASE_URL/api/messages/waiting")
             .header("Authorization", "Bearer ${getToken(context) ?: ""}")
@@ -611,17 +606,5 @@ object ApiClient {
         }
     } catch (_: Exception) { null }
 
-    fun onDeviceKicked(context: Context) {
-        if (kickedHandled) return
-        kickedHandled = true
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            val intent = android.content.Intent(
-                context.applicationContext, pl.sinusoide.sinuschat.SessionKickedActivity::class.java
-            ).apply {
-                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                        android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            context.applicationContext.startActivity(intent)
-        }
-    }
+    fun onDeviceKicked(context: Context) = SessionLost.report(context, SessionLost.Kind.MOVED)
 }

@@ -194,6 +194,17 @@ object WebSocketManager {
         stopKicked = false
     }
 
+    fun dropSession() {
+        val old = socket ?: return
+        markDown("session")
+        staleSockets.add(old)
+        socket = null
+        authed.set(false)
+        connecting.set(false)
+        mainHandler.removeCallbacks(pingTask)
+        old.close(1000, "session lost")
+    }
+
     fun clearKick(context: Context) {
         stopKicked = false
         connect(context)

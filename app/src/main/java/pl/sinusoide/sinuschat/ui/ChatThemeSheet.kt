@@ -127,7 +127,7 @@ object ChatThemeSheet {
         tile(ChatTheme.CUSTOM) {
             dialog?.dismiss()
             pickPhoto { uri ->
-                AppExecutor.io {
+                AppExecutor.disk {
                     val ok = ChatTheme.saveImage(ctx, conversationId, ChatTheme.Slot.DRAFT, uri)
                     AppExecutor.main {
                         if (activity.isFinishing) return@main

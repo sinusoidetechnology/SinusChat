@@ -120,6 +120,7 @@ object MessageNotifier {
 
     private fun replyAction(context: Context, convId: String, otherHash: String, messageId: String?): NotificationCompat.Action? {
         if (messageId.isNullOrEmpty() || !PrivacySettings.isNotificationReplyEnabled(context)) return null
+        if (!pl.sinusoide.sinuschat.messenger.GroupRepository.isGroup(convId) && KeyGate.blocks(context, otherHash)) return null
         if (pl.sinusoide.sinuschat.crypto.DbKeyManager.isClosed()) return null
         val input = androidx.core.app.RemoteInput.Builder(KEY_REPLY_TEXT)
             .setLabel(context.getString(R.string.notif_reply_hint))

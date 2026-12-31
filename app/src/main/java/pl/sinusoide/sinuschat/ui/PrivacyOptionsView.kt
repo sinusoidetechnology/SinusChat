@@ -39,6 +39,7 @@ class PrivacyOptionsView @JvmOverloads constructor(
     private var torSubtitle: TextView? = null
     private var qrRow: LinearLayout? = null
     private var emailRow: LinearLayout? = null
+    private var peekRow: LinearLayout? = null
     private var routeRow: LinearLayout? = null
     private var routeDivider: View? = null
     private var callTorRow: View? = null
@@ -75,6 +76,15 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 PrivacySettings.setActivityStatusDisabled(context, checked)
                 if (checked) UserStatusManager.goInvisibleNow(context)
                 else UserStatusManager.onForeground(context)
+            })
+        })
+
+        addView(sectionTitle(context.getString(R.string.backup_section_security)))
+        addView(card().apply {
+            addView(switchRow(R.drawable.ic_shield, cAccent,
+                R.string.priv_keygate_title, R.string.priv_keygate_desc,
+                PrivacySettings.isKeyGateEnabled(context)) {
+                PrivacySettings.setKeyGateEnabled(context, it)
             })
         })
 
@@ -149,6 +159,13 @@ class PrivacyOptionsView @JvmOverloads constructor(
                 (context as? android.app.Activity)?.let { PrivacySettings.setAntyView(it, on) }
             })
             addView(divider())
+            if (pl.sinusoide.sinuschat.util.PeekGuard.isSupported(context)) {
+                peekRow = switchRow(R.drawable.ic_visibility, cOrange,
+                    R.string.priv_peek_title, R.string.priv_peek_desc,
+                    pl.sinusoide.sinuschat.util.PeekGuard.isOn(context)) { togglePeek(it) }
+                addView(peekRow)
+                addView(divider())
+            }
             addView(switchRow(R.drawable.ic_keyboard, cOrange,
                 R.string.priv_incognito_kb_title, R.string.priv_incognito_kb_desc,
                 PrivacySettings.isIncognitoKeyboard(context)) {
@@ -280,6 +297,33 @@ class PrivacyOptionsView @JvmOverloads constructor(
         }
         applyBlockNewLock(animate = false)
         syncLoginLock()
+        syncPeek()
+    }
+
+    private fun syncPeek() {
+        val sw = peekRow?.findViewWithTag<MaterialSwitch>("switch") ?: return
+        val on = pl.sinusoide.sinuschat.util.PeekGuard.isOn(context)
+        if (sw.isChecked != on) { sw.tag = "sync"; sw.isChecked = on; sw.tag = "switch" }
+    }
+
+    private fun togglePeek(on: Boolean) {
+        val guard = pl.sinusoide.sinuschat.util.PeekGuard
+        if (!on || guard.hasPermission(context)) {
+            PrivacySettings.setPeekGuard(context, on)
+            return
+        }
+        val activity = context as? androidx.activity.ComponentActivity ?: run { syncPeek(); return }
+        var launcher: androidx.activity.result.ActivityResultLauncher<String>? = null
+        launcher = activity.activityResultRegistry.register("peek_guard_camera",
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            launcher?.unregister()
+            if (granted) PrivacySettings.setPeekGuard(context, true)
+            else PopupHelper.showError(activity, context.getString(
+                if (activity.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)) R.string.peek_need_camera
+                else R.string.camera_permission_settings))
+            syncPeek()
+        }
+        launcher.launch(android.Manifest.permission.CAMERA)
     }
 
     private fun syncLoginLock() {

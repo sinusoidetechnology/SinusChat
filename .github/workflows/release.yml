@@ -212,6 +212,16 @@ jobs:
       path: ${{ steps.artifacts.outputs.apk_path }}
       retention-days: 14
 
+   - name: Prepare release description
+     if: steps.check_version.outputs.changed == 'true'
+     id: notes
+     run: |
+      {
+        echo 'text<<NOTES_END'
+        node -p "require('./.github/play-notes.json')['pl-PL']"
+        echo 'NOTES_END'
+      } >> "$GITHUB_OUTPUT"
+
    - name: Create GitHub Release
      if: steps.check_version.outputs.changed == 'true'
      uses: softprops/action-gh-release@v2
@@ -219,6 +229,10 @@ jobs:
       tag_name: ${{ steps.check_version.outputs.tag_name }}
       name: SinusChat ${{ steps.check_version.outputs.tag_name }}
       body: |
+       ${{ steps.notes.outputs.text }}
+
+       ---
+
        Wydanie **SinusChat ${{ steps.check_version.outputs.tag_name }}** (kod wersji: `${{ steps.check_version.outputs.version_code }}`)
 
        - **Wersja:** `${{ steps.check_version.outputs.version }}`

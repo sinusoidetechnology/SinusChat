@@ -72,7 +72,8 @@ interface MessageDao {
            "status = '${MessageEntity.STATUS_UNDELIVERED}' OR type = '${MessageEntity.TYPE_EXPIRED_NOTICE}'")
     fun getConversationsWithExpiryMarks(): List<String>
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND status = '${MessageEntity.STATUS_PENDING}'")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND status = '${MessageEntity.STATUS_PENDING}' " +
+           "ORDER BY timestampMs, rowid")
     fun getPendingOutgoing(conversationId: String): List<MessageEntity>
 
     @Query("SELECT DISTINCT conversationId FROM messages WHERE status = '${MessageEntity.STATUS_PENDING}'")

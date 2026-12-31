@@ -121,6 +121,8 @@ open class ChatActivity : AppCompatActivity() {
     private lateinit var chatRequestBar: View
     private lateinit var chatDisappearingBar: View
     private lateinit var chatInputContainer: View
+    private lateinit var chatVerifyBar: View
+    private var keyGated = false
 
     private lateinit var adapter: MessageAdapter
 
@@ -144,7 +146,10 @@ open class ChatActivity : AppCompatActivity() {
 
     private var lastTypingSentMs = 0L
 
+    private val isNotes: Boolean get() = pl.sinusoide.sinuschat.util.Notes.isNotes(conversationId)
+
     private fun sendStopTyping() {
+        if (isNotes) return
         if (pl.sinusoide.sinuschat.util.PrivacySettings.isTypingStatusDisabled(this@ChatActivity)) return
         lastTypingSentMs = 0L
         if (HiddenGroups.isHidden(conversationId)) {
@@ -378,6 +383,7 @@ open class ChatActivity : AppCompatActivity() {
         if (::linkPreviewDraft.isInitialized) bars += linkPreviewDraft
         if (::chatBlockedBar.isInitialized) bars += chatBlockedBar
         if (::chatRequestBar.isInitialized) bars += chatRequestBar
+        if (::chatVerifyBar.isInitialized) bars += chatVerifyBar
         if (::chatDisappearingBar.isInitialized) bars += chatDisappearingBar
         if (::chatInputContainer.isInitialized) bars += chatInputContainer
         for (bar in bars) {
@@ -476,13 +482,13 @@ open class ChatActivity : AppCompatActivity() {
                 if (secret != null) {
                     sharedSecret = secret
                     btnSend.isEnabled = true
-                    inputMessage.hint = getString(R.string.chat_input_hint)
+                    inputMessage.hint = inputHint()
                 } else if (sharedSecret == null) {
                     if (attempt < 6) {
-                        inputMessage.hint = getString(R.string.connecting_server)
+                        if (!keyGated) inputMessage.hint = getString(R.string.connecting_server)
                         statusRefreshHandler.postDelayed({ if (sharedSecret == null && !isFinishing) loadSharedSecret(attempt + 1) },
                             1_000L shl attempt.coerceAtMost(4))
-                    } else inputMessage.hint = getString(R.string.no_e2e_key)
+                    } else if (!keyGated) inputMessage.hint = getString(R.string.no_e2e_key)
                 }
             }
         }
@@ -1009,7 +1015,16 @@ open class ChatActivity : AppCompatActivity() {
     }
 
     private fun sendGroupTextClaimed(entity: pl.sinusoide.sinuschat.data.MessageEntity, text: String, replyJson: String?) {
+        SendLane.hold(conversationId) { sendGroupTextInLane(entity, text, replyJson) }
+    }
+
+    private fun sendGroupTextInLane(entity: pl.sinusoide.sinuschat.data.MessageEntity, text: String, replyJson: String?) {
         val msgId = entity.id
+        if (!GroupRepository.sendEarlierBlocking(applicationContext, entity)) {
+            MessageRepository.release(msgId)
+            MessageRepository.scheduleRetry(applicationContext, myPhoneHash)
+            return
+        }
         val now = entity.timestampMs
         val db = pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this)
         val sealed = pl.sinusoide.sinuschat.crypto.GroupKeyManager.sealForGroup(
@@ -1078,7 +1093,9 @@ open class ChatActivity : AppCompatActivity() {
             PopupHelper.show(this, pl.sinusoide.sinuschat.util.GroupEnded.bannerText(this, it))
             return@OnClickListener
         }
-        if (GroupRepository.isGroup(conversationId)) {
+        if (isNotes) {
+            startActivity(Intent(this, NotesProfileActivity::class.java))
+        } else if (GroupRepository.isGroup(conversationId)) {
             startActivity(Intent(this, GroupProfileActivity::class.java).apply {
                 putExtra("conversationId", conversationId)
                 putExtra("groupName", otherUserName)
@@ -1246,6 +1263,10 @@ open class ChatActivity : AppCompatActivity() {
         otherUserName = intent.getStringExtra("otherUserName") ?: "Nieznany"
         otherUserHash = intent.getStringExtra("otherUserHash") ?: ""
         myPhoneHash = SetupActivity.getUserPhoneHash(this)
+        if (isNotes) {
+            otherUserName = getString(R.string.notes_title)
+            otherUserHash = ""
+        }
         if (!GroupRepository.isGroup(conversationId)) {
             conversationId = pl.sinusoide.sinuschat.util.AccountMove.currentConvId(this, conversationId, myPhoneHash)
             if (otherUserHash.isNotEmpty() && conversationId.contains(otherUserHash) && !conversationId.contains(myPhoneHash)) {
@@ -1269,13 +1290,21 @@ open class ChatActivity : AppCompatActivity() {
             loadGroupProfile()
             btnSend.isEnabled = true
             inputMessage.hint = getString(R.string.chat_input_group_hint)
+        } else if (isNotes) {
+            sharedSecret = ByteArray(0)
+            btnSend.isEnabled = true
+            inputMessage.hint = inputHint()
+            for (b in listOf(btnCall, btnVideo, btnWalkie)) b.visibility = View.GONE
+            toolbarStatus.text = getString(R.string.notes_subtitle)
+            setStatusColor(Color.parseColor("#9B9B9B"))
+            toolbarStatus.visibility = View.VISIBLE
         } else {
             fetchRealName()
             val cachedSecret = E2EManager.getSharedSecretCached(this, otherUserHash)
             if (cachedSecret != null) {
                 sharedSecret = cachedSecret
                 btnSend.isEnabled = true
-                inputMessage.hint = getString(R.string.chat_input_hint)
+                inputMessage.hint = inputHint()
             } else {
                 btnSend.isEnabled = true
                 inputMessage.hint = getString(R.string.connecting_server)
@@ -1351,7 +1380,7 @@ open class ChatActivity : AppCompatActivity() {
                     }
 
                     val now = System.currentTimeMillis()
-                    if (!pl.sinusoide.sinuschat.util.PrivacySettings.isTypingStatusDisabled(this@ChatActivity) &&
+                    if (!isNotes && !pl.sinusoide.sinuschat.util.PrivacySettings.isTypingStatusDisabled(this@ChatActivity) &&
                         now - lastTypingSentMs > 2_000L) {
                         lastTypingSentMs = now
                         val typingMsg = org.json.JSONObject()
@@ -1596,6 +1625,8 @@ open class ChatActivity : AppCompatActivity() {
         chatRequestBar = findViewById(R.id.chat_request_bar)
         chatDisappearingBar = findViewById(R.id.chat_disappearing_bar)
         chatInputContainer = findViewById(R.id.chat_input_container)
+        chatVerifyBar = findViewById(R.id.chat_verify_bar)
+        findViewById<View>(R.id.btn_verify_keys).setOnClickListener { openKeyVerification() }
 
         findViewById<View>(R.id.btn_block_delete).setOnClickListener { confirmDeleteConversation() }
         findViewById<View>(R.id.btn_block_unblock).setOnClickListener { unblockUser() }
@@ -1607,7 +1638,10 @@ open class ChatActivity : AppCompatActivity() {
 
         toolbarName.text = otherUserName
 
-        if (!GroupRepository.isGroup(conversationId)) {
+        if (isNotes) {
+            toolbarAvatar.visibility = View.GONE
+            toolbarAvatarImage?.let { pl.sinusoide.sinuschat.util.AvatarHelper.setNotesAvatar(this, it) }
+        } else if (!GroupRepository.isGroup(conversationId)) {
             val cachedColor    = pl.sinusoide.sinuschat.util.AvatarHelper.getContactColor(this, otherUserHash)
             val cachedAvatarUrl = pl.sinusoide.sinuschat.util.ContactCache.getAvatarUrl(this, otherUserHash)
             toolbarAvatar.visibility = View.GONE
@@ -1769,6 +1803,7 @@ open class ChatActivity : AppCompatActivity() {
     private fun fetchRealName() = loadOtherUserProfile()
 
     private fun onNetworkChanged(online: Boolean) {
+        if (isNotes) return
         if (online) {
             applyOtherPrivacyMode(otherChatPrivacyMode)
             refreshOtherStatus()
@@ -1792,7 +1827,7 @@ open class ChatActivity : AppCompatActivity() {
         otherLastSeenMs = lastSeenMs
         otherIsOnline = isOnlineServer
 
-        if (GroupRepository.isGroup(conversationId)) return
+        if (GroupRepository.isGroup(conversationId) || isNotes) return
 
         if (isContactCutOff()) {
             toolbarStatus.text = ""
@@ -2146,7 +2181,7 @@ open class ChatActivity : AppCompatActivity() {
         val mine = items.filter { it.senderHash == me }.mapTo(HashSet()) { it.id }
         mine.forEach { pl.sinusoide.sinuschat.util.DeleteGuard.cancelSend(it) }
         PendingDeletes.start(conv, ids, UNDO_MS) {
-            AppExecutor.io {
+            AppExecutor.disk {
                 for (id in ids) {
                     val own = id in mine || MessageRepository.getByIdBlocking(app, id)?.senderHash == me
                     if (own) MessageRepository.deleteMessageEverywhere(app, conv, me, if (isGroup) "" else other, id)
@@ -2167,7 +2202,7 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun refreshMessagesList(onDone: (() -> Unit)? = null) {
         val db = pl.sinusoide.sinuschat.data.SinusChatDatabase.getInstance(this).messageDao()
-        AppExecutor.io {
+        AppExecutor.disk {
             val raw = db.getAllForConversationSync(conversationId).sortedBy { it.timestampMs }
             val shown = if (pendingDeleteIds.isEmpty() && committedDeleteIds.isEmpty()) raw
                         else raw.filter { it.id !in pendingDeleteIds && it.id !in committedDeleteIds }
@@ -2812,6 +2847,7 @@ open class ChatActivity : AppCompatActivity() {
             PopupHelper.show(this, getString(R.string.edit_only_own_text)); return
         }
         val group = GroupRepository.isGroup(conversationId)
+        if (!group && blockedFromSending()) return
         val secret = sharedSecret
         if (secret == null && !group) { PopupHelper.showError(this, getString(R.string.no_secure_channel)); return }
 
@@ -3057,6 +3093,7 @@ open class ChatActivity : AppCompatActivity() {
             if (adapter.isSelectionMode) exitSelectionMode()
             return
         }
+        if (keyGated && blockedFromSending()) return
         val secret = sharedSecret ?: return
         val myCurrentReaction = item.reactions[myPhoneHash]
         val newEmoji = if (myCurrentReaction == emoji) null else emoji
@@ -3430,7 +3467,45 @@ open class ChatActivity : AppCompatActivity() {
         pl.sinusoide.sinuschat.ui.A11y.announce(this, getString(R.string.a11y_new_message, name, ReplyLabel.of(this, m)))
     }
 
+    private fun inputHint(): String =
+        getString(if (isNotes) R.string.notes_hint else if (keyGated) R.string.keygate_hint else R.string.chat_input_hint)
+
+    private fun refreshKeyGate() {
+        if (!::chatVerifyBar.isInitialized || GroupRepository.isGroup(conversationId)) return
+        val gated = pl.sinusoide.sinuschat.util.KeyGate.blocks(this, otherUserHash)
+        chatVerifyBar.visibility =
+            if (gated && chatInputContainer.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+        if (gated == keyGated) return
+        keyGated = gated
+        if (gated) {
+            if (voiceRecordingOverlay != null) cancelVoiceRecording()
+            sendStopTyping()
+            inputMessage.clearFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(inputMessage.windowToken, 0)
+        }
+        inputMessage.isEnabled = !gated
+        btnAttach.isEnabled = !gated
+        for (v in listOf<View>(btnAttach, inputMessage, btnSend)) v.alpha = if (gated) 0.45f else 1f
+        inputMessage.hint = if (gated || sharedSecret != null) inputHint() else getString(R.string.connecting_server)
+        refreshSendButtonIcon()
+    }
+
+    private fun openKeyVerification() {
+        if (myPhoneHash.isEmpty() || otherUserHash.isEmpty()) return
+        startActivity(Intent(this, SafetyNumberActivity::class.java).apply {
+            putExtra("myHash", myPhoneHash)
+            putExtra("otherUserHash", otherUserHash)
+            putExtra("otherUserName", otherUserName)
+        })
+    }
+
     private fun updateInputVisibility(messages: List<MessageEntity>) {
+        chooseInputBar(messages)
+        refreshKeyGate()
+    }
+
+    private fun chooseInputBar(messages: List<MessageEntity>) {
         val isGroup = GroupRepository.isGroup(conversationId)
         if (isGroup) {
             chatBlockedBar.visibility = View.GONE
@@ -3584,6 +3659,11 @@ open class ChatActivity : AppCompatActivity() {
         }
         if (pl.sinusoide.sinuschat.util.BlockList.isDeleted(this, otherUserHash)) {
             PopupHelper.showError(this, getString(R.string.send_account_deleted))
+            return true
+        }
+        if (pl.sinusoide.sinuschat.util.KeyGate.blocks(this, otherUserHash)) {
+            refreshKeyGate()
+            PopupHelper.showError(this, getString(R.string.keygate_hint))
             return true
         }
         return false
@@ -4171,6 +4251,7 @@ open class ChatActivity : AppCompatActivity() {
 
             val gd = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
                 override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                    if (isNotes) return true
                     if (GroupRepository.isGroup(conversationId)) {
                         PopupHelper.show(this@ChatActivity,
                             getString(R.string.view_once_not_in_groups))
@@ -4270,7 +4351,10 @@ open class ChatActivity : AppCompatActivity() {
     private val peerKeyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == REFRESH_CONVERSATIONS) refreshNameFromCache()
-            else if (intent.getStringExtra("hash") == otherUserHash) refreshSharedSecret()
+            else if (intent.getStringExtra("hash") == otherUserHash) {
+                refreshSharedSecret()
+                refreshKeyGate()
+            }
         }
     }
 
@@ -4281,7 +4365,7 @@ open class ChatActivity : AppCompatActivity() {
         sharedSecret = secret
         if (!fresh) return
         btnSend.isEnabled = true
-        inputMessage.hint = getString(R.string.chat_input_hint)
+        inputMessage.hint = inputHint()
         fetchRealName()
     }
 
@@ -4296,6 +4380,7 @@ open class ChatActivity : AppCompatActivity() {
 
     private fun refreshBlockedUi() {
         refreshSendButtonIcon()
+        refreshKeyGate()
         if (!GroupRepository.isGroup(conversationId)) refreshOtherStatus()
         if (::adapter.isInitialized) adapter.notifyDataSetChanged()
     }
@@ -4309,7 +4394,7 @@ open class ChatActivity : AppCompatActivity() {
     private fun refreshSendButtonIcon() {
         val shouldSend = stagedAttachments.isNotEmpty() || (inputMessage.text?.isNotBlank() == true)
 
-        val res = if (isContactCutOff()) R.drawable.ic_lock
+        val res = if (keyGated || isContactCutOff()) R.drawable.ic_lock
                   else if (shouldSend)   R.drawable.ic_send
                   else                   R.drawable.ic_mic
         if (lastSendIconRes != res) {
@@ -4516,7 +4601,7 @@ open class ChatActivity : AppCompatActivity() {
         stagedAttachments.clear()
         rebuildAttachPreview()
         val app = applicationContext
-        AppExecutor.io {
+        AppExecutor.disk {
             val sized = staged.map { it to AttachmentSender.sizeOf(app, it.uri) }
             val shrinkable = staged.filter { s ->
                 s.kind == StagedKind.VIDEO && !s.original &&
@@ -4525,7 +4610,7 @@ open class ChatActivity : AppCompatActivity() {
             AppExecutor.main {
                 if (isFinishing || isDestroyed) return@main
                 val limit = pl.sinusoide.sinuschat.util.FileUploader.MAX_CONTENT
-                val (direct, over) = sized.partition { it.second <= limit || it.first in shrinkable }
+                val (direct, over) = sized.partition { isNotes || it.second <= limit || it.first in shrinkable }
                 val fits = direct.map { stagedItem(it.first, target) }
                 if (fits.isNotEmpty()) AttachmentSender.send(this, target, fits, caption)
                 sendOversized(target, over, if (fits.isEmpty()) caption else null)
@@ -4557,7 +4642,7 @@ open class ChatActivity : AppCompatActivity() {
         val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
         val sheet = pl.sinusoide.sinuschat.ui.CompressSheet.show(this, name) { cancelled.set(true) }
         val app = applicationContext
-        AppExecutor.io {
+        AppExecutor.disk {
             var lastShown = -1
             val ok = try {
                 MediaIo.open(app, s.uri)?.use { input ->
@@ -4613,7 +4698,7 @@ open class ChatActivity : AppCompatActivity() {
         if (uris.isEmpty() || blockedFromSending()) return
         val target = sendTarget() ?: return
         val app = applicationContext
-        AppExecutor.io {
+        AppExecutor.disk {
             val dir = AttachmentSender.keyboardDir(app).apply { mkdirs() }
             dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
             val items = uris.mapNotNull { uri ->
@@ -4732,7 +4817,7 @@ open class ChatActivity : AppCompatActivity() {
             if (file == null) { PopupHelper.showError(this, getString(R.string.file_download_failed)); return@ensureLocal }
             val name = item.attachmentName ?: file.name
             val mime = mimeOf(name)
-            AppExecutor.io {
+            AppExecutor.disk {
                 val saved = pl.sinusoide.sinuschat.util.DownloadsSaver.save(this, file, name, mime)
                 AppExecutor.main {
                     if (saved != null) PopupHelper.showSuccess(this, getString(R.string.saved_to_folder,
@@ -4756,7 +4841,7 @@ open class ChatActivity : AppCompatActivity() {
         val app = applicationContext
         val files = arrayOfNulls<java.io.File>(list.size)
         fun store() {
-            AppExecutor.io {
+            AppExecutor.disk {
                 var saved = 0
                 list.forEachIndexed { i, m ->
                     val f = files[i] ?: return@forEachIndexed
@@ -5137,7 +5222,7 @@ open class ChatActivity : AppCompatActivity() {
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun setupVoiceRecording() {
         btnSend.setOnTouchListener { v, event ->
-            if (isContactCutOff()) {
+            if (keyGated || isContactCutOff()) {
                 if (event.action == MotionEvent.ACTION_DOWN) {
                     blockedFromSending()
                 }
@@ -5575,6 +5660,13 @@ open class ChatActivity : AppCompatActivity() {
     private fun sendVoiceFile(file: java.io.File, durationSec: Int) {
         if (blockedFromSending()) { file.delete(); return }
         val group = GroupRepository.isGroup(conversationId)
+        if (isNotes) {
+            AppExecutor.disk {
+                MessageRepository.saveNoteVoice(applicationContext, myPhoneHash, durationSec, file)
+                file.delete()
+            }
+            return
+        }
         AppExecutor.io {
             try {
                 val downloads = if (group) GroupRepository.voiceDownloads(this, conversationId, myPhoneHash)

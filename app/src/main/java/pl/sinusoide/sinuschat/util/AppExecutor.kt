@@ -8,11 +8,16 @@ import java.util.concurrent.Executors
 
 object AppExecutor {
     private val pool = Executors.newFixedThreadPool(4)
+    private val diskPool = Executors.newFixedThreadPool(2)
     private val localPool = Executors.newSingleThreadExecutor()
     private val outbox = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun io(block: () -> Unit) = run(pool, block)
+
+    fun disk(block: () -> Unit) = run(diskPool, block)
+
+    fun chat(conversationId: String, block: () -> Unit) = run(if (Notes.isNotes(conversationId)) diskPool else pool, block)
 
     fun local(block: () -> Unit) = run(localPool, block)
 

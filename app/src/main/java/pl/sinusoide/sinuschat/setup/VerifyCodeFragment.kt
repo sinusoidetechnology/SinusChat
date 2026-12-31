@@ -60,7 +60,8 @@ class VerifyCodeFragment : Fragment() {
             setDrawing(IconDrawView.pinSetup(requireContext()))
         }
 
-        infoText.text = getString(R.string.code_sent_to, email)
+        infoText.text = if (reverify) getString(R.string.session_signin_text) + "\n\n" + getString(R.string.code_sent_to, email)
+            else getString(R.string.code_sent_to, email)
 
         val edit = view.findViewById<View>(R.id.edit_email_row)
         if (reverify) {

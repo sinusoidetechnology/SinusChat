@@ -8,6 +8,8 @@ object ExperimentalFeatures {
     private const val KEY_AI = "ai_mode"
     private const val KEY_PIP = "call_pip"
     private const val KEY_BUBBLES = "chat_bubbles"
+    private const val KEY_NOTES = "own_notes"
+    private const val KEY_NOTES_AT = "own_notes_at"
 
     private fun prefs(context: Context) =
         context.sealedPrefs(PREFS)
@@ -31,6 +33,18 @@ object ExperimentalFeatures {
 
     fun setBubblesEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_BUBBLES, enabled).apply()
+    }
+
+    fun isNotesEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_NOTES, false)
+
+    fun notesSince(context: Context): Long =
+        prefs(context).getLong(KEY_NOTES_AT, 0L)
+
+    fun setNotesEnabled(context: Context, enabled: Boolean) {
+        val edit = prefs(context).edit().putBoolean(KEY_NOTES, enabled)
+        if (enabled) edit.putLong(KEY_NOTES_AT, System.currentTimeMillis())
+        edit.commit()
     }
 
     fun isPipSupported(context: Context): Boolean =

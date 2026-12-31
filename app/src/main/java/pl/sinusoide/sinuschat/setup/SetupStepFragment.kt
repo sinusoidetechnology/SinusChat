@@ -822,20 +822,17 @@ class SetupStepFragment : Fragment() {
         option(getString(R.string.setup_net_data), getString(R.string.setup_net_data_sub), !wifiOnly) {
             NetworkSettings.setWifiOnly(ctx, false); refresh()
         }
-        primary(getString(R.string.next)) { go(if (hasExtraFeatures(ctx)) Step.EXPERIMENT else Step.SOUND) }
+        primary(getString(R.string.next)) { go(Step.EXPERIMENT) }
     }
-
-    private fun hasExtraFeatures(ctx: Context): Boolean =
-        pl.sinusoide.sinuschat.util.ChatBubbles.isSupported() ||
-            ExperimentalFeatures.isPipSupported(ctx) || ramGb(ctx) >= 6
 
     private fun experiment() {
         val ctx = requireContext()
-        if (!hasExtraFeatures(ctx)) { go(Step.SOUND); return }
         head(getString(R.string.setup_exp_title), getString(R.string.setup_exp_sub))
+        label(getString(R.string.exp_section_messages))
+        toggle(getString(R.string.notes_title), getString(R.string.notes_desc),
+            pl.sinusoide.sinuschat.util.Notes.isEnabled(ctx)) { pl.sinusoide.sinuschat.util.Notes.setEnabled(ctx, it) }
         val bubbles = pl.sinusoide.sinuschat.util.ChatBubbles
         if (bubbles.isSupported()) {
-            label(getString(R.string.exp_section_messages))
             toggle(getString(R.string.exp_bubbles_title), getString(R.string.exp_bubbles_desc),
                 ExperimentalFeatures.isBubblesEnabled(ctx)) { on ->
                 ExperimentalFeatures.setBubblesEnabled(ctx, on)
@@ -855,6 +852,10 @@ class SetupStepFragment : Fragment() {
             label(getString(R.string.exp_section_ai))
             toggle(getString(R.string.setup_exp_ai), getString(R.string.setup_exp_ai_sub),
                 ExperimentalFeatures.isAiEnabled(ctx)) { ExperimentalFeatures.setAiEnabled(ctx, it) }
+        }
+        label(getString(R.string.pclink_title))
+        option(getString(R.string.pclink_header_connect), getString(R.string.pclink_hero_desc)) {
+            startActivity(Intent(ctx, pl.sinusoide.sinuschat.pclink.PcLinkActivity::class.java))
         }
         smallNote(getString(R.string.exp_footer))
         primary(getString(R.string.next)) { go(Step.SOUND) }
@@ -892,6 +893,18 @@ class SetupStepFragment : Fragment() {
         volumeRow(getString(R.string.sound_volume_notif), R.drawable.ic_notifications, R.drawable.ic_notifications_off,
             ringtone = false)
         smallNote(getString(R.string.sound_volume_note))
+
+        val notifPrefs = pl.sinusoide.sinuschat.util.NotificationPrefs
+        label(getString(R.string.sound_section_vibrate))
+        toggle(getString(R.string.sound_vibrate_notif), getString(R.string.sound_vibrate_notif_desc),
+            notifPrefs.notifVibrate(ctx)) { notifPrefs.setNotifVibrate(ctx, it) }
+        toggle(getString(R.string.sound_vibrate_calls), getString(R.string.sound_vibrate_calls_desc),
+            notifPrefs.callVibrate(ctx)) { notifPrefs.setCallVibrate(ctx, it) }
+
+        label(getString(R.string.notif_section_quiet))
+        toggle(getString(R.string.notif_quiet), getString(R.string.notif_quiet_desc) + " (" +
+            clock(notifPrefs.quietFrom(ctx)) + "–" + clock(notifPrefs.quietTo(ctx)) + ")",
+            notifPrefs.quietEnabled(ctx)) { notifPrefs.setQuietEnabled(ctx, it) }
 
         label(getString(R.string.sound_section_outgoing))
         val out = SoundPrefs.outgoing(ctx)
@@ -1030,6 +1043,8 @@ class SetupStepFragment : Fragment() {
 
     private var translateList: pl.sinusoide.sinuschat.ui.TranslationLangList? = null
     private val translateChanged: () -> Unit = { if (isAdded) translateList?.refresh() }
+
+    private fun clock(minutes: Int): String = "%02d:%02d".format(java.util.Locale.ROOT, minutes / 60, minutes % 60)
 
     private fun translate() {
         val ctx = requireContext()
@@ -1794,8 +1809,7 @@ class SetupStepFragment : Fragment() {
     private fun previousStep(): Step {
         val i = WIZARD.indexOf(step)
         if (i <= 0) return Step.CUSTOMIZE
-        val prev = WIZARD[i - 1]
-        return if (prev == Step.EXPERIMENT && !hasExtraFeatures(requireContext())) WIZARD[i - 2] else prev
+        return WIZARD[i - 1]
     }
 
     private fun go(next: Step?, fragment: Fragment? = null) {

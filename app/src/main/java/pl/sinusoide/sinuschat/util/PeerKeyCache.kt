@@ -35,6 +35,7 @@ object PeerKeyCache {
                 context.sendBroadcast(android.content.Intent(ACTION_CHANGED)
                     .setPackage(context.packageName).putExtra("hash", hash))
             } catch (_: Exception) {}
+            if (PrivacySettings.isKeyGateEnabled(context)) pl.sinusoide.sinuschat.pclink.PcLinkHub.refreshChats()
         }
         if (changed && !SecurityUtils.isRecentKey(context, hash, key)) {
             try {

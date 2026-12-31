@@ -36,7 +36,8 @@ object MediaManager {
     fun safeId(id: String): String = id.replace(unsafe, "_")
 
     fun voiceCacheFile(context: Context, messageId: String): File =
-        File(context.cacheDir, VOICE + safeId(messageId) + ".ogg")
+        if (Notes.isNote(messageId)) getMediaFile(context, Notes.ID, messageId, "voice.ogg")
+        else File(context.cacheDir, VOICE + safeId(messageId) + ".ogg")
 
     fun isVoiceCache(file: File): Boolean = file.isFile && file.name.startsWith(VOICE) && file.name.endsWith(".ogg")
 

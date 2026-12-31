@@ -18,7 +18,9 @@ object ConversationCache {
         } catch (_: Exception) {}
     }
 
-    fun load(context: Context): JSONArray? = try {
+    fun load(context: Context): JSONArray? = Notes.inList(context, stored(context))
+
+    private fun stored(context: Context): JSONArray? = try {
         context.sealedPrefs(PREFS)
             .getString(KEY, null)
             ?.let { pl.sinusoide.sinuschat.decoy.Decoy.filter(context, JSONArray(it)) }

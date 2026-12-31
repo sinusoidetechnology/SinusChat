@@ -235,7 +235,7 @@ class SealedPrefs private constructor(private val app: Context, private val name
             "sinuschat_ntfy", "sinuschat_peer_keys", "sinuschat_prefs", "sinuschat_privacy", "sinuschat_push_sync",
             "sinuschat_reactions", "sinuschat_receipts", "sinuschat_receipts_sent", "sinuschat_resend_requests",
             "sinuschat_share_targets", "sinuschat_sounds", "sinuschat_sync_worker", "sinuschat_terms_gate", "sinuschat_tor_route",
-            "sinuschat_translate", "sinuschat_unifiedpush", "sinuschat_update_check", "tor_manager", "walkie"
+            "sinuschat_translate", "sinuschat_unifiedpush", "sinuschat_update_check", "tor_manager", "walkie", "new_year"
         )
 
         fun of(ctx: Context, name: String): SharedPreferences {
